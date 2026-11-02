@@ -51,6 +51,7 @@
         // per column: a minimize button and the narrow strip shown when minimized
         cols().forEach((c) => {
             const head = c.querySelector('.kanban-card-header');
+            const tt = head.querySelector('.kanban-col-title'); if (tt && !tt.title) tt.title = name(c).trim();
             const acts = head.querySelector('.kanban-col-actions') || head;
             if (!acts.querySelector('.sb-toggle')) {
                 const b = document.createElement('button');

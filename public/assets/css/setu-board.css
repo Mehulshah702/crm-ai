@@ -52,3 +52,9 @@ body.tb-dragging .tb-dock .tb-dock-hint { display: inline; }
 .tb-docked > .tb-back { position: absolute; top: -8px; right: -8px; width: 18px; height: 18px; border-radius: 50%; border: 0; background: rgba(0, 0, 0, .6); color: #fff; font-size: 11px; line-height: 1; padding: 0; display: none; z-index: 2; }
 .tb-docked:hover > .tb-back, .tb-docked:focus-within > .tb-back { display: block; }
 @media (max-width: 991.98px) { .tb-dock .tb-docked .k-btn, .tb-dock .tb-docked span:not(.pl-filter-badge):not(.sb-n) { font-size: 0; } }
+
+/* stage headers stay on one line: long names are shortened (full name on hover), buttons never drop to a second row */
+.kanban-card-header { align-items: center !important; }
+.kanban-card-header > .kanban-col-title { flex: 1 1 0 !important; min-width: 0 !important; white-space: nowrap !important; overflow: hidden !important; text-overflow: ellipsis !important; }
+.kanban-card-header > .kanban-col-actions { flex: 0 0 auto !important; flex-wrap: nowrap !important; margin-left: 6px; }
+.kanban-card-header > .sui-stage-total { flex: 0 0 100% !important; }

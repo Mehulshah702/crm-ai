@@ -28,7 +28,7 @@
 <link rel="stylesheet" href="{{ asset('assets/css/setu-pro.css') }}?v=4">
 <link rel="stylesheet" href="{{ asset('assets/css/setu-groups.css') }}?v=7">
 <link rel="stylesheet" href="{{ asset('assets/css/setu-menu.css') }}?v=5">
-<link rel="stylesheet" href="{{ asset('assets/css/setu-board.css') }}?v=2">
+<link rel="stylesheet" href="{{ asset('assets/css/setu-board.css') }}?v=3">
 
 <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/sweetalert2@11/dist/sweetalert2.min.css">
 @stack('css')
