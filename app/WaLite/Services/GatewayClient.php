@@ -65,6 +65,18 @@ class GatewayClient
         ], fn ($v) => $v !== null && $v !== ''));
     }
 
+    /** Profile picture of a contact or group (jpeg bytes), or null. */
+    public function avatar(WaLiteAccount $account, string $jid): ?string
+    {
+        try {
+            $response = $this->http()->timeout(20)->get("/sessions/{$account->session_key}/avatar", ['jid' => $jid]);
+        } catch (\Throwable $e) {
+            return null;
+        }
+
+        return $response->successful() && strlen($response->body()) > 100 ? $response->body() : null;
+    }
+
     /** Send to a WhatsApp group this number is a member of. */
     public function sendGroup(WaLiteAccount $account, string $groupJid, ?string $text, ?array $media = null): array
     {

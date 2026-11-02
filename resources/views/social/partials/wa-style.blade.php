@@ -54,7 +54,7 @@ html[data-bs-theme="dark"] .wa-icon:hover { background: rgba(255, 255, 255, .08)
 .wa-lead i { color: var(--wa-green); font-style: normal; }
 .wa-av { width: 49px; height: 49px; border-radius: 50%; background: #DFE5E7; color: #FFFFFF; display: flex; align-items: center; justify-content: center; font-size: 19px; font-weight: 700; position: relative; flex: none; }
 html[data-bs-theme="dark"] .wa-av { background: #6B7C85; }
-.wa-av img { width: 100%; height: 100%; border-radius: 50%; object-fit: cover; }
+.wa-av img { position: absolute; inset: 0; width: 100%; height: 100%; border-radius: 50%; object-fit: cover; background: var(--wa-list); }
 .wa-av.sm { width: 40px; height: 40px; font-size: 16px; }
 .wa-av .wa-ch { position: absolute; right: -2px; bottom: -2px; width: 18px; height: 18px; border-radius: 50%; display: flex; align-items: center; justify-content: center; font-size: 10px; color: #fff; border: 2px solid var(--wa-list); }
 .wa-ch.whatsapp { background: #25D366; } .wa-ch.instagram { background: #C13584; } .wa-ch.facebook { background: #0866FF; }

@@ -324,6 +324,17 @@ class Session {
     if (groupStatuses.length) sendEvent(this.id, 'group_statuses', { statuses: groupStatuses });
   }
 
+  /** Profile picture (contact or group) as bytes, or null when hidden / none. */
+  async avatar(jid) {
+    this.requireConnected();
+    let url = null;
+    try { url = await this.sock.profilePictureUrl(jid, 'image'); } catch { url = null; }
+    if (!url) return null;
+    const r = await fetch(url);
+    if (!r.ok) return null;
+    return Buffer.from(await r.arrayBuffer());
+  }
+
   requireConnected() {
     if (this.status !== 'connected' || !this.sock) {
       const err = new Error(`WhatsApp is not connected for this account (status: ${this.status}).`);

@@ -87,7 +87,7 @@ document.addEventListener('DOMContentLoaded', function () {
         if (!d) return;
         items = d.items;
         $items.innerHTML = items.length ? items.map((i) => `<button type="button" class="wa-item ${current && current.key === i.key ? 'is-on' : ''} ${i.unread ? 'has-unread' : ''}" data-key="${i.key}">
-            <span class="wa-av">${i.avatar ? `<img src="${esc(i.avatar)}" alt="">` : initial(i.name)}<span class="wa-ch ${i.channel}"><i class="${icon[i.channel]}"></i></span></span>
+            <span class="wa-av">${initial(i.name)}${i.avatar ? `<img src="${esc(i.avatar)}" alt="" loading="lazy" onerror="this.remove()">` : ''}<span class="wa-ch ${i.channel}"><i class="${icon[i.channel]}"></i></span></span>
             <span class="wa-item-body"><span class="wa-row"><span class="wa-name">${esc(i.name)}</span><span class="wa-time">${fmt(i.time)}</span></span>
             <span class="wa-row"><span class="wa-prev">${esc(i.preview || '')}</span>${i.unread ? `<span class="wa-count">${i.unread}</span>` : ''}</span>
             ${i.lead_title ? `<span class="wa-lead d-block"><i>●</i> ${esc(i.lead_title)}${i.account ? ' · ' + esc(i.account) : ''}</span>` : (i.account ? `<span class="wa-lead d-block">${esc(i.account)}</span>` : '')}</span></button>`).join('')
@@ -117,7 +117,7 @@ document.addEventListener('DOMContentLoaded', function () {
         $items.querySelectorAll('.wa-item').forEach((b) => b.classList.toggle('is-on', b.dataset.key === key));
         $thread.innerHTML = `<div class="wa-top">
             <button type="button" class="wa-icon d-md-none" data-back aria-label="Back to chats"><i class="fi fi-rr-arrow-left"></i></button>
-            <span class="wa-av sm">${i.avatar ? `<img src="${esc(i.avatar)}" alt="">` : initial(i.name)}<span class="wa-ch ${i.channel}"><i class="${icon[i.channel]}"></i></span></span>
+            <span class="wa-av sm">${initial(i.name)}${i.avatar ? `<img src="${esc(i.avatar)}" alt="" loading="lazy" onerror="this.remove()">` : ''}<span class="wa-ch ${i.channel}"><i class="${icon[i.channel]}"></i></span></span>
             <div class="wa-top-main" data-info title="Lead details"><div class="wa-top-name">${esc(i.name)}</div><div class="wa-top-sub">${esc([i.sub, label[i.channel] + (i.account ? ' · ' + i.account : ''), i.lead_title ? 'Lead: ' + i.lead_title : ''].filter(Boolean).join(' · '))}</div></div>
             ${i.lead_id && CAN_AI ? `<button type="button" class="wa-top-btn ai" data-ai title="Ask Setu AI about this chat">✨ AI</button>` : ''}
             ${i.lead_id ? `<a class="wa-top-btn" href="${base}/pipelines?lead_id=${i.lead_id}">Open lead</a>` : ''}
@@ -198,7 +198,7 @@ document.addEventListener('DOMContentLoaded', function () {
         $info.hidden = false; $wa.classList.add('has-info');
         const i = current;
         $info.innerHTML = `<div class="wa-info-top"><button type="button" class="wa-icon" data-info-close aria-label="Close" style="margin:0"><i class="fi fi-rr-cross-small"></i></button><b>Lead details</b></div>
-            <div class="wa-info-hero"><div class="wa-av">${i.avatar ? `<img src="${esc(i.avatar)}" alt="">` : initial(i.name)}</div><h5>${esc(i.name)}</h5><div>${esc(i.sub || '')}</div></div><div id="waInfoBody"><div class="wa-empty">Loading…</div></div>`;
+            <div class="wa-info-hero"><div class="wa-av">${initial(i.name)}${i.avatar ? `<img src="${esc(i.avatar)}" alt="" loading="lazy" onerror="this.remove()">` : ''}</div><h5>${esc(i.name)}</h5><div>${esc(i.sub || '')}</div></div><div id="waInfoBody"><div class="wa-empty">Loading…</div></div>`;
         const phone = i.channel === 'whatsapp' ? (i.sub || '') : '';
         const d = await fetch(base + '/pro/chat-info?' + new URLSearchParams({ lead_id: i.lead_id || '', phone }), { headers: { Accept: 'application/json' }, credentials: 'same-origin' }).then((r) => r.json()).catch(() => null);
         const body = document.getElementById('waInfoBody');

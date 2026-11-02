@@ -89,6 +89,17 @@
             </div>
         </section>
 
+        <section class="sg-set">
+            <h5>Office / company people</h5>
+            <p class="sg-muted">Colleagues who are not CRM users (accounts, dispatch, owners…). Their WhatsApp chats and group messages are never turned into leads. CRM users and linked numbers count as office already.</p>
+            <div class="sg-row">
+                <input class="form-control form-control-sm sg-w-auto" id="sgOffPhone" placeholder="Mobile number" aria-label="Mobile number" inputmode="tel">
+                <input class="form-control form-control-sm sg-w-auto" id="sgOffName" placeholder="Name (optional)" aria-label="Name">
+                <button type="button" class="btn btn-sm btn-primary" id="sgOffAdd">Mark as office</button>
+            </div>
+            <div class="sg-office-list" id="sgOffList"><div class="sg-muted">Loading…</div></div>
+        </section>
+
         @if ($manage)
         <form id="sgCompany" class="sg-set">
             <h5>Company settings</h5>
@@ -151,6 +162,7 @@
         settings: @json(route('groups.settings.save')),
         dest: @json(route('shares.destination')),
         newStage: @json(route('shares.create-stage')),
+        office: @json(route('groups.office.index')),
         leads: @json(route('walite.leads.search')),
         leadUrl: (id) => base + '/pipelines?lead_id=' + id,
     };
@@ -192,7 +204,7 @@
             return;
         }
         el.items.innerHTML = rows.map((g) => `<button type="button" class="wa-item ${current === g.id ? 'is-on' : ''} ${g.unread ? 'has-unread' : ''}" data-g="${g.id}">
-            <span class="wa-av sg-av" style="--h:${hue(g.subject)}">${esc(initials(g.subject))}</span>
+            <span class="wa-av sg-av" style="--h:${hue(g.subject)}">${esc(initials(g.subject))}<img src="${base}/walite/groups/avatar/${g.id}" alt="" loading="lazy" onerror="this.remove()"></span>
             <span class="wa-item-body">
                 <span class="wa-row"><span class="wa-name">${esc(g.subject)}</span><span class="wa-time">${timeShort(g.time)}</span></span>
                 <span class="wa-row"><span class="wa-prev">${esc(g.preview || g.size + ' members')}</span>${g.unread ? `<span class="wa-count">${g.unread}</span>` : ''}</span>
@@ -235,7 +247,7 @@
         const g = d.group;
         el.thread.innerHTML = `<div class="wa-top">
                 <button type="button" class="wa-icon sg-back" aria-label="Back to groups"><i class="fi fi-rr-arrow-left"></i></button>
-                <span class="wa-av sm sg-av" style="--h:${hue(g.subject)}">${esc(initials(g.subject))}</span>
+                <span class="wa-av sm sg-av" style="--h:${hue(g.subject)}">${esc(initials(g.subject))}<img src="${base}/walite/groups/avatar/${g.id}" alt="" loading="lazy" onerror="this.remove()"></span>
                 <div class="wa-top-main" data-info><div class="wa-top-name">${esc(g.subject)}</div><div class="wa-top-sub">${g.size} members${d.posting_as ? ' · you write from ' + esc(d.posting_as) : ' · read only'}</div></div>
                 ${g.lead ? `<a class="wa-top-btn" href="${esc(g.lead.url)}" title="Open the lead"><i class="fi fi-rr-briefcase"></i> ${esc(g.lead.title)}</a>` : ''}
                 <button type="button" class="wa-icon" data-info title="Group info" aria-label="Group info"><i class="fi fi-rr-info"></i></button>
@@ -312,7 +324,7 @@
         const g = d.group;
         const team = d.members.filter((m) => m.user_id).length, leads = d.members.filter((m) => m.lead_id).length;
         el.info.innerHTML = `<div class="wa-info-top"><button type="button" class="wa-icon" data-close-info aria-label="Close group info"><i class="fi fi-rr-cross-small"></i></button><b>Group info</b></div>
-            <div class="wa-info-hero"><span class="wa-av sg-av" style="--h:${hue(g.subject)}">${esc(initials(g.subject))}</span><h5>${esc(g.subject)}</h5><div>Group · ${g.size} members</div>
+            <div class="wa-info-hero"><span class="wa-av sg-av" style="--h:${hue(g.subject)}">${esc(initials(g.subject))}<img src="${base}/walite/groups/avatar/${g.id}" alt="" loading="lazy" onerror="this.remove()"></span><h5>${esc(g.subject)}</h5><div>Group · ${g.size} members</div>
                 ${g.description ? `<p class="sg-desc">${esc(g.description)}</p>` : ''}</div>
             <div class="wa-sec"><h6>Lead</h6>
                 ${g.lead ? `<div class="wa-kv"><a href="${esc(g.lead.url)}"><b>${esc(g.lead.title)}</b></a>${d.can_link ? '<button type="button" class="sg-link-btn" data-unlink>Unlink</button>' : ''}</div>
@@ -325,8 +337,9 @@
                     <span class="wa-av sm sg-av" style="--h:${hue(m.phone || m.name)}">${esc(initials(m.name))}</span>
                     <span class="sg-member-main"><span class="sg-member-name">${esc(m.name)}${m.admin ? ' <span class="sg-tag">Group admin</span>' : ''}</span>
                         <small>${m.phone ? '+' + esc(m.phone) : ''}</small>
-                        <span class="sg-member-tags">${m.user ? `<span class="sg-tag is-team" title="Colleague in the CRM">Team · ${esc(m.user)}</span>` : ''}${m.lead_id ? `<a class="sg-tag is-lead" href="${esc(R.leadUrl(m.lead_id))}">Lead · ${esc(m.lead)}</a>` : ''}
-                        ${!m.user && !m.lead_id && m.phone ? `<button type="button" class="sg-tag is-add" data-mk-lead="${m.id}">+ Create lead</button>` : ''}</span></span></div>`).join('') || '<div class="sg-muted">Members appear after the next sync from WhatsApp.</div>'}</div>
+                        <span class="sg-member-tags">${m.user ? `<span class="sg-tag is-team" title="Colleague in the CRM">Team · ${esc(m.user)}</span>` : ''}${m.office ? `<span class="sg-tag is-office" title="Office / company member: never a lead">Office${m.office_id ? ` <button type="button" class="sg-tag-x" data-unoffice="${m.office_id}" aria-label="Remove office mark">×</button>` : ''}</span>` : ''}${m.lead_id ? `<a class="sg-tag is-lead" href="${esc(R.leadUrl(m.lead_id))}">Lead · ${esc(m.lead)}</a>` : ''}
+                        ${!m.user && !m.office && m.phone ? `<button type="button" class="sg-tag is-officebtn" data-office="${m.id}" title="A colleague: never make a lead from this number">Mark as office</button>` : ''}
+                        ${!m.user && !m.office && !m.lead_id && m.phone ? `<button type="button" class="sg-tag is-add" data-mk-lead="${m.id}">+ Create lead</button>` : ''}</span></span></div>`).join('') || '<div class="sg-muted">Members appear after the next sync from WhatsApp.</div>'}</div>
             </div>
             <div class="wa-sec"><h6>Our numbers in this group</h6>
                 ${d.numbers.map((n) => `<div class="wa-kv"><span><i class="sg-dot ${n.connected ? 'is-on' : ''}"></i>${esc(n.name)}${n.owner ? ' · ' + esc(n.owner) : ''}</span><span>${n.shared ? 'shared it' : ''}</span></div>`).join('') || '<div class="sg-muted">None.</div>'}
@@ -381,6 +394,16 @@
     }
     async function infoClick(e) {
         if (e.target.closest('[data-remove-group]')) { e.stopImmediatePropagation(); return removeGroup(); }
+        const of = e.target.closest('[data-office]'), uo = e.target.closest('[data-unoffice]');
+        if (of || uo) {
+            e.stopImmediatePropagation();
+            try {
+                const r = of ? await post(R.office, { member_id: +of.dataset.office })
+                    : await req(R.office + '/' + uo.dataset.unoffice, { method: 'DELETE', headers: { Accept: 'application/json', 'X-CSRF-TOKEN': csrf } });
+                toast(r.message); loadInfo(); loadOffice();
+            } catch (err) { toast(err.message, 'error'); }
+            return;
+        }
         const link = e.target.closest('[data-link]'), un = e.target.closest('[data-unlink]'), mk = e.target.closest('[data-mk-lead]');
         if (!link && !un && !mk) return;
         e.stopImmediatePropagation();
@@ -456,6 +479,22 @@
     document.getElementById('sgNewStage').addEventListener('click', async () => {
         try { const r = await post(R.newStage, { pipeline_id: +document.getElementById('sgNewStagePipe').value, name: document.getElementById('sgNewStageName').value }); toast(r.message); setTimeout(() => location.reload(), 900); } catch (e) { toast(e.message, 'error'); }
     });
+    async function loadOffice() {
+        const box = document.getElementById('sgOffList'); if (!box) return;
+        try {
+            const d = await req(R.office);
+            box.innerHTML = d.office.length ? d.office.map((o) => `<div class="sg-office-row"><span><b>${esc(o.name || 'Office')}</b> <small>+${esc(o.phone)}</small></span><button type="button" class="btn btn-sm btn-light border" data-unoffice="${o.id}">Remove</button></div>`).join('')
+                : '<div class="sg-muted">No numbers marked yet. You can also mark people from a group\'s member list.</div>';
+        } catch (e) { box.innerHTML = '<div class="sg-muted">' + esc(e.message) + '</div>'; }
+    }
+    document.getElementById('sgOffAdd').addEventListener('click', async () => {
+        try { const r = await post(R.office, { phone: document.getElementById('sgOffPhone').value, name: document.getElementById('sgOffName').value }); toast(r.message); document.getElementById('sgOffPhone').value = ''; document.getElementById('sgOffName').value = ''; loadOffice(); } catch (e) { toast(e.message, 'error'); }
+    });
+    document.getElementById('sgOffList').addEventListener('click', async (e) => {
+        const b = e.target.closest('[data-unoffice]'); if (!b) return;
+        try { const r = await req(R.office + '/' + b.dataset.unoffice, { method: 'DELETE', headers: { Accept: 'application/json', 'X-CSRF-TOKEN': csrf } }); toast(r.message); loadOffice(); } catch (err) { toast(err.message, 'error'); }
+    });
+    loadOffice();
     const co = document.getElementById('sgCompany');
     if (co) co.addEventListener('submit', async (e) => {
         e.preventDefault();

@@ -182,11 +182,13 @@ class Groups
                 $byKey[$k] = $a;
             }
         }
+        $office = Office::keys((int) $group->admin_id);
+        $marked = DB::table('setu_office_contacts')->where('admin_id', $group->admin_id)->pluck('id', 'phone_key');
         $leadIds = DB::table('walite_group_members')->where('group_id', $group->id)->whereNotNull('lead_id')->pluck('lead_id')->all();
         $leads = $leadIds ? DB::table('leads')->whereIn('id', $leadIds)->whereNull('deleted_at')->pluck('title', 'id') : collect();
 
         return DB::table('walite_group_members')->where('group_id', $group->id)->orderByRaw('admin IS NULL')->orderBy('name')->get()
-            ->map(function ($m) use ($users, $byKey, $leads) {
+            ->map(function ($m) use ($users, $byKey, $leads, $office, $marked) {
                 $acc = $m->phone_key ? ($byKey[$m->phone_key] ?? null) : null;
                 $uid = $m->user_id ?: ($acc->user_id ?? null);
 
@@ -198,6 +200,8 @@ class Groups
                     'user' => $uid ? ($users[$uid] ?? null) : null,
                     'user_id' => $uid ? (int) $uid : null,
                     'number' => $acc->name ?? null,
+                    'office' => ! $uid && $m->phone_key && isset($office[$m->phone_key]),
+                    'office_id' => $m->phone_key && isset($marked[$m->phone_key]) ? (int) $marked[$m->phone_key] : null,
                     'lead_id' => $m->lead_id && isset($leads[$m->lead_id]) ? (int) $m->lead_id : null,
                     'lead' => $m->lead_id ? ($leads[$m->lead_id] ?? null) : null,
                 ];
@@ -230,7 +234,7 @@ class Groups
             $phone = ! empty($p['phone']) ? CrmBridge::digits($p['phone']) : null;
             $key = CrmBridge::phoneKey($phone);
             $leadId = null;
-            if ($key && $proxy && ! isset($userByKey[$key])) {
+            if ($key && $proxy && ! isset($userByKey[$key]) && ! Office::is($adminId, $key)) {
                 $lead = CrmBridge::findLeadForPhone($key, $proxy);
                 $leadId = $lead->id ?? null;
             }

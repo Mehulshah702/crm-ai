@@ -114,6 +114,10 @@ class MessageIngestor
 
     public function linkLead(WaLiteChat $chat, WaLiteAccount $account, bool $allowCreate = false): void
     {
+        // v5: office / company people are colleagues, never leads
+        if (class_exists(\App\SetuGroups\Services\Office::class) && \App\SetuGroups\Services\Office::is((int) $account->admin_id, $chat->phone_key)) {
+            return;
+        }
         $lead = CrmBridge::findLeadForPhone($chat->phone_key, $account);
         if (! $lead && $allowCreate && $chat->phone) {
             $lead = CrmBridge::createLead($account, $chat->phone, $chat->name);

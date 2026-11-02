@@ -215,6 +215,7 @@ class GroupsController extends Controller
         $g = Groups::find($group);
         $m = DB::table('walite_group_members')->where('group_id', $g->id)->where('id', $member)->first();
         abort_unless($m && $m->phone, 404, 'This member has no phone number we can use.');
+        abort_if(\App\SetuGroups\Services\Office::is((int) $g->admin_id, $m->phone), 422, 'This number is marked as office / company. Remove the mark first to make a lead.');
         if ($m->lead_id) {
             return response()->json(['lead_id' => (int) $m->lead_id, 'message' => 'This member already has a lead.']);
         }
@@ -396,6 +397,40 @@ class GroupsController extends Controller
         DB::table('walite_groups')->where('id', $g->id)->update(['posting_account_id' => $data['posting_account_id'] ?: null, 'download_media' => $data['download_media'], 'updated_at' => now()]);
 
         return response()->json(['ok' => true, 'message' => 'Group settings saved.']);
+    }
+
+    /** Office / company numbers: never leads. */
+    public function officeList()
+    {
+        return response()->json(['office' => \App\SetuGroups\Services\Office::list(Groups::adminId())]);
+    }
+
+    public function officeAdd(Request $request)
+    {
+        $data = $request->validate(['phone' => 'nullable|string|max:40', 'name' => 'nullable|string|max:190', 'member_id' => 'nullable|integer']);
+        $adminId = Groups::adminId();
+        $phone = $data['phone'] ?? null;
+        $name = $data['name'] ?? null;
+        if (! empty($data['member_id'])) {
+            $m = DB::table('walite_group_members as m')->join('walite_groups as g', 'g.id', '=', 'm.group_id')->where('g.admin_id', $adminId)
+                ->where('m.id', $data['member_id'])->first(['m.phone', 'm.name', 'm.group_id']);
+            abort_unless($m, 404);
+            Groups::find((int) $m->group_id);
+            $phone = $m->phone;
+            $name = $name ?: $m->name;
+        }
+        $phone = CrmBridge::international($phone);
+        abort_unless($phone && CrmBridge::phoneKey($phone), 422, 'Enter a mobile number.');
+        $row = \App\SetuGroups\Services\Office::add($adminId, $phone, $name, auth()->id());
+
+        return response()->json(['ok' => true, 'id' => $row->id ?? null, 'message' => ($name ?: '+'.$phone).' is marked as office. Their chats are no longer leads.']);
+    }
+
+    public function officeRemove(int $id)
+    {
+        \App\SetuGroups\Services\Office::remove(Groups::adminId(), $id);
+
+        return response()->json(['ok' => true, 'message' => 'No longer marked as office.']);
     }
 
     /** Admin: company settings for groups and shared leads. */

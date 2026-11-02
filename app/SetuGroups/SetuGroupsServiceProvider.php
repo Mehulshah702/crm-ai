@@ -24,6 +24,11 @@ class SetuGroupsServiceProvider extends ServiceProvider
                 Route::post('share', [Http\GroupsController::class, 'share'])->name('share');
                 Route::post('settings', [Http\GroupsController::class, 'saveSettings'])->name('settings.save');
                 Route::get('media/{message}', [Http\GroupsController::class, 'media'])->whereNumber('message')->name('media');
+                Route::get('office', [Http\GroupsController::class, 'officeList'])->name('office.index');
+                Route::post('office', [Http\GroupsController::class, 'officeAdd'])->name('office.store');
+                Route::delete('office/{id}', [Http\GroupsController::class, 'officeRemove'])->whereNumber('id')->name('office.destroy');
+                Route::get('avatar/chat/{chat}', [Http\AvatarController::class, 'chat'])->whereNumber('chat')->name('avatar.chat');
+                Route::get('avatar/{group}', [Http\AvatarController::class, 'group'])->whereNumber('group')->name('avatar');
                 Route::get('{group}/messages', [Http\GroupsController::class, 'messages'])->whereNumber('group')->name('messages');
                 Route::post('{group}/send', [Http\GroupsController::class, 'send'])->whereNumber('group')->middleware('throttle:60,1')->name('send');
                 Route::get('{group}/info', [Http\GroupsController::class, 'info'])->whereNumber('group')->name('info');

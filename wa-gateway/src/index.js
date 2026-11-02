@@ -55,6 +55,15 @@ app.post('/sessions/:id/send', withSession(false), wrap(async (req, res) => {
   res.json(await req.session.send(req.body || {}));
 }));
 
+// Profile pictures (contacts and groups)
+app.get('/sessions/:id/avatar', withSession(false), wrap(async (req, res) => {
+  const jid = String(req.query.jid || '');
+  if (!/^[0-9-]{5,40}@(s\.whatsapp\.net|g\.us|lid)$/.test(jid)) return res.status(422).end();
+  const buf = await req.session.avatar(jid);
+  if (!buf) return res.status(404).end();
+  res.set('Content-Type', 'image/jpeg').send(buf);
+}));
+
 // WhatsApp groups
 app.get('/sessions/:id/groups', withSession(false), wrap(async (req, res) => {
   res.json({ groups: await req.session.listGroups() });

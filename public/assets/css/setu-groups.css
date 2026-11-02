@@ -126,3 +126,12 @@ html[data-bs-theme="dark"] .sg-tabs button.is-on { color: #4CD3AE; }
 
 .sg-remove { border: 0; background: none; color: #D93F3F; font-size: 14.5px; display: inline-flex; align-items: center; gap: 10px; padding: 4px 0; }
 .sg-remove:hover { text-decoration: underline; }
+
+.sg-tag.is-office { color: #6B4FD8; border-color: rgba(107, 79, 216, .4); display: inline-flex; align-items: center; gap: 3px; }
+html[data-bs-theme="dark"] .sg-tag.is-office { color: #B7A5FF; }
+.sg-tag.is-officebtn { cursor: pointer; border-style: dashed; }
+.sg-tag.is-officebtn:hover { color: #6B4FD8; border-color: #6B4FD8; }
+.sg-tag-x { border: 0; background: none; color: inherit; padding: 0 0 0 2px; font-size: 12px; line-height: 1; cursor: pointer; }
+.sg-office-list { margin-top: 8px; display: flex; flex-direction: column; gap: 4px; }
+.sg-office-row { display: flex; align-items: center; justify-content: space-between; gap: 10px; padding: 5px 8px; border-radius: 8px; background: var(--bs-tertiary-bg); font-size: 13.5px; }
+.sg-office-row small { color: var(--bs-secondary-color); }

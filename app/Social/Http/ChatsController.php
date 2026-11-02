@@ -81,7 +81,8 @@ class ChatsController extends Controller
             foreach ($q->orderByDesc('last_message_at')->limit(80)->get() as $c) {
                 $items->push(['key' => 'wa:'.$c->id, 'channel' => 'whatsapp', 'id' => $c->id, 'name' => $c->displayName(), 'sub' => $c->phone ? '+'.$c->phone : null,
                     'preview' => $c->last_message_preview, 'time' => optional($c->last_message_at)->toIso8601String(), 'unread' => (int) $c->unread_count,
-                    'account' => $c->account ? $c->account->displayName() : null, 'lead_id' => $c->lead_id, 'can_reply' => $c->account && ! $c->account->trashed()]);
+                    'account' => $c->account ? $c->account->displayName() : null, 'lead_id' => $c->lead_id, 'can_reply' => $c->account && ! $c->account->trashed(),
+                    'avatar' => \Illuminate\Support\Facades\Route::has('groups.avatar.chat') ? route('groups.avatar.chat', $c->id) : null]);
             }
         }
         if (in_array($channel, ['all', 'instagram', 'facebook'], true)) {
