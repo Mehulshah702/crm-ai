@@ -1,0 +1,504 @@
+{{-- WhatsApp Follow-up Popup Panel --}}
+<style>
+    :root {
+        --wfup-primary: #25d366;
+        --wfup-primary-dark: #128c7e;
+        --wfup-primary-soft: rgba(37, 211, 102, 0.1);
+        --wfup-primary-soft-2: rgba(37, 211, 102, 0.06);
+        --wfup-bg: #ffffff;
+        --wfup-surface: #f7f8fc;
+        --wfup-border: #eceef5;
+        --wfup-text: #1f2337;
+        --wfup-muted: #8a8fa3;
+        --wfup-shadow: 0 10px 40px rgba(23, 26, 60, 0.12);
+        --wfup-shadow-sm: 0 2px 10px rgba(23, 26, 60, 0.06);
+    }
+
+    [data-bs-theme="dark"] .wfup-panel {
+        --wfup-bg: #1e2033;
+        --wfup-surface: #262942;
+        --wfup-border: #30334d;
+        --wfup-text: #eef0fb;
+        --wfup-muted: #9ea3bd;
+    }
+
+    /* Floating trigger button */
+    .wfup-fab {
+        position: fixed;
+        right: 90px;
+        bottom: 24px;
+        width: 56px;
+        height: 56px;
+        border-radius: 50%;
+        background: var(--wfup-primary);
+        color: #fff;
+        border: none;
+        display: flex;
+        align-items: center;
+        justify-content: center;
+        box-shadow: 0 10px 25px rgba(37, 211, 102, 0.45);
+        cursor: pointer;
+        z-index: 1080;
+        transition: transform 0.2s ease, box-shadow 0.2s ease;
+    }
+    .wfup-fab:hover { transform: translateY(-2px) scale(1.04); box-shadow: 0 14px 30px rgba(37, 211, 102, 0.55); }
+    .wfup-fab i { font-size: 22px; line-height: 1; }
+
+    .wfup-fab-badge {
+        position: absolute;
+        top: -4px;
+        right: -4px;
+        min-width: 20px;
+        height: 20px;
+        padding: 0 6px;
+        border-radius: 10px;
+        background: #f34e4e;
+        color: #fff;
+        font-size: 11px;
+        font-weight: 700;
+        display: flex;
+        align-items: center;
+        justify-content: center;
+        border: 2px solid #fff;
+        box-shadow: 0 2px 6px rgba(243, 78, 78, 0.4);
+    }
+
+    /* Panel */
+    .wfup-panel {
+        position: fixed;
+        right: 90px;
+        bottom: 94px;
+        width: 360px;
+        max-width: calc(100vw - 32px);
+        max-height: calc(100vh - 130px);
+        background: var(--wfup-bg);
+        border: 1px solid var(--wfup-border);
+        border-radius: 14px;
+        box-shadow: var(--wfup-shadow);
+        z-index: 1079;
+        display: none;
+        flex-direction: column;
+        overflow: hidden;
+        transform: translateX(30px);
+        opacity: 0;
+        transition: transform 0.28s ease, opacity 0.28s ease;
+        font-family: 'Instrument Sans', sans-serif;
+    }
+    .wfup-panel.is-open {
+        display: flex;
+        transform: translateX(0);
+        opacity: 1;
+    }
+
+    /* Sticky header */
+    .wfup-header {
+        position: sticky;
+        top: 0;
+        z-index: 2;
+        background: var(--wfup-bg);
+        padding: 16px 18px 12px;
+        border-bottom: 1px solid var(--wfup-border);
+    }
+    .wfup-header-top {
+        display: flex;
+        align-items: center;
+        justify-content: space-between;
+        margin-bottom: 10px;
+    }
+    .wfup-title {
+        font-size: 15px;
+        font-weight: 700;
+        color: var(--wfup-text);
+        margin: 0;
+        display: flex;
+        align-items: center;
+        gap: 8px;
+    }
+    .wfup-title .wfup-title-count {
+        font-size: 11px;
+        font-weight: 700;
+        padding: 2px 8px;
+        border-radius: 10px;
+        background: var(--wfup-primary-soft);
+        color: var(--wfup-primary-dark);
+    }
+    .wfup-close {
+        border: none;
+        background: transparent;
+        color: var(--wfup-muted);
+        width: 28px;
+        height: 28px;
+        border-radius: 8px;
+        cursor: pointer;
+        display: inline-flex;
+        align-items: center;
+        justify-content: center;
+        transition: background 0.15s ease, color 0.15s ease;
+    }
+    .wfup-close:hover { background: var(--wfup-surface); color: var(--wfup-text); }
+
+    .wfup-search {
+        position: relative;
+    }
+    .wfup-search i {
+        position: absolute;
+        left: 12px;
+        top: 50%;
+        transform: translateY(-50%);
+        color: var(--wfup-muted);
+        font-size: 13px;
+    }
+    .wfup-search input {
+        width: 100%;
+        padding: 9px 12px 9px 34px;
+        border-radius: 10px;
+        border: 1px solid var(--wfup-border);
+        background: var(--wfup-surface);
+        font-size: 13px;
+        color: var(--wfup-text);
+        outline: none;
+        transition: border-color 0.15s ease, box-shadow 0.15s ease;
+    }
+    .wfup-search input:focus {
+        border-color: var(--wfup-primary);
+        box-shadow: 0 0 0 3px var(--wfup-primary-soft);
+        background: var(--wfup-bg);
+    }
+
+    /* Scrollable list */
+    .wfup-body {
+        flex: 1 1 auto;
+        overflow-y: auto;
+        padding: 6px 8px 10px;
+        scrollbar-width: thin;
+        scrollbar-color: var(--wfup-border) transparent;
+    }
+    .wfup-body::-webkit-scrollbar { width: 6px; }
+    .wfup-body::-webkit-scrollbar-thumb { background: var(--wfup-border); border-radius: 6px; }
+    .wfup-body::-webkit-scrollbar-thumb:hover { background: var(--wfup-primary-soft); }
+
+    /* Lead card - compact */
+    .wfup-lead-card {
+        background: var(--wfup-surface);
+        border: 1px solid var(--wfup-border);
+        border-radius: 7px;
+        padding: 0.28rem 0.55rem 0.28rem 0.8rem;
+        margin-bottom: 0.25rem;
+        cursor: pointer;
+        text-decoration: none;
+        display: block;
+        color: inherit;
+        position: relative;
+        overflow: hidden;
+        transition: transform 0.12s ease, background 0.12s ease;
+    }
+    .wfup-lead-card:hover { background: var(--wfup-bg); }
+    .wfup-lead-card:active { transform: scale(0.997); }
+
+    .wfup-priority-ribbon {
+        position: absolute;
+        left: 0; top: 0; bottom: 0;
+        width: 3px;
+    }
+    .wfup-card-top {
+        display: flex;
+        justify-content: space-between;
+        align-items: baseline;
+        gap: 6px;
+    }
+    .wfup-card-contact {
+        font-size: 0.72rem;
+        font-weight: 700;
+        color: var(--wfup-text);
+        white-space: nowrap;
+        overflow: hidden;
+        text-overflow: ellipsis;
+        line-height: 1.5;
+    }
+    .wfup-card-priority {
+        font-size: 0.62rem;
+        font-weight: 700;
+        text-transform: lowercase;
+        flex-shrink: 0;
+        line-height: 1.5;
+    }
+    .wfup-card-title {
+        font-size: 0.7rem;
+        font-weight: 600;
+        color: var(--wfup-primary-dark);
+        white-space: nowrap;
+        overflow: hidden;
+        text-overflow: ellipsis;
+        line-height: 1.3;
+    }
+    .wfup-card-meta {
+        display: flex;
+        align-items: center;
+        gap: 6px;
+        line-height: 1.3;
+    }
+    .wfup-card-desc {
+        font-size: 0.64rem;
+        color: var(--wfup-muted);
+        white-space: nowrap;
+        overflow: hidden;
+        text-overflow: ellipsis;
+        flex: 1;
+    }
+    .wfup-card-value {
+        font-size: 0.64rem;
+        color: var(--wfup-muted);
+        font-weight: 500;
+        flex-shrink: 0;
+    }
+
+    /* Empty state */
+    .wfup-empty {
+        padding: 40px 20px;
+        text-align: center;
+        color: var(--wfup-muted);
+    }
+    .wfup-empty-icon {
+        width: 64px;
+        height: 64px;
+        border-radius: 50%;
+        background: var(--wfup-primary-soft);
+        color: var(--wfup-primary-dark);
+        display: inline-flex;
+        align-items: center;
+        justify-content: center;
+        font-size: 26px;
+        margin-bottom: 12px;
+    }
+    .wfup-empty-text {
+        font-size: 13.5px;
+        font-weight: 600;
+        color: var(--wfup-text);
+        margin: 0;
+    }
+    .wfup-empty-sub {
+        font-size: 12px;
+        margin-top: 4px;
+    }
+
+    .wfup-loading {
+        padding: 30px 20px;
+        text-align: center;
+        color: var(--wfup-muted);
+        font-size: 12.5px;
+    }
+    .wfup-spinner {
+        width: 22px;
+        height: 22px;
+        border: 2.5px solid var(--wfup-border);
+        border-top-color: var(--wfup-primary);
+        border-radius: 50%;
+        animation: wfup-spin 0.8s linear infinite;
+        margin: 0 auto 10px;
+    }
+    @keyframes wfup-spin { to { transform: rotate(360deg); } }
+
+    @media (max-width: 480px) {
+        .wfup-panel { right: 12px; left: 12px; width: auto; bottom: 86px; }
+        .wfup-fab { right: 80px; bottom: 16px; }
+    }
+</style>
+
+<button type="button" class="wfup-fab" id="wfupToggleBtn" aria-label="Today's WhatsApp Follow-ups" title="Today's WhatsApp Follow-ups">
+    <i class="fab fa-whatsapp"></i>
+    <span class="wfup-fab-badge" id="wfupFabBadge" style="display:none;">0</span>
+</button>
+
+<aside class="wfup-panel" id="wfupPanel" role="dialog" aria-label="Today's WhatsApp Follow-ups">
+    <div class="wfup-header">
+        <div class="wfup-header-top">
+            <h6 class="wfup-title">
+                Today's WhatsApp Follow-ups
+                <span class="wfup-title-count" id="wfupCount">0</span>
+            </h6>
+            <button type="button" class="wfup-close" id="wfupCloseBtn" aria-label="Close">
+                <i class="fi fi-rr-cross-small"></i>
+            </button>
+        </div>
+        <div class="wfup-search">
+            <i class="fi fi-rr-search"></i>
+            <input type="text" id="wfupSearchInput" placeholder="Search WhatsApp follow-ups..." autocomplete="off">
+        </div>
+    </div>
+
+    <div class="wfup-body" id="wfupBody">
+        <div class="wfup-loading">
+            <div class="wfup-spinner"></div>
+            Loading follow-ups...
+        </div>
+    </div>
+</aside>
+
+<script>
+(function () {
+    var WFUP_TODAY_URL    = "{{ route('admin.followup.today') }}";
+    var WFUP_PIPELINE_URL = "{{ route('admin.pipelines.index') }}";
+
+    // ── Max number of WhatsApp follow-ups to show. ──
+    // Only the top N highest-priority follow-ups are shown (badge + list).
+    // Set to 0 to show all. Change this value to set your limit.
+    var WFUP_LIMIT = 50;
+
+    // Priority ranking used to pick the "top N" (higher = more important).
+    var WFUP_PRIORITY_RANK = {
+        urgent_high: 6,
+        very_high:   5,
+        high:        4,
+        medium:      3,
+        low:         2,
+        very_low:    1
+    };
+
+    // Sort by priority (high → low) then keep only the top WFUP_LIMIT.
+    function applyLimit(list) {
+        var sorted = (list || []).slice().sort(function (a, b) {
+            return (WFUP_PRIORITY_RANK[b.priority] || 0) - (WFUP_PRIORITY_RANK[a.priority] || 0);
+        });
+        if (WFUP_LIMIT > 0 && sorted.length > WFUP_LIMIT) {
+            sorted = sorted.slice(0, WFUP_LIMIT);
+        }
+        return sorted;
+    }
+
+    var $panel   = document.getElementById('wfupPanel');
+    var $toggle  = document.getElementById('wfupToggleBtn');
+    var $close   = document.getElementById('wfupCloseBtn');
+    var $body    = document.getElementById('wfupBody');
+    var $search  = document.getElementById('wfupSearchInput');
+    var $count   = document.getElementById('wfupCount');
+    var $fabBadge = document.getElementById('wfupFabBadge');
+
+    var followupsCache = [];
+    var loaded = false;
+
+    function openPanel() {
+        $panel.classList.add('is-open');
+        if (!loaded) loadFollowups();
+        setTimeout(function(){ $search && $search.focus(); }, 200);
+    }
+    function closePanel() {
+        $panel.classList.remove('is-open');
+    }
+    function togglePanel() {
+        if ($panel.classList.contains('is-open')) closePanel();
+        else openPanel();
+    }
+
+    $toggle.addEventListener('click', togglePanel);
+    $close.addEventListener('click', closePanel);
+
+    document.addEventListener('click', function (e) {
+        if (!$panel.classList.contains('is-open')) return;
+        if ($panel.contains(e.target) || $toggle.contains(e.target)) return;
+        closePanel();
+    });
+    document.addEventListener('keydown', function (e) {
+        if (e.key === 'Escape') closePanel();
+    });
+
+    function escapeHtml(s) {
+        if (s === null || s === undefined) return '';
+        return String(s)
+            .replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;')
+            .replace(/"/g, '&quot;').replace(/'/g, '&#39;');
+    }
+
+    var PRIORITY_COLORS = {
+        urgent_high: '#900',
+        very_high:   '#c00',
+        high:        '#e74c3c',
+        medium:      '#d68910',
+        low:         '#22ca33',
+        very_low:    '#3498db'
+    };
+
+    function render(list) {
+        if (!list.length) {
+            $body.innerHTML =
+                '<div class="wfup-empty">' +
+                    '<div class="wfup-empty-icon"><i class="fab fa-whatsapp"></i></div>' +
+                    '<p class="wfup-empty-text">No WhatsApp follow-ups for today</p>' +
+                    '<p class="wfup-empty-sub">You\'re all caught up. Enjoy your day!</p>' +
+                '</div>';
+            return;
+        }
+
+        var html = list.map(function (f) {
+            var params = [];
+            if (f.pipeline_id) params.push('pipeline_id=' + encodeURIComponent(f.pipeline_id));
+            if (f.lead_id)     params.push('lead_id='     + encodeURIComponent(f.lead_id));
+            var href = WFUP_PIPELINE_URL + (params.length ? '?' + params.join('&') : '');
+
+            var priorityColor = PRIORITY_COLORS[f.priority] || '#8a8fa3';
+            var priorityLabel = f.priority ? f.priority.replace(/_/g, ' ') : '';
+
+            return ''
+                + '<a href="' + href + '" class="wfup-lead-card" data-lead-id="' + escapeHtml(f.lead_id) + '">'
+                +   '<div class="wfup-priority-ribbon" style="background-color:' + priorityColor + ';"></div>'
+                +   '<div class="wfup-card-top">'
+                +     '<span class="wfup-card-contact">' + escapeHtml(f.contact_name || f.lead_title || 'Lead') + '</span>'
+                +     '<span class="wfup-card-priority" style="color:' + priorityColor + ';">' + escapeHtml(priorityLabel) + '</span>'
+                +   '</div>'
+                +   '<div class="wfup-card-title">' + escapeHtml(f.title || 'WhatsApp Follow-up') + '</div>'
+                +   '<div class="wfup-card-meta">'
+                +     '<span class="wfup-card-desc">' + escapeHtml(f.description || '') + '</span>'
+                +     '<span class="wfup-card-value">₹' + escapeHtml(String(f.lead_value || 0)) + '</span>'
+                +   '</div>'
+                + '</a>';
+        }).join('');
+
+        $body.innerHTML = html;
+    }
+
+    function applyFilter() {
+        var q = ($search.value || '').trim().toLowerCase();
+        if (!q) { render(followupsCache); return; }
+        var filtered = followupsCache.filter(function (f) {
+            return (
+                (f.contact_name || '').toLowerCase().indexOf(q) !== -1 ||
+                (f.lead_title   || '').toLowerCase().indexOf(q) !== -1 ||
+                (f.title        || '').toLowerCase().indexOf(q) !== -1 ||
+                (f.description  || '').toLowerCase().indexOf(q) !== -1 ||
+                (f.stage_name   || '').toLowerCase().indexOf(q) !== -1 ||
+                (f.pipeline_name|| '').toLowerCase().indexOf(q) !== -1
+            );
+        });
+        render(filtered);
+    }
+
+    $search && $search.addEventListener('input', applyFilter);
+
+    function updateBadge(n) {
+        $count.textContent = n;
+        if (n > 0) {
+            $fabBadge.textContent = n;
+            $fabBadge.style.display = 'flex';
+        } else {
+            $fabBadge.style.display = 'none';
+        }
+    }
+
+    function loadFollowups() {
+        $body.innerHTML = '<div class="wfup-loading"><div class="wfup-spinner"></div>Loading follow-ups...</div>';
+        var clientDate = new Date().toLocaleDateString('en-CA');
+        fetch(WFUP_TODAY_URL + '?date=' + clientDate + '&type=whatsapp', { headers: { 'Accept': 'application/json', 'X-Requested-With': 'XMLHttpRequest' }, credentials: 'same-origin' })
+            .then(function (r) { return r.json(); })
+            .then(function (data) {
+                loaded = true;
+                followupsCache = applyLimit((data && data.followups) || []);
+                updateBadge(followupsCache.length);
+                render(followupsCache);
+            })
+            .catch(function () {
+                $body.innerHTML = '<div class="wfup-empty"><p class="wfup-empty-text">Unable to load follow-ups</p><p class="wfup-empty-sub">Please try again later.</p></div>';
+            });
+    }
+
+    loadFollowups();
+})();
+</script>

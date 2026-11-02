@@ -1,0 +1,43 @@
+<?php
+
+use Illuminate\Http\Request;
+use Illuminate\Support\Facades\Route;
+
+/*
+|--------------------------------------------------------------------------
+| API Routes
+|--------------------------------------------------------------------------
+|
+| Here is where you can register API routes for your application. These
+| routes are loaded by the RouteServiceProvider and all of them will
+| be assigned to the "api" middleware group. Make something great!
+|
+*/
+
+Route::post('/v1/webhooks/receive/{secret}', 'App\Http\Controllers\Api\WebhookController@receive')->name('webhooks.receive');
+
+Route::post('/v1/callyzer/webhook', 'App\Http\Controllers\Api\CallyzerWebhookController@handle')->name('callyzer.webhook');
+
+// Inbound WhatsApp webhook from MSG91 (customer replies / status callbacks).
+// Public on purpose: MSG91 calls it directly and sends no app credentials.
+// Full URL: POST /api/msg91/webhook
+Route::post('/msg91/webhook', 'App\Http\Controllers\Api\WhatsappWebhookController@handle')->name('msg91.webhook');
+
+// Ecommerce website events: a shopper action on the site moves their lead.
+// Public on purpose — websites call these directly with no app session. The
+// token identifies the website, the X-Webhook-Secret header authenticates it.
+Route::prefix('v1/website-events/{token}')->group(function () {
+    Route::get('/ping', 'App\Http\Controllers\Api\WebsiteEventController@ping')->name('website-events.ping');
+    Route::post('/', 'App\Http\Controllers\Api\WebsiteEventController@receive')->name('website-events.receive');
+});
+
+Route::middleware('auth:sanctum')->get('/user', function (Request $request) {
+    return $request->user();
+});
+
+// MCP (Model Context Protocol) server — one connection per admin/tenant,
+// each with its own slug + bearer token. Full URL: POST /api/mcp/{slug}.
+// See config/mcp.php and app/Services/Mcp.
+Route::post('/mcp/{slug}', 'App\Http\Controllers\Api\McpController@handle')
+    ->middleware('mcp.auth')
+    ->name('mcp.handle');

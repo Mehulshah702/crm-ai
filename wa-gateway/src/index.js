@@ -1,0 +1,83 @@
+import crypto from 'node:crypto';
+import fs from 'node:fs';
+import path from 'node:path';
+import express from 'express';
+import { config, mediaDir } from './config.js';
+import { logger } from './logger.js';
+import { getSession, isValidSessionId, listSessions, restoreSessions, stopAll } from './sessions.js';
+
+const app = express();
+app.disable('x-powered-by');
+app.use(express.json({ limit: `${config.maxMediaMb * 2}mb` })); // base64 is ~1.33x the file size
+
+app.get('/health', (_req, res) => res.json({ ok: true, sessions: listSessions().length }));
+
+// Every other route needs the shared API key.
+app.use((req, res, next) => {
+  const given = Buffer.from(String(req.get('X-API-Key') || ''));
+  const expected = Buffer.from(config.apiKey);
+  if (given.length !== expected.length || !crypto.timingSafeEqual(given, expected)) {
+    return res.status(401).json({ error: 'Unauthorized' });
+  }
+  next();
+});
+
+const withSession = (create) => (req, res, next) => {
+  if (!isValidSessionId(req.params.id)) return res.status(422).json({ error: 'Invalid session id' });
+  req.session = getSession(req.params.id, create);
+  if (!req.session) return res.status(404).json({ error: 'Session not found', status: 'idle' });
+  next();
+};
+
+const wrap = (fn) => (req, res) => fn(req, res).catch((err) => {
+  logger.error({ err: err.message, path: req.path }, 'request failed');
+  res.status(err.status || 500).json({ error: err.message || 'Gateway error' });
+});
+
+app.get('/sessions', (_req, res) => res.json({ sessions: listSessions() }));
+
+app.post('/sessions/:id/start', withSession(true), wrap(async (req, res) => {
+  if (['qr_timeout', 'logged_out', 'idle'].includes(req.session.status)) {
+    req.session.qrAttempts = 0;
+    req.session.status = 'idle';
+  }
+  await req.session.start();
+  res.json(req.session.info());
+}));
+
+app.get('/sessions/:id', (req, res) => {
+  if (!isValidSessionId(req.params.id)) return res.status(422).json({ error: 'Invalid session id' });
+  const s = getSession(req.params.id);
+  res.json(s ? s.info() : { id: req.params.id, status: 'idle', qr: null, phone: null, name: null });
+});
+
+app.post('/sessions/:id/send', withSession(false), wrap(async (req, res) => {
+  res.json(await req.session.send(req.body || {}));
+}));
+
+app.post('/sessions/:id/logout', withSession(true), wrap(async (req, res) => {
+  await req.session.logout();
+  res.json(req.session.info());
+}));
+
+app.get('/media/:id/:file', (req, res) => {
+  const { id, file } = req.params;
+  if (!isValidSessionId(id) || !/^[A-Za-z0-9_-]+\.[A-Za-z0-9]{1,8}$/.test(file)) return res.status(422).end();
+  const full = path.join(mediaDir, id, file);
+  if (!fs.existsSync(full)) return res.status(404).end();
+  res.sendFile(full);
+});
+
+const server = app.listen(config.port, config.host, () => {
+  logger.info(`WhatsApp gateway listening on http://${config.host}:${config.port}`);
+  restoreSessions();
+});
+
+const shutdown = async () => {
+  logger.info('shutting down');
+  await stopAll();
+  server.close(() => process.exit(0));
+  setTimeout(() => process.exit(0), 5000).unref();
+};
+process.on('SIGINT', shutdown);
+process.on('SIGTERM', shutdown);

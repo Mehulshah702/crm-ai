@@ -1,0 +1,64 @@
+{
+    "listItems": [
+        {
+            "name": "Dashboard",
+            "url": "/admin/dashboard",
+            "icon": "fi fi-rr-house-blank",
+            "category": "Main"
+        },
+        {
+            "name": "Category",
+            "url": "/admin/category",
+            "icon": "fi fi-rr-apps",
+            "category": "Products"
+        },
+        {
+            "name": "Products",
+            "url": "/admin/product",
+            "icon": "fi fi-rr-box",
+            "category": "Products"
+        },
+        {
+            "name": "Contacts",
+            "url": "/admin/contacts",
+            "icon": "fi fi-rr-address-book",
+            "category": "List"
+        },
+        {
+            "name": "Pipelines",
+            "url": "/admin/pipelines",
+            "icon": "fi fi-rr-list",
+            "category": "Sales"
+        },
+        {
+            "name": "Automation Overview",
+            "url": "/admin/automation-overview",
+            "icon": "fi fi-rr-bolt",
+            "category": "Sales"
+        },
+        {
+            "name": "Mail Templates",
+            "url": "/admin/mail-templates",
+            "icon": "fi fi-rr-envelope",
+            "category": "Templates"
+        },
+        {
+            "name": "Roles & Permissions",
+            "url": "/admin/roles",
+            "icon": "fi fi-rr-shield-check",
+            "category": "Settings"
+        },
+        {
+            "name": "User Management",
+            "url": "/admin/users",
+            "icon": "fi fi-rr-employee-man",
+            "category": "Settings"
+        },
+        {
+            "name": "Profile",
+            "url": "/admin/profile",
+            "icon": "fi fi-rr-user",
+            "category": "User"
+        }
+    ]
+}

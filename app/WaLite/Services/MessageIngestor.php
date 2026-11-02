@@ -1,0 +1,241 @@
+<?php
+
+namespace App\WaLite\Services;
+
+use App\WaLite\Models\WaLiteAccount;
+use App\WaLite\Models\WaLiteChat;
+use App\WaLite\Models\WaLiteMessage;
+use Illuminate\Support\Carbon;
+use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Facades\Log;
+use Illuminate\Support\Facades\Storage;
+use Illuminate\Support\Str;
+
+/** Turns gateway events into chats, messages, lead links and timeline entries. */
+class MessageIngestor
+{
+    protected $gateway;
+
+    public function __construct(GatewayClient $gateway)
+    {
+        $this->gateway = $gateway;
+    }
+
+    public function handle(WaLiteAccount $account, string $event, array $data): void
+    {
+        switch ($event) {
+            case 'connection':
+                $this->connection($account, $data);
+                break;
+            case 'messages':
+                foreach ((array) ($data['messages'] ?? []) as $m) {
+                    try {
+                        $this->message($account, (array) $m);
+                    } catch (\Throwable $e) {
+                        Log::error('[WaLite] failed to store message '.($m['id'] ?? '?').': '.$e->getMessage());
+                    }
+                }
+                break;
+            case 'statuses':
+                foreach ((array) ($data['statuses'] ?? []) as $s) {
+                    if (! empty($s['id'])) {
+                        WaLiteMessage::where('account_id', $account->id)->where('wa_message_id', $s['id'])
+                            ->update(['status' => substr((string) ($s['status'] ?? ''), 0, 20)]);
+                    }
+                }
+                break;
+        }
+    }
+
+    protected function connection(WaLiteAccount $account, array $data): void
+    {
+        $status = (string) ($data['status'] ?? 'idle');
+        $update = ['status' => $status, 'status_changed_at' => now()];
+        if ($status === 'connected') {
+            $update['connected_at'] = now();
+            if (! empty($data['phone'])) {
+                $update['phone'] = CrmBridge::digits($data['phone']);
+            }
+            if (! empty($data['name'])) {
+                $update['wa_name'] = $data['name'];
+            }
+        }
+        $account->update($update);
+    }
+
+    /** Find or create the chat a message belongs to. */
+    public function chatFor(WaLiteAccount $account, string $jid, ?string $phone, ?string $pushName = null, bool $fromMe = false): WaLiteChat
+    {
+        $phone = $phone ? CrmBridge::digits($phone) : null;
+        $chat = WaLiteChat::where('account_id', $account->id)->where('jid', $jid)->first();
+
+        // The same person can appear under a phone JID and a privacy "LID" JID; merge by number.
+        if (! $chat && $phone) {
+            $chat = WaLiteChat::where('account_id', $account->id)->where('phone', $phone)->first();
+        }
+        if (! $chat) {
+            $chat = WaLiteChat::create([
+                'account_id' => $account->id,
+                'jid' => $jid,
+                'phone' => $phone,
+                'phone_key' => CrmBridge::phoneKey($phone),
+                'name' => $fromMe ? null : $pushName,
+            ]);
+        } else {
+            $dirty = false;
+            if ($phone && ! $chat->phone) {
+                $chat->phone = $phone;
+                $chat->phone_key = CrmBridge::phoneKey($phone);
+                $dirty = true;
+            }
+            if (! $fromMe && $pushName && ! $chat->name) {
+                $chat->name = $pushName;
+                $dirty = true;
+            }
+            if ($dirty) {
+                $chat->save();
+            }
+        }
+
+        if (! $chat->lead_id && $chat->phone_key) {
+            $this->linkLead($chat, $account);
+        }
+
+        return $chat;
+    }
+
+    public function linkLead(WaLiteChat $chat, WaLiteAccount $account, bool $allowCreate = false): void
+    {
+        $lead = CrmBridge::findLeadForPhone($chat->phone_key, $account);
+        if (! $lead && $allowCreate && $chat->phone) {
+            $lead = CrmBridge::createLead($account, $chat->phone, $chat->name);
+        }
+        if ($lead) {
+            $chat->lead_id = $lead->id;
+            $chat->contact_id = $lead->{config('walite.crm.lead_contact_column')} ?? null;
+            $chat->save();
+        }
+    }
+
+    protected function message(WaLiteAccount $account, array $m): void
+    {
+        if (empty($m['id']) || empty($m['jid'])) {
+            return;
+        }
+        $fromMe = (bool) ($m['from_me'] ?? false);
+        $history = (bool) ($m['history'] ?? false);
+
+        $stored = null;   // [chat, message] for automation, set when a new message is saved
+        DB::transaction(function () use ($account, $m, $fromMe, $history, &$stored) {
+            $existing = WaLiteMessage::where('account_id', $account->id)->where('wa_message_id', $m['id'])->lockForUpdate()->first();
+            if ($existing) {
+                // Already stored (e.g. sent from the CRM a moment ago) — only refresh status.
+                if (! empty($m['status']) && $existing->status !== 'read') {
+                    $existing->update(['status' => $m['status']]);
+                }
+
+                return;
+            }
+
+            $chat = $this->chatFor($account, $m['jid'], $m['phone'] ?? null, $m['push_name'] ?? null, $fromMe);
+            if (! $chat->lead_id && ! $history && ! $fromMe && config('walite.auto_create_leads')) {
+                $this->linkLead($chat, $account, true);
+            }
+
+            $sentAt = Carbon::createFromTimestamp((int) ($m['timestamp'] ?? time()));
+            $message = new WaLiteMessage([
+                'account_id' => $account->id,
+                'chat_id' => $chat->id,
+                'wa_message_id' => $m['id'],
+                'from_me' => $fromMe,
+                'type' => substr((string) ($m['type'] ?? 'text'), 0, 20),
+                'body' => $m['text'] ?? null,
+                'status' => $m['status'] ?? null,
+                'is_history' => $history,
+                'sent_at' => $sentAt,
+            ]);
+            if (! empty($m['media'])) {
+                $media = (array) $m['media'];
+                $message->media_mime = $media['mimetype'] ?? null;
+                $message->media_name = isset($media['filename']) ? mb_substr($media['filename'], 0, 250) : null;
+                $message->media_size = $media['size'] ?? null;
+                if (! empty($media['path'])) {
+                    $message->media_path = $this->storeMedia($account, $media['path']);
+                }
+            }
+            $message->save();
+
+            if (! $chat->last_message_at || $sentAt->gte($chat->last_message_at)) {
+                $chat->last_message_at = $sentAt;
+                $chat->last_message_preview = ($fromMe ? 'You: ' : '').$message->preview();
+            }
+            if (! $fromMe && ! $history) {
+                $chat->unread_count++;
+            }
+            $chat->save();
+
+            if ($chat->lead_id) {
+                CrmBridge::writeTimeline((int) $chat->lead_id, $message, $account, $chat->name);
+            }
+            $stored = [$chat, $message];
+        });
+
+        // Salesbot / broadcast replies — only live incoming messages, never history or our own.
+        if ($stored && ! $fromMe && ! $history) {
+            \App\WaLite\Automation\Engine::onInbound($account, $stored[0]->fresh(), $stored[1]);
+        }
+    }
+
+    protected function storeMedia(WaLiteAccount $account, string $gatewayPath): ?string
+    {
+        $bytes = $this->gateway->downloadMedia($gatewayPath);
+        if ($bytes === null) {
+            return null;
+        }
+        $path = 'walite/'.$account->id.'/'.date('Y/m').'/'.Str::random(8).'-'.basename($gatewayPath);
+        Storage::disk(config('walite.media_disk', 'local'))->put($path, $bytes);
+
+        return $path;
+    }
+
+    /** Record a message the CRM just sent through the gateway. */
+    public function recordOutgoing(WaLiteAccount $account, array $sent, ?string $text, ?array $upload, int $userId): WaLiteMessage
+    {
+        return DB::transaction(function () use ($account, $sent, $text, $upload, $userId) {
+            $chat = $this->chatFor($account, $sent['jid'], $sent['phone'] ?? null, null, true);
+            $message = WaLiteMessage::where('account_id', $account->id)->where('wa_message_id', $sent['id'])->lockForUpdate()->first();
+            $isNew = ! $message;
+            $message = $message ?: new WaLiteMessage([
+                'account_id' => $account->id,
+                'chat_id' => $chat->id,
+                'wa_message_id' => $sent['id'],
+                'from_me' => true,
+                'sent_at' => Carbon::createFromTimestamp((int) ($sent['timestamp'] ?? time())),
+            ]);
+            $message->sent_by_user_id = $userId;
+            $message->status = $message->status ?: 'sent';
+            if ($isNew) {
+                $message->body = $text;
+                $message->type = $upload['type'] ?? 'text';
+            }
+            if ($upload) {
+                $message->media_path = $upload['path'];
+                $message->media_mime = $upload['mime'];
+                $message->media_name = $upload['name'];
+                $message->media_size = $upload['size'];
+            }
+            $message->save();
+
+            $chat->last_message_at = $message->sent_at;
+            $chat->last_message_preview = 'You: '.$message->preview();
+            $chat->unread_count = 0;
+            $chat->save();
+
+            if ($isNew && $chat->lead_id) {
+                CrmBridge::writeTimeline((int) $chat->lead_id, $message, $account, $chat->name);
+            }
+
+            return $message;
+        });
+    }
+}

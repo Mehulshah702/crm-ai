@@ -1,0 +1,336 @@
+import fs from 'node:fs';
+import path from 'node:path';
+import QRCode from 'qrcode';
+import makeWASocket, {
+  Browsers,
+  DisconnectReason,
+  downloadMediaMessage,
+  fetchLatestBaileysVersion,
+  generateMessageIDV2,
+  getContentType,
+  isJidBroadcast,
+  isJidGroup,
+  isJidStatusBroadcast,
+  isLidUser,
+  isPnUser,
+  jidNormalizedUser,
+  normalizeMessageContent,
+  useMultiFileAuthState,
+} from 'baileys';
+import { config, mediaDir, sessionsDir } from './config.js';
+import { baileysLogger, logger } from './logger.js';
+import { sendEvent } from './webhook.js';
+
+const MAX_QR_ATTEMPTS = 6; // ~2 minutes of QR codes before we stop and wait for "Connect" again
+const STATUS_NAMES = { 0: 'failed', 1: 'pending', 2: 'sent', 3: 'delivered', 4: 'read', 5: 'played' };
+const MEDIA_TYPES = {
+  imageMessage: 'image',
+  videoMessage: 'video',
+  audioMessage: 'audio',
+  documentMessage: 'document',
+  stickerMessage: 'sticker',
+};
+const EXT_BY_MIME = {
+  'image/jpeg': 'jpg', 'image/png': 'png', 'image/webp': 'webp', 'image/gif': 'gif',
+  'video/mp4': 'mp4', 'video/3gpp': '3gp',
+  'audio/ogg': 'ogg', 'audio/ogg; codecs=opus': 'ogg', 'audio/mpeg': 'mp3', 'audio/mp4': 'm4a', 'audio/aac': 'aac',
+  'application/pdf': 'pdf',
+};
+
+let waVersion = null;
+async function getVersion() {
+  if (!waVersion) {
+    try {
+      waVersion = (await fetchLatestBaileysVersion()).version;
+    } catch {
+      waVersion = undefined; // fall back to the version bundled with Baileys
+    }
+  }
+  return waVersion;
+}
+
+export const isValidSessionId = (id) => typeof id === 'string' && /^[A-Za-z0-9_-]{1,64}$/.test(id);
+const digitsOnly = (v) => String(v || '').replace(/\D/g, '');
+
+class Session {
+  constructor(id) {
+    this.id = id;
+    this.sock = null;
+    this.status = 'idle';
+    this.qr = null;
+    this.qrAttempts = 0;
+    this.me = null;
+    this.reconnectDelay = 2000;
+    this.stopped = false;
+    this.authDir = path.join(sessionsDir, id);
+    this.apiSent = new Map(); // ids of messages sent through the CRM API -> sent time
+  }
+
+  info() {
+    return { id: this.id, status: this.status, qr: this.status === 'qr' ? this.qr : null, phone: this.me?.phone || null, name: this.me?.name || null };
+  }
+
+  setStatus(status, extra = {}) {
+    const changed = this.status !== status;
+    this.status = status;
+    if (changed) {
+      logger.info({ session: this.id, status }, 'session status');
+      sendEvent(this.id, 'connection', { status, phone: this.me?.phone || null, name: this.me?.name || null, ...extra });
+    }
+  }
+
+  async start() {
+    this.stopped = false;
+    if (this.sock) return;
+    fs.mkdirSync(this.authDir, { recursive: true });
+    const { state, saveCreds } = await useMultiFileAuthState(this.authDir);
+    const sock = makeWASocket({
+      version: await getVersion(),
+      auth: state,
+      logger: baileysLogger,
+      browser: Browsers.macOS(config.browserName),
+      markOnlineOnConnect: false, // keep the employee's phone receiving notifications
+      syncFullHistory: false,
+      generateHighQualityLinkPreview: false,
+    });
+    this.sock = sock;
+    this.setStatus('connecting');
+
+    sock.ev.on('creds.update', saveCreds);
+    sock.ev.on('connection.update', (u) => this.onConnection(u).catch((e) => logger.error(e, 'connection handler')));
+    sock.ev.on('messages.upsert', ({ messages, type }) => this.onMessages(messages, { history: false, upsertType: type }).catch((e) => logger.error(e, 'upsert handler')));
+    sock.ev.on('messaging-history.set', ({ messages }) => this.onMessages(messages, { history: true }).catch((e) => logger.error(e, 'history handler')));
+    sock.ev.on('messages.update', (updates) => this.onUpdates(updates));
+  }
+
+  async onConnection({ connection, lastDisconnect, qr }) {
+    if (qr) {
+      this.qrAttempts += 1;
+      if (this.qrAttempts > MAX_QR_ATTEMPTS) {
+        logger.info({ session: this.id }, 'QR not scanned in time, stopping');
+        await this.stop();
+        this.setStatus('qr_timeout');
+        return;
+      }
+      this.qr = await QRCode.toDataURL(qr, { margin: 1, width: 320 });
+      this.setStatus('qr');
+    }
+    if (connection === 'open') {
+      this.qr = null;
+      this.qrAttempts = 0;
+      this.reconnectDelay = 2000;
+      const user = this.sock?.user;
+      this.me = { phone: digitsOnly(jidNormalizedUser(user?.id).split('@')[0]), name: user?.name || user?.verifiedName || null };
+      this.setStatus('connected');
+    }
+    if (connection === 'close') {
+      const code = lastDisconnect?.error?.output?.statusCode;
+      this.sock = null;
+      if (this.stopped) return;
+      if (code === DisconnectReason.loggedOut || code === DisconnectReason.forbidden) {
+        // The employee removed the device from their phone (or WhatsApp blocked it). Credentials are useless now.
+        fs.rmSync(this.authDir, { recursive: true, force: true });
+        this.me = null;
+        this.setStatus('logged_out', { reason: code });
+        return;
+      }
+      if (this.status === 'qr_timeout') return;
+      const delay = code === DisconnectReason.restartRequired ? 0 : this.reconnectDelay;
+      this.reconnectDelay = Math.min(this.reconnectDelay * 2, 60000);
+      if (this.status === 'connected') this.setStatus('reconnecting', { reason: code });
+      setTimeout(() => this.start().catch((e) => logger.error(e, 'reconnect failed')), delay);
+    }
+  }
+
+  /** Turn a chat JID into a plain phone number, resolving WhatsApp's privacy "LID" ids where possible. */
+  async phoneFor(key) {
+    const candidates = [key.remoteJid, key.remoteJidAlt];
+    for (const jid of candidates) if (jid && isPnUser(jid)) return digitsOnly(jidNormalizedUser(jid).split('@')[0]);
+    if (isLidUser(key.remoteJid)) {
+      try {
+        const pn = await this.sock?.signalRepository?.lidMapping?.getPNForLID(key.remoteJid);
+        if (pn) return digitsOnly(jidNormalizedUser(pn).split('@')[0]);
+      } catch { /* mapping not known yet */ }
+    }
+    return null;
+  }
+
+  async serialize(msg, { history }) {
+    const key = msg.key || {};
+    const jid = key.remoteJid;
+    if (!jid || isJidGroup(jid) || isJidBroadcast(jid) || isJidStatusBroadcast(jid) || jid.endsWith('@newsletter')) return null;
+    const content = normalizeMessageContent(msg.message);
+    if (!content) return null;
+    const ctype = getContentType(content);
+    if (!ctype || ['protocolMessage', 'senderKeyDistributionMessage', 'reactionMessage', 'messageContextInfo', 'pollUpdateMessage'].includes(ctype)) return null;
+
+    const inner = content[ctype] || {};
+    let type = MEDIA_TYPES[ctype] || 'text';
+    let text = null;
+    if (ctype === 'conversation') text = content.conversation;
+    else if (ctype === 'extendedTextMessage') text = inner.text;
+    else if (MEDIA_TYPES[ctype]) text = inner.caption || null;
+    else if (ctype === 'locationMessage' || ctype === 'liveLocationMessage') {
+      type = 'location';
+      text = `📍 ${inner.name || 'Location'} https://maps.google.com/?q=${inner.degreesLatitude},${inner.degreesLongitude}`;
+    } else if (ctype === 'contactMessage') { type = 'contact'; text = `👤 ${inner.displayName || 'Contact card'}`; }
+    else if (ctype === 'contactsArrayMessage') { type = 'contact'; text = `👤 ${inner.displayName || 'Contact cards'}`; }
+    else if (ctype === 'pollCreationMessage' || ctype === 'pollCreationMessageV3') { type = 'poll'; text = `📊 ${inner.name || 'Poll'}`; }
+    else if (ctype === 'buttonsResponseMessage') text = inner.selectedDisplayText;
+    else if (ctype === 'listResponseMessage') text = inner.title;
+    else if (ctype === 'templateButtonReplyMessage') text = inner.selectedDisplayText;
+    else { type = 'other'; text = `[${ctype.replace(/Message$/, '')}]`; }
+
+    const out = {
+      id: key.id,
+      jid,
+      phone: await this.phoneFor(key),
+      from_me: !!key.fromMe,
+      push_name: key.fromMe ? null : msg.pushName || null,
+      type,
+      text,
+      timestamp: Number(msg.messageTimestamp?.toNumber ? msg.messageTimestamp.toNumber() : msg.messageTimestamp) || Math.floor(Date.now() / 1000),
+      status: key.fromMe ? STATUS_NAMES[msg.status] || 'sent' : null,
+      history: !!history,
+      media: null,
+    };
+
+    if (MEDIA_TYPES[ctype]) {
+      out.media = { mimetype: inner.mimetype || null, filename: inner.fileName || null, size: Number(inner.fileLength || 0) || null, path: null };
+      // Download live media only; history media is often expired and would slow the first sync down a lot.
+      const tooBig = out.media.size && out.media.size > config.maxMediaMb * 1024 * 1024;
+      if (!history && !tooBig) {
+        try {
+          const buf = await downloadMediaMessage(msg, 'buffer', {}, { logger: baileysLogger, reuploadRequest: this.sock.updateMediaMessage });
+          const ext = EXT_BY_MIME[out.media.mimetype] || (out.media.filename?.split('.').pop() || 'bin').replace(/[^a-z0-9]/gi, '').slice(0, 8) || 'bin';
+          const dir = path.join(mediaDir, this.id);
+          fs.mkdirSync(dir, { recursive: true });
+          const file = `${key.id.replace(/[^A-Za-z0-9_-]/g, '')}.${ext}`;
+          fs.writeFileSync(path.join(dir, file), buf);
+          out.media.path = `/media/${this.id}/${file}`;
+          out.media.size = buf.length;
+        } catch (e) {
+          logger.warn({ session: this.id, id: key.id, err: e.message }, 'media download failed');
+        }
+      }
+    }
+    return out;
+  }
+
+  async onMessages(messages, { history }) {
+    const cutoff = Math.floor(Date.now() / 1000) - config.historyDays * 86400;
+    const batch = [];
+    for (const msg of messages) {
+      // Messages sent from the CRM are recorded from the /send response, so don't echo them back.
+      if (msg.key?.fromMe && this.apiSent.has(msg.key.id)) continue;
+      const ts = Number(msg.messageTimestamp?.toNumber ? msg.messageTimestamp.toNumber() : msg.messageTimestamp) || 0;
+      if (history && ts && ts < cutoff) continue;
+      const item = await this.serialize(msg, { history });
+      if (item) batch.push(item);
+    }
+    // Chunk so a large history sync doesn't produce one giant request.
+    for (let i = 0; i < batch.length; i += 50) sendEvent(this.id, 'messages', { messages: batch.slice(i, i + 50) });
+  }
+
+  onUpdates(updates) {
+    const statuses = [];
+    for (const { key, update } of updates) {
+      if (key?.fromMe && update?.status !== undefined && update.status !== null) {
+        statuses.push({ id: key.id, status: STATUS_NAMES[update.status] || 'sent' });
+      }
+    }
+    if (statuses.length) sendEvent(this.id, 'statuses', { statuses });
+  }
+
+  requireConnected() {
+    if (this.status !== 'connected' || !this.sock) {
+      const err = new Error(`WhatsApp is not connected for this account (status: ${this.status}).`);
+      err.status = 409;
+      throw err;
+    }
+  }
+
+  async resolveRecipient(to) {
+    const digits = digitsOnly(to);
+    if (digits.length < 8) {
+      const err = new Error('Invalid phone number.');
+      err.status = 422;
+      throw err;
+    }
+    const [result] = (await this.sock.onWhatsApp(digits)) || [];
+    if (!result?.exists) {
+      const err = new Error(`${digits} is not on WhatsApp.`);
+      err.status = 422;
+      throw err;
+    }
+    return result.jid;
+  }
+
+  async send({ to, text, media }) {
+    this.requireConnected();
+    const jid = await this.resolveRecipient(to);
+    let content;
+    if (media?.base64) {
+      const buffer = Buffer.from(media.base64, 'base64');
+      const mimetype = media.mimetype || 'application/octet-stream';
+      if (mimetype.startsWith('image/')) content = { image: buffer, mimetype, caption: text || undefined };
+      else if (mimetype.startsWith('video/')) content = { video: buffer, mimetype, caption: text || undefined };
+      else if (mimetype.startsWith('audio/')) content = { audio: buffer, mimetype };
+      else content = { document: buffer, mimetype, fileName: media.filename || 'file', caption: text || undefined };
+    } else {
+      if (!text || !String(text).trim()) {
+        const err = new Error('Message text is empty.');
+        err.status = 422;
+        throw err;
+      }
+      content = { text: String(text) };
+    }
+    const messageId = generateMessageIDV2(this.sock.user?.id);
+    this.apiSent.set(messageId, Date.now());
+    for (const [id, at] of this.apiSent) if (Date.now() - at > 10 * 60 * 1000) this.apiSent.delete(id);
+    const sent = await this.sock.sendMessage(jid, content, { messageId });
+    return { id: sent?.key?.id, jid, phone: digitsOnly(jidNormalizedUser(jid).split('@')[0]), timestamp: Math.floor(Date.now() / 1000) };
+  }
+
+  async stop() {
+    this.stopped = true;
+    const sock = this.sock;
+    this.sock = null;
+    try { sock?.end(undefined); } catch { /* already closed */ }
+  }
+
+  async logout() {
+    this.stopped = true;
+    try { await this.sock?.logout(); } catch { /* not connected */ }
+    await this.stop();
+    fs.rmSync(this.authDir, { recursive: true, force: true });
+    this.me = null;
+    this.qr = null;
+    this.setStatus('logged_out', { reason: 'crm' });
+  }
+}
+
+const sessions = new Map();
+
+export function getSession(id, create = false) {
+  if (!sessions.has(id) && create) sessions.set(id, new Session(id));
+  return sessions.get(id) || null;
+}
+
+export function listSessions() {
+  return [...sessions.values()].map((s) => s.info());
+}
+
+/** On boot, reconnect every account that was linked before the restart. */
+export async function restoreSessions() {
+  if (!fs.existsSync(sessionsDir)) return;
+  for (const id of fs.readdirSync(sessionsDir)) {
+    if (!isValidSessionId(id) || !fs.existsSync(path.join(sessionsDir, id, 'creds.json'))) continue;
+    logger.info({ session: id }, 'restoring session');
+    await getSession(id, true).start().catch((e) => logger.error(e, 'restore failed'));
+  }
+}
+
+export async function stopAll() {
+  await Promise.all([...sessions.values()].map((s) => s.stop()));
+}

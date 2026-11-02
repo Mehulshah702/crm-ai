@@ -1,0 +1,175 @@
+/* SetuCRM v3 — "Kommo-style" made exact.
+   Values measured from Kommo (Oct 2026): dark theme colours, PT Sans 15/13, PT Sans Caption
+   uppercase titles, 64px top bar, 4px cards, 37px avatars, #1691FF links, #4C8BF7 buttons.
+   Everything is scoped to html[data-ui-style="kommo"], so Classic and Compact are untouched. */
+
+html[data-ui-style="kommo"] {
+  --k-font: "Setu Rupee", "PT Sans", Arial, sans-serif;
+  --k-caption: "Setu Rupee", "PT Sans Caption", "PT Sans", Arial, sans-serif;
+  --k-primary: #4C8BF7;
+  --k-primary-rgb: 76, 139, 247;
+  --k-amber: #E4B248;
+  --k-red: #E5484D;
+  --k-green: #2FB67C;
+  /* light theme (Kommo light) */
+  --k-bg: #EEF2F5;
+  --k-panel: #FFFFFF;
+  --k-panel-2: #F6F8F9;
+  --k-line: #DFE3E6;
+  --k-card-line: #DADEE1;
+  --k-ink: #313942;
+  --k-muted: #92989B;
+  --k-title: #7A8790;
+  --k-link: #1375AB;
+  --k-lead-head: #F2F5F7;
+  --k-lead-head-ink: #313942;
+}
+html[data-ui-style="kommo"][data-bs-theme="dark"] {
+  /* dark theme — measured */
+  --k-bg: #0F2231;
+  --k-panel: #153043;
+  --k-panel-2: #12293A;
+  --k-line: #284860;
+  --k-card-line: rgba(89, 102, 131, .55);
+  --k-ink: #F2F2F2;
+  --k-muted: #7F8BA4;
+  --k-title: #8092AD;
+  --k-link: #1691FF;
+  --k-lead-head: #03242F;
+  --k-lead-head-ink: #F2F2F2;
+  --bs-body-bg: #0F2231;
+  --bs-body-bg-rgb: 15, 34, 49;
+  --bs-tertiary-bg: #12293A;
+  --bs-secondary-bg: #1B3A50;
+  --bs-border-color: #284860;
+  --bs-body-color: #F2F2F2;
+  --bs-secondary-color: #7F8BA4;
+  --bs-emphasis-color: #FFFFFF;
+}
+html[data-ui-style="kommo"] { --bs-primary: #4C8BF7; --bs-primary-rgb: 76, 139, 247; --bs-link-color: var(--k-link); --bs-link-hover-color: var(--k-link); }
+html[data-ui-style="kommo"] body { font-family: var(--k-font); }
+html[data-ui-style="kommo"][data-bs-theme="dark"] body,
+html[data-ui-style="kommo"][data-bs-theme="dark"] .app-wrapper { background: var(--k-bg); }
+
+/* ---------- top bar (pipeline page) ---------- */
+html[data-ui-style="kommo"] #pipelinePageHead.k-topbar {
+  margin: 0 0 10px !important; padding: 0 9px 0 16px; height: 52px; flex-wrap: nowrap !important;
+  background: var(--k-panel); border: 1px solid var(--k-line); border-radius: 10px; gap: 12px !important;
+  position: relative; z-index: 20; min-width: 0;
+}
+html[data-ui-style="kommo"] #pipelinePageHead.k-topbar > nav { flex: none; margin: 0; }
+html[data-ui-style="kommo"] #pipelinePageHead.k-topbar > .d-flex { flex: 1 1 auto; min-width: 0; flex-wrap: nowrap; gap: 6px !important; }
+/* one height and one look for every control in the bar */
+html[data-ui-style="kommo"] .k-topbar :is(.view-toggle-btn, #plFilterToggle, .btn-group > .btn, .sui-export-btn, .k-btn) {
+  height: 34px !important; min-height: 34px; box-sizing: border-box; margin: 0 !important;
+}
+html[data-ui-style="kommo"] .k-topbar .view-toggle-group { display: inline-flex; gap: 2px; padding: 2px; height: 34px; border: 1px solid var(--k-line); border-radius: 6px; background: transparent; box-shadow: none; flex: none; }
+html[data-ui-style="kommo"] .k-topbar .view-toggle-btn { height: 28px !important; min-height: 28px; width: 32px; border-radius: 4px !important; border: 0; display: inline-flex; align-items: center; justify-content: center; }
+html[data-ui-style="kommo"] .k-topbar :is(#plFilterToggle, .btn-group > .btn) { width: 34px; padding: 0; display: inline-flex; align-items: center; justify-content: center; border-radius: 6px !important; flex: none; }
+html[data-ui-style="kommo"] .k-topbar #plFilterToggle { border: 1px solid var(--k-line); background: transparent; color: var(--k-ink); position: relative; }
+html[data-ui-style="kommo"] .k-topbar #plFilterToggle:hover, html[data-ui-style="kommo"] .k-topbar #plFilterToggle.sx-active { border-color: var(--k-primary); color: var(--k-primary); }
+html[data-ui-style="kommo"] .k-topbar .btn-group > .btn { border: 1px solid var(--k-line) !important; background: transparent !important; color: var(--k-ink) !important; box-shadow: none !important; }
+html[data-ui-style="kommo"] .k-topbar .btn-group > .btn::after { display: none; }
+html[data-ui-style="kommo"] .k-topbar .btn-group > .btn:hover { border-color: var(--k-primary) !important; color: var(--k-primary) !important; }
+html[data-ui-style="kommo"] .k-topbar .sui-export-btn { border: 1px solid var(--k-line); background: transparent; color: var(--k-ink); border-radius: 6px; flex: none; white-space: nowrap; }
+html[data-ui-style="kommo"] .k-topbar .k-btn { border-radius: 6px; flex: none; }
+html[data-ui-style="kommo"] .k-topbar .search-sm { min-width: 140px; }
+html[data-ui-style="kommo"] .k-topbar .search-sm > i { left: 10px; }
+@media (max-width: 1100px) {
+  html[data-ui-style="kommo"] .k-topbar .k-counter { display: none; }
+  html[data-ui-style="kommo"] .k-topbar :is(.k-btn, .sui-export-btn) { padding: 0 10px; font-size: 0; gap: 0; }
+  html[data-ui-style="kommo"] .k-topbar :is(.k-btn, .sui-export-btn) i { font-size: 15px; }
+}
+.k-pipe-btn {
+  border: 0; background: none; padding: 0; display: inline-flex; align-items: center; gap: 6px; color: var(--k-ink);
+  font-family: var(--k-caption); font-size: 12px; font-weight: 700; letter-spacing: .8px; text-transform: uppercase; white-space: nowrap;
+}
+.k-pipe-btn i { font-size: 14px; opacity: .7; }
+.k-pipe .dropdown-menu { min-width: 240px; max-height: 60vh; overflow-y: auto; }
+.k-pipe .dropdown-header { font-family: var(--k-caption); font-size: 11px; letter-spacing: .8px; text-transform: uppercase; }
+.k-pipe .dropdown-item.active { background: rgba(var(--k-primary-rgb), .14); color: var(--k-primary); }
+html[data-ui-style="kommo"] .k-topbar .search-sm { order: 1; flex: 1 1 auto; width: auto !important; max-width: none; }
+html[data-ui-style="kommo"] .k-topbar .search-sm .form-control {
+  height: 34px; border: 0 !important; box-shadow: none !important; background: transparent !important; font-size: 13px !important; padding-left: 30px;
+}
+html[data-ui-style="kommo"] .k-topbar .search-sm.sx-has-filters .form-control { box-shadow: none !important; }
+html[data-ui-style="kommo"] .k-topbar .view-toggle-group { order: 0; }
+html[data-ui-style="kommo"] .k-topbar .k-counter { order: 2; }
+html[data-ui-style="kommo"] .k-topbar #plFilterToggle { order: 3; }
+html[data-ui-style="kommo"] .k-topbar #suiExportBtn { order: 4; }
+html[data-ui-style="kommo"] .k-topbar .btn-group { order: 5; }
+html[data-ui-style="kommo"] .k-topbar .k-automate { order: 6; }
+html[data-ui-style="kommo"] .k-topbar .k-newlead { order: 7; }
+.k-counter { color: var(--k-muted); font-size: 13px; white-space: nowrap; }
+.k-btn {
+  height: 32px; padding: 0 12px; border-radius: 4px; display: inline-flex; align-items: center; gap: 6px; white-space: nowrap; text-decoration: none;
+  font-family: var(--k-caption); font-size: 12px; font-weight: 700; letter-spacing: .5px; text-transform: uppercase; border: 1px solid transparent;
+}
+.k-btn-primary { background: var(--k-primary); color: #F5F5F5; }
+.k-btn-primary:hover { filter: brightness(1.06); color: #fff; }
+.k-btn-ghost { border-color: var(--k-line); color: var(--k-ink); background: transparent; }
+.k-btn-ghost:hover { border-color: var(--k-primary); color: var(--k-ink); }
+.k-btn-ghost i { color: var(--k-amber); }
+/* filter chips sit right under the bar */
+html[data-ui-style="kommo"] .sx-chipbar { margin: 10px 0 0; }
+
+/* ---------- board columns + cards: v3 keeps the v2 Kommo-style look (setu-ui.css §7) at normal size ---------- */
+.k-card-top { display: none !important; }
+html[data-ui-style="kommo"] .sui-stage-total { font-size: .72rem; }
+
+
+/* ---------- search panel: Kommo layout (attached to the bar, square, 3 columns) ---------- */
+html[data-ui-style="kommo"] .sx-panel {
+  border-radius: 0 0 4px 4px; box-shadow: 0 16px 32px rgba(0, 0, 0, .28); border-top: 0;
+  grid-template-columns: 200px minmax(0, 1fr) 260px; background: var(--k-panel); font-size: 13px;
+}
+html[data-ui-style="kommo"] .sx-side { background: var(--k-panel-2); padding: 8px 0; }
+html[data-ui-style="kommo"] .sx-preset { font-size: 13px; padding: 0 14px; height: 34px; border-radius: 0; display: flex; align-items: center; gap: 8px; }
+html[data-ui-style="kommo"] .sx-preset.is-on { background: rgba(var(--k-primary-rgb), .12); color: var(--k-ink); font-weight: 400; box-shadow: inset 3px 0 0 var(--k-primary); }
+html[data-ui-style="kommo"] .sx-preset[data-preset="no_tasks"]::before, html[data-ui-style="kommo"] .sx-preset[data-preset="overdue"]::before, html[data-ui-style="kommo"] .sx-preset[data-preset="today"]::before {
+  content: ''; width: 9px; height: 9px; border-radius: 50%; background: var(--k-amber); flex: none;
+}
+html[data-ui-style="kommo"] .sx-preset[data-preset="overdue"]::before { background: var(--k-red); }
+html[data-ui-style="kommo"] .sx-preset[data-preset="today"]::before { background: var(--k-green); }
+html[data-ui-style="kommo"] .sx-side-title, html[data-ui-style="kommo"] .sx-section, html[data-ui-style="kommo"] .sx-tagcol-title {
+  font-family: var(--k-caption); font-size: 11px; font-weight: 700; letter-spacing: 1px; text-transform: uppercase; color: var(--k-title);
+}
+html[data-ui-style="kommo"] .sx-side-title { padding: 10px 16px 6px; }
+html[data-ui-style="kommo"] .sx-grid { grid-template-columns: 1fr 1fr; gap: 8px 12px; padding: 14px 16px; }
+html[data-ui-style="kommo"] .sx-field > label { font-size: 11px; font-weight: 400; color: var(--k-muted); margin-bottom: 2px; }
+html[data-ui-style="kommo"] .sx-panel .form-control, html[data-ui-style="kommo"] .sx-panel .form-select {
+  height: 30px; min-height: 30px; padding: 4px 8px; font-size: 13px !important; border-radius: 4px; background-color: var(--k-panel); border-color: var(--k-card-line); color: var(--k-ink);
+}
+html[data-ui-style="kommo"] .sx-chip { font-size: 12px; border-color: var(--k-card-line); background: transparent; }
+html[data-ui-style="kommo"] .sx-foot { background: var(--k-panel); border-top-color: var(--k-line); }
+html[data-ui-style="kommo"] .sx-field-tags { display: none; }   /* tags have their own column */
+.sx-tagcol { border-left: 1px solid var(--bs-border-color); display: flex; flex-direction: column; min-height: 0; padding: 12px 0 0; }
+.sx-tagcol-head { display: flex; align-items: center; gap: 8px; padding: 0 14px 8px; }
+.sx-tagcol-head .sx-toggle { margin-left: auto; }
+.sx-tagcol input[type=search] { margin: 0 14px 8px; width: calc(100% - 28px); height: 30px; font-size: 13px; border: 1px solid var(--bs-border-color); border-radius: 4px; padding: 0 8px; background: transparent; color: inherit; }
+.sx-taglist { overflow-y: auto; flex: 1; padding: 0 8px 10px; }
+.sx-tagbtn { display: flex; align-items: center; gap: 6px; width: 100%; border: 0; background: none; text-align: left; padding: 4px 6px; border-radius: 3px; font-size: 13px; color: inherit; }
+.sx-tagbtn b { font-weight: 400; text-transform: uppercase; font-size: 12px; border: 1px solid var(--bs-border-color); border-radius: 3px; padding: 0 5px; max-width: 170px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.sx-tagbtn span { color: var(--bs-secondary-color); font-size: 12px; }
+.sx-tagbtn:hover b { border-color: var(--bs-primary); }
+.sx-tagbtn.is-on b { background: var(--bs-primary); border-color: var(--bs-primary); color: #fff; }
+.sx-notags { display: flex; gap: 6px; align-items: center; font-size: 12px; color: var(--bs-secondary-color); padding: 6px 14px; border-top: 1px solid var(--bs-border-color); }
+html:not([data-ui-style="kommo"]) .sx-tagcol { display: none; }
+@media (max-width: 960px) { html[data-ui-style="kommo"] .sx-panel { grid-template-columns: 1fr; } .sx-tagcol { border-left: 0; border-top: 1px solid var(--bs-border-color); max-height: 220px; } }
+
+/* ---------- lead header: the v2 stage-coloured header, plus "(N days)" in the stage ---------- */
+html[data-ui-style="kommo"] #leadPaneHeader .lc-stage-days { opacity: .7; font-weight: 400; margin-left: 4px; }
+
+
+/* chats page: floating call/WhatsApp buttons would cover the send button */
+body:has(.ch) :is(.fup-fab, .wfup-fab) { display: none !important; }
+
+/* select2 inside the search panel follows the panel colours */
+html[data-ui-style="kommo"] .sx-panel .select2-container--default .select2-selection--multiple,
+html[data-ui-style="kommo"] .sx-panel .select2-container--default .select2-selection--single {
+  background: var(--k-panel) !important; border-color: var(--k-card-line) !important; min-height: 30px !important; border-radius: 4px !important;
+}
+html[data-ui-style="kommo"] .sx-panel .select2-search__field { color: var(--k-ink) !important; font-size: 13px !important; }
+html[data-ui-style="kommo"] .sx-panel .select2-search__field::placeholder { color: var(--k-muted) !important; }
+html[data-ui-style="kommo"] .sx-panel .select2-dropdown { background: var(--k-panel); border-color: var(--k-card-line); color: var(--k-ink); }
+html[data-ui-style="kommo"] .sx-panel .select2-results__option--highlighted { background: rgba(var(--k-primary-rgb), .18) !important; color: var(--k-ink) !important; }

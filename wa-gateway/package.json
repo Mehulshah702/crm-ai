@@ -1,0 +1,24 @@
+{
+  "name": "setucrm-wa-gateway",
+  "version": "1.0.0",
+  "description": "SetuCRM WhatsApp Lite gateway (linked-device sessions)",
+  "main": "index.js",
+  "scripts": {
+    "test": "echo \"Error: no test specified\" && exit 1",
+    "start": "node src/index.js"
+  },
+  "keywords": [],
+  "author": "",
+  "license": "ISC",
+  "type": "module",
+  "dependencies": {
+    "baileys": "^7.0.0-rc14",
+    "dotenv": "^18.0.9",
+    "express": "^5.3.0",
+    "pino": "^10.4.0",
+    "qrcode": "^1.5.4"
+  },
+  "engines": {
+    "node": ">=20"
+  }
+}

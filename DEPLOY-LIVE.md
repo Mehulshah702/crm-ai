@@ -1,0 +1,261 @@
+# SetuCRM v4: release package
+
+This package takes the live SetuCRM (`UnicropAdmin/setucrm.com`) to the v4 build tested at http://localhost:8003.
+
+**Base commit:** `a6dfea6` ("Merge pull request #203 … sheet-sync-queue-fix"). Every change in this package is measured against that commit.
+
+**Size:** 198 files (151 new, 47 changed, none deleted). No new Composer or npm packages for Laravel; `laravel/socialite` is already in `composer.json`.
+
+## What is in this package
+
+| Item | What it is | When to use it |
+|---|---|---|
+| `setucrm-v4.bundle` | A git bundle holding all 18 commits (WhatsApp Lite → v4) | **Recommended.** It keeps the history and merges cleanly with git. |
+| `setucrm-v4.patch` | One diff from `a6dfea6` to v4 | When you prefer `git apply --3way` |
+| `files/` | The full new or changed files, laid out like the repo | Plain copy (SFTP/cPanel). Read the warning in Option C first. |
+| `CHANGED_FILES.txt` | Every path, marked A (added) or M (modified) | For review |
+| `files/public/assets/json/` | Country and state lists (not in git, see `.gitignore`) | Copy to the server in every case |
+
+## Before you start
+
+1. Back up the live database: `mysqldump --single-transaction setucrm > before-v4.sql`.
+2. Back up the code folder.
+3. Put the site in maintenance mode: `php artisan down`.
+
+## Option A: merge with git (recommended)
+
+```bash
+cd /path/to/setucrm                    # the live repo, on the main branch
+git status                             # must be clean
+git fetch /path/to/setucrm-v4.bundle v4/setu-pro:release/v4
+git merge --no-ff release/v4           # or open a pull request from release/v4
+git push origin main                   # if you deploy from GitHub
+```
+
+If the live branch has moved past `a6dfea6`, git merges normally and stops on any conflict. The files most likely to conflict are listed in Option C.
+
+## Option B: apply the patch
+
+```bash
+cd /path/to/setucrm
+git apply --3way --whitespace=nowarn /path/to/setucrm-v4.patch
+git add -A && git commit -m "SetuCRM v4: WhatsApp Lite, Kommo UI, social channels, Setu AI, duplicate control, telecaller"
+```
+
+## Option C: copy the files (no git)
+
+Copy everything inside `files/` over the project root.
+
+**Warning:** these 47 existing files are replaced with the v4 copies. If anyone changed them on live after `a6dfea6`, compare first; otherwise their changes are lost.
+
+- **Most important:**
+  - `app/Http/Controllers/Admin/PipelineController.php`
+  - `app/Models/Notification.php`
+  - `config/app.php`
+  - `resources/views/admin/partials/{head,scripts,header,sidebar}.blade.php`
+  - `resources/views/admin/pipeline/index.blade.php`
+  - `resources/views/admin/pipeline/partials/{lead_panel,kanban_card}.blade.php`
+- **Smaller edits:** the rest, mostly a hard-coded purple colour swapped for the theme colour. See `CHANGED_FILES.txt`, lines starting with `M`.
+
+## After the code is in place (all options)
+
+### 1. Location data
+
+```bash
+mkdir -p public/assets/json
+cp /path/to/files/public/assets/json/*.json public/assets/json/
+```
+
+### 2. Database
+
+Thirteen new migrations, all additive:
+
+- New tables.
+- One new nullable column, `leads.last_activity_at`.
+- Two small columns on `users` and `lead_mail_accounts`.
+
+Nothing is dropped or renamed. Run them:
+
+```bash
+php artisan migrate --force
+```
+
+New tables, by migration:
+
+| Migration | Tables / columns |
+|---|---|
+| `2026_10_29_000001` | `walite_accounts`, `walite_chats`, `walite_messages` |
+| `2026_10_30_000001` | `walite_lead_origins` |
+| `2026_10_30_100000` | `users.ui_style`, `users.ui_board` |
+| `2026_10_30_120000` | `lead_mail_accounts`, `lead_email_templates`, `lead_emails` |
+| `2026_10_30_160000` | `setu_saved_searches`, `setu_card_layouts` |
+| `2026_10_30_170000` | Google columns on `lead_mail_accounts` |
+| `2026_10_30_180000` | soft deletes on `walite_accounts` |
+| `2026_10_30_190000` | `walite_templates`, `walite_bots`, `walite_bot_runs`, `walite_broadcasts`, `walite_broadcast_recipients` |
+| `2026_10_31_100000` | `social_accounts`, `social_threads`, `social_messages`, `social_lead_events` |
+| `2026_10_31_120000` | `setu_stage_colors` |
+| `2026_10_31_200000` | `leads.last_activity_at` + `setu_lead_touches`, `setu_lead_requests`, `setu_calls`, `setu_api_tokens`, `setu_call_routes`, `setu_ai_messages` |
+| `2026_10_31_210000` | `setu_settings` |
+| `2026_10_31_220000` | 19 new permissions for Users → Roles, given to the Admin / Manager / Employee roles |
+
+### 2b. Roles and permissions
+
+The migration adds 19 permissions, which appear in Users → Roles as eight groups:
+
+- Inbox
+- Whatsapp lite
+- Lead mail
+- Integrations
+- Ai
+- Insights
+- Lead duplicates
+- Telecaller
+
+What each default role gets:
+
+| Role | Permissions |
+|---|---|
+| Admin | All 19 |
+| Manager | Inbox, send email, view integrations, use AI, set up the AI connector, own and team insights, find leads, approve lead requests, telecaller (own and manage) |
+| Employee | Inbox, send email, view integrations, use AI, own insights, find leads, own telecaller |
+
+- **The company owner always has full access.** An owner cannot lock themselves out.
+- **Custom roles start with none of these.** Tick what each role needs in Users → Roles.
+- **Fresh install:** `php artisan migrate --seed` gives the default roles these permissions too (`RolesAndPermissionsSeeder` calls `Perm::seedDefaults()`).
+- **Where the rules live:** the menu items, header buttons and pages follow these permissions. The page-to-permission list is in `app/SetuPro/Http/PermissionGate.php`.
+- **Cache:** after changing roles on a server with a permission cache, run `php artisan permission:cache-reset`.
+
+### 3. `.env`: add these keys
+
+```dotenv
+# WhatsApp Lite gateway (see step 6)
+WALITE_GATEWAY_URL=http://127.0.0.1:3100
+WALITE_GATEWAY_KEY=<same as GATEWAY_API_KEY in wa-gateway/.env>
+WALITE_WEBHOOK_SECRET=<same as WEBHOOK_SECRET in wa-gateway/.env>
+WALITE_AUTO_CREATE_LEADS=true
+
+# Instagram / Facebook Messenger / Lead Ads (Meta app — needs App Review for live use)
+META_APP_ID=
+META_APP_SECRET=
+META_WEBHOOK_VERIFY_TOKEN=<any long random string>
+
+# LinkedIn Lead Gen Forms (LinkedIn must approve the Lead Sync API)
+LINKEDIN_CLIENT_ID=
+LINKEDIN_CLIENT_SECRET=
+
+# AI (optional here: it can be set on screen in Integrations → Setu AI, which overrides these)
+AI_ASSIST_ENDPOINT=
+AI_ASSIST_KEY=
+AI_ASSIST_MODEL=
+AI_TRANSCRIBE_ENDPOINT=
+AI_TRANSCRIBE_KEY=
+AI_TRANSCRIBE_MODEL=whisper-1
+SETU_STALE_DAYS=3
+```
+
+- **Google:** "Connect Gmail" in Lead Mail uses the existing `GOOGLE_CLIENT_ID` and `GOOGLE_CLIENT_SECRET`. In Google Cloud, add the redirect URI `https://setucrm.com/lead-mail/google/callback`, enable the Gmail API, and add the `gmail.send` scope.
+- **IndiaMART:** keys are entered on screen (Integrations → IndiaMART), not in `.env`.
+
+### 4. Clear caches and storage link
+
+```bash
+php artisan optimize:clear
+php artisan storage:link        # if public/storage is not linked yet
+php artisan config:cache && php artisan route:cache && php artisan view:cache   # production only
+```
+
+### 5. Scheduler and queue
+
+Both are required.
+
+**Scheduler.** It drives the jobs below. Run it from **one** server and one folder only, or messages are sent twice:
+
+| Job | How often |
+|---|---|
+| Salesbot steps and broadcasts (`walite:automation-tick`) | Every 15 s |
+| LinkedIn and IndiaMART polling (`social:poll`) | Every 10 min |
+| Call summaries (`pro:calls`) | Every minute |
+| Morning nudges (`pro:nudges`) | 10:00 IST |
+
+Cron entry:
+
+```cron
+* * * * * cd /path/to/setucrm && php artisan schedule:run >> /dev/null 2>&1
+```
+
+Because `walite:automation-tick` runs every 15 seconds, prefer a supervisor process running `php artisan schedule:work`. With cron, the 15-second job only runs once a minute.
+
+**Queue.** Keep a queue worker running (supervisor): `php artisan queue:work --sleep=2 --tries=3`.
+
+### 6. WhatsApp Lite gateway (Node.js, new folder `wa-gateway/`)
+
+Needs Node 20+ and pm2.
+
+```bash
+cd /path/to/setucrm/wa-gateway
+cp .env.example .env          # set GATEWAY_API_KEY, WEBHOOK_SECRET, CRM_WEBHOOK_URL=https://setucrm.com/walite/webhook
+npm ci --omit=dev
+pm2 start ecosystem.config.cjs && pm2 save
+```
+
+- Keep `HOST=127.0.0.1`; the gateway is only for SetuCRM on the same server.
+- Back up `wa-gateway/data/`, which holds the linked WhatsApp logins.
+- Full guide: `WALITE_INSTALL.md`.
+
+### 7. Webhook and callback URLs to register
+
+| Service | URL |
+|---|---|
+| Meta (Pages, Instagram, Lead Ads) webhook | `https://setucrm.com/social/webhook/meta` (verify token = `META_WEBHOOK_VERIFY_TOKEN`) |
+| Meta OAuth redirect | `https://setucrm.com/integrations/meta/callback` |
+| LinkedIn OAuth redirect | `https://setucrm.com/integrations/linkedin/callback` |
+| IndiaMART Push API | Shown per channel in Integrations → IndiaMART ("Instant push URL") |
+| Gmail (Lead Mail) | `https://setucrm.com/lead-mail/google/callback` |
+| Telecaller app API | `https://setucrm.com/api/pro/...`, with keys made in Integrations → Telecaller app |
+
+### 8. Bring the site back and check
+
+```bash
+php artisan up
+```
+
+Smoke test:
+
+1. **Pipeline:**
+   - The board loads and the header stays on top.
+   - "Search and filter" opens the filter panel.
+   - Export downloads an Excel file.
+   - Clicking a card opens the full-window lead.
+2. **Integrations:** shows "AI & calls", Messengers and Lead sources.
+3. **Setu AI connector:** paste the AI key, then "Save and test connection" should say "Connected".
+4. **WhatsApp Lite → Numbers:** link a phone by QR, send a test message to your own number, and check that it appears in the WhatsApp inbox and in the lead timeline.
+5. **Find lead:** search a known number; owner and stage appear.
+6. **Telecaller app:** "Simulate a call" with your own number. The call appears on the lead; delete the test lead afterwards.
+7. Run `php artisan schedule:list`. It should list `walite:automation-tick`, `social:poll`, `pro:calls` and `pro:nudges`.
+
+## The `install-*.php` scripts
+
+`install-setu-ui.php`, `install-leadmail.php`, `install-social.php` and `install-setu-pro.php` are the scripts that originally patched the core files. The patched files are already in this package, so **you do not need to run them**.
+
+They are safe to run again: they skip whatever is already patched. They are useful if you later need to re-apply the changes on top of a newer core file.
+
+## Rollback
+
+```bash
+php artisan down
+git reset --hard <commit before the merge>    # or restore the code backup
+mysql setucrm < before-v4.sql                 # only if needed; the migrations only add tables and columns
+php artisan optimize:clear && php artisan up
+pm2 stop setucrm-wa-gateway                      # if the gateway was started
+```
+
+Keeping the database is also fine: the old code ignores the new tables and columns.
+
+## Known limits on day one
+
+- **AI:** stays off until a key is added in the Setu AI connector.
+- **Call summaries:** need a recording-to-text key (Groq or OpenAI Whisper).
+- **Instagram, Messenger and Lead Ads:** work only after Meta App Review (`pages_messaging`, `instagram_manage_messages`, `leads_retrieval`). Until then, only app admins and testers get messages.
+- **LinkedIn:** works only after LinkedIn grants Lead Sync API access.
+- **WhatsApp Lite:** uses linked-device WhatsApp, not the official API. Keep the sending volume human, because WhatsApp can ban numbers that send in bulk.
+- **City list:** not included (only countries and states); the city box stays free text.
