@@ -383,7 +383,7 @@ class GroupsController extends Controller
         });
         Shares::forget();
 
-        return response()->json(['ok' => true, 'message' => '"'.$g->subject.'" is removed from the CRM.'.($deleteLead && $leadId ? ' Its lead was deleted.' : ($leadId ? ' Its lead stays, as a normal lead.' : '')).' Share it again in Groups to share to bring it back.']);
+        return response()->json(['ok' => true, 'message' => 'Group removed from the CRM.'.($deleteLead && $leadId ? ' Lead deleted.' : '')]);
     }
 
     /** Admin: the company number that posts in a group for colleagues without their own, and media download. */

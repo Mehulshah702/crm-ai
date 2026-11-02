@@ -1,0 +1,14 @@
+/* SetuCRM v5: compact notifications */
+.st-box { position: fixed; right: 16px; bottom: 16px; z-index: 2000; display: flex; flex-direction: column; align-items: flex-end; gap: 8px; pointer-events: none; }
+.st-toast { pointer-events: auto; display: flex; align-items: center; gap: 10px; max-width: min(340px, calc(100vw - 32px)); padding: 9px 10px 9px 12px; border-radius: 10px;
+  background: var(--bs-body-bg); color: var(--bs-body-color); border: 1px solid var(--bs-border-color); box-shadow: 0 8px 24px rgba(15, 42, 67, .16);
+  font-size: 13.5px; line-height: 1.35; animation: st-in .18s ease-out; border-left: 4px solid var(--st-c, #22A06B); }
+.st-toast.is-link { cursor: pointer; }
+.st-toast.is-out { opacity: 0; transform: translateY(6px); transition: opacity .18s, transform .18s; }
+.st-toast.is-success { --st-c: #22A06B; } .st-toast.is-error { --st-c: #D93F3F; } .st-toast.is-warning { --st-c: #E8912D; } .st-toast.is-info, .st-toast.is-question { --st-c: #3D8AF7; }
+.st-ic { width: 20px; height: 20px; border-radius: 50%; flex: none; display: inline-flex; align-items: center; justify-content: center; font-size: 12px; font-weight: 700; color: #fff; background: var(--st-c); }
+.st-msg { flex: 1; min-width: 0; display: -webkit-box; -webkit-line-clamp: 3; -webkit-box-orient: vertical; overflow: hidden; }
+.st-x { border: 0; background: none; color: var(--bs-secondary-color); font-size: 16px; line-height: 1; padding: 0 2px; flex: none; }
+.st-x:hover { color: var(--bs-body-color); }
+@keyframes st-in { from { opacity: 0; transform: translateY(8px); } to { opacity: 1; transform: none; } }
+@media (prefers-reduced-motion: reduce) { .st-toast { animation: none; } }

@@ -26,6 +26,7 @@
 <link rel="stylesheet" href="{{ asset('assets/css/setu-kommo.css') }}?v=16">
 <link rel="stylesheet" href="{{ asset('assets/css/setu-v3.css') }}?v=16">
 <link rel="stylesheet" href="{{ asset('assets/css/setu-pro.css') }}?v=4">
+<link rel="stylesheet" href="{{ asset('assets/css/setu-toast.css') }}?v=1">
 <link rel="stylesheet" href="{{ asset('assets/css/setu-groups.css') }}?v=9">
 <link rel="stylesheet" href="{{ asset('assets/css/setu-menu.css') }}?v=5">
 <link rel="stylesheet" href="{{ asset('assets/css/setu-board.css') }}?v=3">
