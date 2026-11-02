@@ -35,7 +35,7 @@ class PermissionGate
         // Integrations (the controller also checks integrations.manage for every change)
         'social.integrations' => 'integrations.view',
         'social.meta.*' => 'integrations.manage', 'social.linkedin.*' => 'integrations.manage', 'social.indiamart.*' => 'integrations.manage',
-        'social.sandbox' => 'integrations.manage', 'social.account.*' => 'integrations.manage',
+        'social.sandbox' => 'integrations.manage', 'social.connector.*' => 'integrations.manage', 'social.account.*' => 'integrations.manage',
         // Setu Pro
         'pro.ai-connector*' => 'ai.manage',
         'pro.ai.*' => 'ai.use',

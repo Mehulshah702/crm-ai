@@ -13,6 +13,7 @@ class WebhookController extends Controller
 {
     public function verify(Request $request)
     {
+        \App\Social\Services\SocialConfig::apply();
         $token = (string) config('social.meta.verify_token');
         if ($token !== '' && $request->query('hub_mode') === 'subscribe' && hash_equals($token, (string) $request->query('hub_verify_token'))) {
             return response((string) $request->query('hub_challenge'), 200)->header('Content-Type', 'text/plain');
@@ -23,6 +24,7 @@ class WebhookController extends Controller
 
     public function receive(Request $request)
     {
+        \App\Social\Services\SocialConfig::apply();
         $raw = $request->getContent();
         $sig = (string) $request->header('X-Hub-Signature-256');
         $secret = (string) config('social.meta.app_secret');

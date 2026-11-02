@@ -16,6 +16,7 @@
             ['key' => 'website', 'name' => 'Website forms', 'icon' => 'fi fi-rr-globe', 'tone' => '#5B6B7C', 'count' => null, 'href' => Route::has('admin.connect-websites.index') ? route('admin.connect-websites.index') : null, 'desc' => 'Forms on your own website'],
         ],
         'email' => [
+            ['key' => 'google', 'name' => 'Google sign-in (Gmail)', 'icon' => 'fab fa-google', 'tone' => '#4285F4', 'count' => $googleReady ? 1 : 0, 'desc' => 'One-time Google app so people can connect Gmail with one click'],
             ['key' => 'mail', 'name' => 'Email (Gmail / SMTP)', 'icon' => 'fi fi-rr-envelope', 'tone' => '#EA4335', 'count' => $mailCount, 'href' => Route::has('leadmail.accounts.index') ? route('leadmail.accounts.index') : null, 'desc' => 'Send lead emails from your mailbox'],
         ],
         'ai' => array_values(array_filter([
@@ -96,8 +97,65 @@
     </div>
 </div>
 
-@foreach (['instagram', 'facebook', 'facebook_leads', 'linkedin', 'indiamart'] as $prov)
+@foreach (['instagram', 'facebook', 'facebook_leads', 'linkedin', 'indiamart', 'google'] as $prov)
+@php($cp = in_array($prov, ['instagram', 'facebook', 'facebook_leads'], true) ? 'meta' : (in_array($prov, ['linkedin', 'google'], true) ? $prov : null))
+@php($cs = $cp ? $connector[$cp] : [])
+@php($cReady = $cp === 'meta' ? $metaReady : ($cp === 'linkedin' ? $linkedinReady : ($cp === 'google' ? $googleReady : true)))
+@php($cFrom = $cp ? collect($cs)->pluck('from')->filter()->unique()->implode(', ') : '')
 <template id="tpl-{{ $prov }}">
+    @if ($cp && $isAdmin)
+    <div class="ig-conn {{ $cReady ? 'is-ready' : '' }}">
+        <div class="ig-conn-head">
+            <b>Step 1 · {{ ['meta' => 'Your Meta app', 'linkedin' => 'Your LinkedIn app', 'google' => 'Your Google app'][$cp] }}</b>
+            <span class="ig-pill {{ $cReady ? 'is-ok' : 'is-err' }}">{{ $cReady ? 'Ready' : 'Not set up' }}</span>
+            @if ($cReady && $cFrom === 'env')<small class="text-muted">from the server settings</small>@endif
+        </div>
+        <details {{ $cReady ? '' : 'open' }}>
+            <summary>{{ $cReady ? 'See or change the app details' : 'Set it up (one time, about 10 minutes)' }}</summary>
+            <ol class="ig-conn-steps">
+                @if ($cp === 'meta')
+                    <li>At <a href="https://developers.facebook.com/apps" target="_blank" rel="noopener">developers.facebook.com/apps</a> create a <b>Business</b> app. Add <b>Facebook Login for Business</b>, <b>Messenger</b>, <b>Instagram</b> and <b>Webhooks</b>.</li>
+                    <li>Facebook Login → Settings → <b>Valid OAuth redirect URI</b>:</li>
+                    <li class="ig-copy"><input readonly value="{{ $metaRedirect }}" aria-label="Redirect URI"><button type="button" class="btn btn-sm btn-light border" data-copyv>Copy</button></li>
+                    <li>Webhooks → <b>Page</b> and <b>Instagram</b> → callback URL and verify token (subscribe to <code>messages</code> and <code>leadgen</code>):</li>
+                    <li class="ig-copy"><input readonly value="{{ $webhookUrl }}" aria-label="Webhook URL"><button type="button" class="btn btn-sm btn-light border" data-copyv>Copy</button></li>
+                    <li class="ig-copy"><input readonly value="{{ $verifyToken ?: 'made for you when you save below' }}" aria-label="Verify token"><button type="button" class="btn btn-sm btn-light border" data-copyv @disabled(! $verifyToken)>Copy</button></li>
+                    <li>App settings → Basic: copy the <b>App ID</b> and <b>App secret</b> here:</li>
+                @elseif ($cp === 'linkedin')
+                    <li>At <a href="https://www.linkedin.com/developers/apps" target="_blank" rel="noopener">linkedin.com/developers/apps</a> create an app linked to your company page and request the <b>Lead Sync API</b> product.</li>
+                    <li>Auth → <b>Authorized redirect URL</b>:</li>
+                    <li class="ig-copy"><input readonly value="{{ $linkedinRedirect }}" aria-label="Redirect URL"><button type="button" class="btn btn-sm btn-light border" data-copyv>Copy</button></li>
+                    <li>Auth → copy the <b>Client ID</b> and <b>Primary client secret</b> here:</li>
+                @else
+                    <li>At <a href="https://console.cloud.google.com/apis/credentials" target="_blank" rel="noopener">console.cloud.google.com</a> enable the <b>Gmail API</b>, set up the OAuth consent screen, then Create credentials → <b>OAuth client ID</b> → Web application.</li>
+                    <li><b>Authorized redirect URI</b>:</li>
+                    <li class="ig-copy"><input readonly value="{{ $googleRedirect }}" aria-label="Redirect URI"><button type="button" class="btn btn-sm btn-light border" data-copyv>Copy</button></li>
+                    <li>Copy the <b>Client ID</b> and <b>Client secret</b> here:</li>
+                @endif
+            </ol>
+            <form class="ig-conn-form" data-connector="{{ $cp }}">
+                @if ($cp === 'meta')
+                    <label>App ID<input class="form-control form-control-sm" name="meta_app_id" value="{{ $cs['meta.app_id']['value'] ?? '' }}" autocomplete="off" inputmode="numeric"></label>
+                    <label>App secret<input class="form-control form-control-sm" name="meta_app_secret" type="password" autocomplete="new-password" placeholder="{{ ($cs['meta.app_secret.key']['set'] ?? false) ? 'saved — leave empty to keep' : '' }}"></label>
+                @elseif ($cp === 'linkedin')
+                    <label>Client ID<input class="form-control form-control-sm" name="linkedin_client_id" value="{{ $cs['linkedin.client_id']['value'] ?? '' }}" autocomplete="off"></label>
+                    <label>Client secret<input class="form-control form-control-sm" name="linkedin_client_secret" type="password" autocomplete="new-password" placeholder="{{ ($cs['linkedin.client_secret.key']['set'] ?? false) ? 'saved — leave empty to keep' : '' }}"></label>
+                @else
+                    <label>Client ID<input class="form-control form-control-sm" name="google_client_id" value="{{ $cs['google.client_id']['value'] ?? '' }}" autocomplete="off"></label>
+                    <label>Client secret<input class="form-control form-control-sm" name="google_client_secret" type="password" autocomplete="new-password" placeholder="{{ ($cs['google.client_secret.key']['set'] ?? false) ? 'saved — leave empty to keep' : '' }}"></label>
+                @endif
+                <div class="ig-conn-btns"><button class="btn btn-sm btn-primary">Save and check</button>
+                    @if ($cReady)<button type="button" class="btn btn-sm btn-light border" data-conn-test="{{ $cp }}">Check again</button>@endif</div>
+            </form>
+            @if ($cp !== 'google')<p class="text-muted small mb-0">These addresses must be public HTTPS, so set this up on the live site. While Meta / LinkedIn haven't approved your app, only people with a role on the app can connect.</p>@endif
+        </details>
+    </div>
+    @if ($cp !== 'google')<div class="ig-step2"><b>Step 2 · Connect your {{ $cp === 'meta' ? 'Page / Instagram account' : 'LinkedIn ad account' }}</b></div>@endif
+    @endif
+    @if ($prov === 'google')
+        <p class="ig-lead">With this set up, everyone can connect their Gmail in one click under <b>Email accounts</b> and send lead emails from it. SMTP mailboxes work without it.</p>
+        @if (Route::has('leadmail.accounts.index'))<a class="btn btn-sm btn-primary" href="{{ route('leadmail.accounts.index') }}">Open Email accounts</a>@endif
+    @else
     <p class="ig-lead">
         @switch($prov)
             @case('instagram') Instagram direct messages arrive in <b>Chats</b> next to WhatsApp. The first message from someone new creates a lead in the pipeline you choose; your team replies from SetuCRM. @break
@@ -117,9 +175,9 @@
                     <button class="btn btn-sm btn-primary">Connect</button>
                 </form>
             @elseif ($prov === 'linkedin')
-                <a class="btn btn-sm btn-primary" href="{{ route('social.linkedin.connect') }}"><i class="fab fa-linkedin"></i> Connect LinkedIn</a>
+                <a class="btn btn-sm btn-primary {{ $cReady ? '' : 'disabled' }}" @if (! $cReady) aria-disabled="true" title="Set up step 1 first" @endif href="{{ route('social.linkedin.connect') }}"><i class="fab fa-linkedin"></i> Connect LinkedIn</a>
             @else
-                <a class="btn btn-sm btn-primary" href="{{ route('social.meta.connect', ['kind' => $prov]) }}"><i class="fab fa-facebook"></i> Connect with Facebook</a>
+                <a class="btn btn-sm btn-primary {{ $cReady ? '' : 'disabled' }}" @if (! $cReady) aria-disabled="true" title="Set up step 1 first" @endif href="{{ route('social.meta.connect', ['kind' => $prov]) }}"><i class="fab fa-facebook"></i> Connect with Facebook</a>
             @endif
             <button type="button" class="btn btn-sm btn-light border" data-sandbox="{{ $prov }}" title="Try lead creation with sample data before Meta / LinkedIn approval">Add a test channel</button>
         </div>
@@ -191,6 +249,7 @@
         @endforelse
     </div>
 
+    @if (false)
     <details class="ig-setup">
         <summary>How to set up (one time, for your developer)</summary>
         @if (in_array($prov, ['instagram', 'facebook', 'facebook_leads']))
@@ -215,6 +274,18 @@
             </ol>
         @endif
     </details>
+    @endif
+    @if ($prov === 'indiamart')
+    <details class="ig-setup">
+        <summary>How to set up IndiaMART</summary>
+        <ol>
+            <li><b>Instant (Push API):</b> connect the channel, copy its push URL, then in the IndiaMART seller panel open Lead Manager → <b>Import / Export leads</b> → <b>CRM Integration</b> → <b>Push API</b> and paste the URL.</li>
+            <li><b>Backup (Pull API):</b> on the same IndiaMART page generate the <b>CRM key</b> and paste it when connecting. SetuCRM then also asks IndiaMART every {{ config('social.indiamart.poll_minutes') }} minutes, so nothing is missed.</li>
+            <li>Repeat enquiries are recognised by their IndiaMART query ID and are never added twice.</li>
+        </ol>
+    </details>
+    @endif
+    @endif
 </template>
 @endforeach
 
@@ -276,6 +347,19 @@
 .ig-wide { grid-column: 1 / -1; }
 .ig-ch-btns { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; }
 .ig-empty { color: var(--bs-secondary-color); padding: 10px 0; }
+.ig-conn { border: 1px solid var(--bs-border-color); border-radius: 8px; padding: 12px 14px; margin: 4px 0 14px; background: var(--bs-tertiary-bg); }
+.ig-conn.is-ready { background: none; }
+.ig-conn-head { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; font-size: 14px; }
+.ig-conn details { margin-top: 8px; }
+.ig-conn summary { cursor: pointer; font-weight: 700; color: var(--bs-primary); font-size: 13px; }
+.ig-conn-steps { margin: 10px 0; padding-left: 18px; line-height: 1.6; }
+.ig-copy { list-style: none; margin: 2px 0 8px -18px; display: flex; gap: 6px; }
+.ig-copy input { flex: 1; min-width: 0; font-family: ui-monospace, Menlo, monospace; font-size: 12px; border: 1px solid var(--bs-border-color); border-radius: 6px; padding: 4px 8px; background: var(--bs-body-bg); color: var(--bs-body-color); }
+.ig-conn-form { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; margin-bottom: 8px; }
+.ig-conn-form label { font-size: 12px; font-weight: 700; color: var(--bs-secondary-color); display: flex; flex-direction: column; gap: 3px; margin: 0; }
+.ig-conn-btns { grid-column: 1 / -1; display: flex; gap: 6px; }
+.ig-step2 { margin: 6px 0 -6px; font-size: 14px; }
+@media (max-width: 720px) { .ig-conn-form { grid-template-columns: 1fr; } }
 .ig-setup { margin-top: 18px; border: 1px solid var(--bs-border-color); border-radius: 6px; padding: 10px 14px; background: var(--bs-tertiary-bg); }
 .ig-setup summary { cursor: pointer; font-weight: 700; }
 .ig-setup ol { margin: 10px 0 0; padding-left: 18px; line-height: 1.7; }
@@ -287,7 +371,8 @@
 document.addEventListener('DOMContentLoaded', function () {
     const csrf = document.querySelector('meta[name="csrf-token"]').content;
     const STAGES = @json($stages);
-    const names = { instagram: 'Instagram', facebook: 'Facebook Messenger', facebook_leads: 'Facebook Lead Ads', linkedin: 'LinkedIn Lead Gen Forms', indiamart: 'IndiaMART' };
+    const names = { instagram: 'Instagram', facebook: 'Facebook Messenger', facebook_leads: 'Facebook Lead Ads', linkedin: 'LinkedIn Lead Gen Forms', indiamart: 'IndiaMART', google: 'Google sign-in (Gmail)' };
+    const note = (m, k) => window.SetuToast ? SetuToast(m, k || 'success') : alert(m);
     const drawer = document.getElementById('igDrawer'), body = document.getElementById('igDrawerBody');
     const call = (url, method, data) => fetch(url, { method, credentials: 'same-origin', headers: { 'X-CSRF-TOKEN': csrf, Accept: 'application/json', 'Content-Type': 'application/json' }, body: data ? JSON.stringify(data) : undefined })
         .then(async (r) => { const d = await r.json().catch(() => ({})); if (!r.ok) throw new Error(d.message || d.error || 'Failed'); return d; });
@@ -325,15 +410,37 @@ document.addEventListener('DOMContentLoaded', function () {
         e.preventDefault();
         const f = e.target;
         try {
+            if (f.matches('[data-connector]')) {
+                const btn = f.querySelector('button'); btn.disabled = true; btn.textContent = 'Checking…';
+                const d = await call(@json(route('social.connector.save')), 'POST', Object.assign({ provider: f.dataset.connector }, Object.fromEntries(new FormData(f))));
+                note(d.message, d.ok ? 'success' : 'warning');
+                setTimeout(() => { location.href = location.pathname + '?open=' + drawer.dataset.key; }, d.ok ? 900 : 2500);
+                return;
+            }
             if (f.matches('[data-indiamart]')) { await call(@json(route('social.indiamart.save')), 'POST', Object.fromEntries(new FormData(f))); location.reload(); return; }
             if (f.matches('[data-settings]')) {
                 const d = Object.fromEntries(new FormData(f)); d.create_leads = !!d.pipeline_id;
                 await call(f.dataset.settings, 'POST', d);
-                Swal.fire({ icon: 'success', title: 'Saved', timer: 1000, showConfirmButton: false });
+                note('Saved');
             }
-        } catch (err) { Swal.fire({ icon: 'error', title: err.message }); }
+        } catch (err) { note(err.message, 'error'); const b = f.querySelector('button'); if (b) { b.disabled = false; b.textContent = 'Save and check'; } }
     });
     body.addEventListener('click', async (e) => {
+        const cv = e.target.closest('[data-copyv]');
+        if (cv) {
+            const inp = cv.parentElement.querySelector('input');
+            try { await navigator.clipboard.writeText(inp.value); } catch (err) { inp.select(); document.execCommand('copy'); }
+            cv.textContent = 'Copied'; setTimeout(() => { cv.textContent = 'Copy'; }, 1500);
+            return;
+        }
+        const ct = e.target.closest('[data-conn-test]');
+        if (ct) {
+            ct.disabled = true;
+            try { const d = await call(@json(route('social.connector.test')), 'POST', { provider: ct.dataset.connTest }); note(d.message); }
+            catch (err) { note(err.message, 'error'); }
+            ct.disabled = false;
+            return;
+        }
         const cp = e.target.closest('[data-copy]');
         if (cp) {
             const inp = cp.parentElement.querySelector('[data-push-url]');
@@ -363,13 +470,13 @@ document.addEventListener('DOMContentLoaded', function () {
                 if (r.isConfirmed && d.lead_id) location.href = @json(url('pipelines')) + '?lead_id=' + d.lead_id;
                 else location.href = location.pathname + '?open=' + drawer.dataset.key;
             }
-            if (b.dataset.poll) { const d = await call(b.dataset.poll, 'POST'); Swal.fire({ icon: 'success', title: d.new + ' new lead' + (d.new === 1 ? '' : 's') }); }
+            if (b.dataset.poll) { const d = await call(b.dataset.poll, 'POST'); note(d.new + ' new lead' + (d.new === 1 ? '' : 's')); }
             if (b.dataset.remove) {
                 const r = await Swal.fire({ title: 'Disconnect "' + b.dataset.name + '"?', text: 'New messages and leads stop arriving. Conversations and leads already in SetuCRM stay.', showCancelButton: true, confirmButtonText: 'Disconnect', confirmButtonColor: '#dc3545' });
                 if (!r.isConfirmed) return;
                 await call(b.dataset.remove, 'DELETE'); location.href = location.pathname + '?open=' + drawer.dataset.key;
             }
-        } catch (err) { b.disabled = false; Swal.fire({ icon: 'error', title: err.message }); }
+        } catch (err) { b.disabled = false; note(err.message, 'error'); }
     });
     const want = new URLSearchParams(location.search).get('open'); if (want) open(want);
 });

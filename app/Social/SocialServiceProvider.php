@@ -13,6 +13,11 @@ class SocialServiceProvider extends ServiceProvider
         if ($this->app->runningInConsole()) {
             $this->commands([Console\PollCommand::class]);
         }
+        // connector settings from the Integrations screen: web requests (per company) and scheduled jobs (the company that saved them)
+        $this->app['router']->pushMiddlewareToGroup('web', Http\ApplyConnectorConfig::class);
+        if ($this->app->runningInConsole()) {
+            $this->app->booted(function () { try { Services\SocialConfig::apply(); } catch (\Throwable $e) { /* not migrated */ } });
+        }
         $this->callAfterResolving(\Illuminate\Console\Scheduling\Schedule::class, function ($schedule) {
             $schedule->command('social:poll')->everyTenMinutes()->withoutOverlapping(15);
         });
@@ -40,6 +45,8 @@ class SocialServiceProvider extends ServiceProvider
             Route::get('integrations/linkedin/callback', [Http\IntegrationsController::class, 'linkedinCallback'])->name('social.linkedin.callback');
             Route::post('integrations/indiamart', [Http\IntegrationsController::class, 'indiamartSave'])->name('social.indiamart.save');
             Route::post('integrations/channels/{account}/push-url', [Http\IntegrationsController::class, 'indiamartPushUrl'])->whereNumber('account')->name('social.indiamart.push-url');
+            Route::post('integrations/connector', [Http\IntegrationsController::class, 'saveConnector'])->name('social.connector.save');
+            Route::post('integrations/connector/test', [Http\IntegrationsController::class, 'testConnector'])->name('social.connector.test');
             Route::post('integrations/sandbox', [Http\IntegrationsController::class, 'sandbox'])->name('social.sandbox');
             Route::post('integrations/channels/{account}/settings', [Http\IntegrationsController::class, 'settings'])->whereNumber('account')->name('social.account.settings');
             Route::post('integrations/channels/{account}/test', [Http\IntegrationsController::class, 'test'])->whereNumber('account')->name('social.account.test');

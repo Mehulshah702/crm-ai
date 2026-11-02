@@ -50,7 +50,31 @@ class IntegrationsController extends Controller
             'metaReady' => Meta::configured(), 'linkedinReady' => LinkedIn::configured(),
             'webhookUrl' => route('social.webhook.meta'), 'metaRedirect' => route('social.meta.callback'), 'linkedinRedirect' => route('social.linkedin.callback'),
             'verifyTokenSet' => (string) config('social.meta.verify_token') !== '',
+            'connector' => \App\Social\Services\SocialConfig::state($adminId),
+            'verifyToken' => (string) config('social.meta.verify_token'),
+            'googleRedirect' => \Illuminate\Support\Facades\Route::has('leadmail.google.callback') ? route('leadmail.google.callback') : null,
+            'googleReady' => (string) config('services.google.client_id') !== '' && (string) config('services.google.client_secret') !== '',
         ]);
+    }
+
+    /** Connector settings (Meta app, LinkedIn app, Google app) saved from this screen. */
+    public function saveConnector(Request $request)
+    {
+        abort_unless($this->isAdmin(), 403);
+        $provider = (string) $request->input('provider');
+        abort_unless(isset(\App\Social\Services\SocialConfig::PROVIDERS[$provider]), 422, 'Unknown connector.');
+        \App\Social\Services\SocialConfig::save($this->adminId(), $provider, $request->except(['provider', '_token']), auth()->id());
+        [$ok, $msg] = \App\Social\Services\SocialConfig::test($provider);
+
+        return response()->json(['ok' => $ok, 'message' => $ok ? 'Saved. '.$msg : 'Saved, but: '.$msg]);
+    }
+
+    public function testConnector(Request $request)
+    {
+        abort_unless($this->isAdmin(), 403);
+        [$ok, $msg] = \App\Social\Services\SocialConfig::test((string) $request->input('provider'));
+
+        return response()->json(['ok' => $ok, 'message' => $msg], $ok ? 200 : 422);
     }
 
     /* --------------------------------------------------------- Meta */
@@ -60,7 +84,7 @@ class IntegrationsController extends Controller
         abort_unless($this->isAdmin(), 403);
         $kind = in_array($request->query('kind'), ['instagram', 'facebook', 'facebook_leads'], true) ? $request->query('kind') : 'facebook';
         if (! Meta::configured()) {
-            return redirect()->route('social.integrations', ['open' => $kind])->with('sx_error', 'Add META_APP_ID and META_APP_SECRET to .env first (see "How to set up").');
+            return redirect()->route('social.integrations', ['open' => $kind])->with('sx_error', 'Set up the Meta connector first: enter the App ID and App secret in step 1 below.');
         }
         $state = Str::random(32);
         $request->session()->put('social_meta', ['state' => $state, 'kind' => $kind]);
@@ -139,7 +163,7 @@ class IntegrationsController extends Controller
     {
         abort_unless($this->isAdmin(), 403);
         if (! LinkedIn::configured()) {
-            return redirect()->route('social.integrations', ['open' => 'linkedin'])->with('sx_error', 'Add LINKEDIN_CLIENT_ID and LINKEDIN_CLIENT_SECRET to .env first.');
+            return redirect()->route('social.integrations', ['open' => 'linkedin'])->with('sx_error', 'Set up the LinkedIn connector first: enter the Client ID and Client secret in step 1 below.');
         }
         $state = Str::random(32);
         $request->session()->put('social_li_state', $state);
