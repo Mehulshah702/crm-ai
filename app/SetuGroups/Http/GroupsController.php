@@ -185,6 +185,7 @@ class GroupsController extends Controller
             'numbers' => $numbers->map(fn ($n) => ['id' => (int) $n->id, 'name' => $n->name, 'owner' => $n->user_id ? CrmBridge::userName($n->user_id) : null, 'connected' => $n->status === 'connected', 'shared' => (bool) $n->shared])->values(),
             'shared_with' => DB::table('setu_lead_shares')->where('group_id', $g->id)->pluck('user_id')->map(fn ($u) => CrmBridge::userName($u))->values(),
             'can_manage' => $manage,
+            'can_remove' => $this->canRemove($g),
             'can_link' => $manage || Groups::postingAccount($g) !== null,
         ]);
     }
@@ -288,14 +289,14 @@ class GroupsController extends Controller
             DB::table('walite_group_accounts')->where('account_id', $acc->id)->whereNotIn('group_id', $seen ?: [0])->update(['is_member' => 0]);
         }
         $rows = DB::table('walite_group_accounts as m')->join('walite_groups as g', 'g.id', '=', 'm.group_id')
-            ->where('m.account_id', $acc->id)->where('m.is_member', 1)->orderBy('g.subject')->get(['g.id', 'g.subject', 'g.size', 'g.lead_id', 'm.shared', 'm.shared_at']);
+            ->where('m.account_id', $acc->id)->where('m.is_member', 1)->orderBy('g.subject')->get(['g.id', 'g.subject', 'g.size', 'g.lead_id', 'g.removed_at', 'm.shared', 'm.shared_at']);
         $autoAll = Groups::on((int) $acc->admin_id, 'groups.auto_share_all');
 
         return response()->json([
             'number' => ['id' => $acc->id, 'name' => $acc->name, 'connected' => $acc->status === 'connected'],
             'auto_share_all' => $autoAll,
             'error' => $error,
-            'groups' => $rows->map(fn ($r) => ['id' => (int) $r->id, 'subject' => $r->subject ?: 'Group', 'size' => (int) $r->size, 'shared' => $autoAll || (bool) $r->shared, 'linked' => (bool) $r->lead_id])->values(),
+            'groups' => $rows->map(fn ($r) => ['id' => (int) $r->id, 'subject' => $r->subject ?: 'Group', 'size' => (int) $r->size, 'shared' => ! $r->removed_at && ($autoAll || (bool) $r->shared), 'removed' => (bool) $r->removed_at, 'linked' => (bool) $r->lead_id])->values(),
         ]);
     }
 
@@ -310,6 +311,9 @@ class GroupsController extends Controller
         DB::table('walite_group_accounts')->where('id', $row->id)->update([
             'shared' => $data['shared'], 'shared_by' => $data['shared'] ? auth()->id() : null, 'shared_at' => $data['shared'] ? now() : null, 'updated_at' => now(),
         ]);
+        if ($data['shared']) {
+            DB::table('walite_groups')->where('id', $data['group_id'])->update(['removed_at' => null, 'removed_by' => null]);
+        }
         $g = DB::table('walite_groups')->where('id', $data['group_id'])->first();
         // read the members now, so the right colleagues see it straight away
         if ($data['shared'] && $acc->status === 'connected') {
@@ -327,6 +331,58 @@ class GroupsController extends Controller
         }
 
         return response()->json(['ok' => true, 'message' => $data['shared'] ? '"'.$g->subject.'" is now visible in the CRM to its members.' : '"'.$g->subject.'" is private again. Messages already saved stay in the CRM.']);
+    }
+
+    private function canRemove(object $g): bool
+    {
+        if (Perm::allows('whatsapp_lite.groups_manage')) {
+            return true;
+        }
+        // a member may remove a group they shared themselves (not one the company shares automatically)
+        return DB::table('walite_group_accounts as m')->join('walite_accounts as a', 'a.id', '=', 'm.account_id')
+            ->where('m.group_id', $g->id)->where('m.shared', 1)->where('a.user_id', auth()->id())->exists();
+    }
+
+    /**
+     * Remove a group from the CRM: nobody sees it, no more messages are saved, its shared leads go.
+     * Optional: delete the saved messages and files, and the group's lead. Sharing it again brings it back.
+     */
+    public function remove(Request $request, int $group)
+    {
+        $g = Groups::find($group);
+        abort_unless($this->canRemove($g), 403, 'Only an admin, or the person who shared this group, can remove it.');
+        $deleteMessages = $request->boolean('delete_messages');
+        $deleteLead = $request->boolean('delete_lead');
+        $leadId = $g->lead_id ? (int) $g->lead_id : null;
+        $disk = Storage::disk(config('walite.media_disk', 'local'));
+
+        DB::transaction(function () use ($g, $deleteMessages, $deleteLead, $leadId, $disk) {
+            DB::table('walite_group_accounts')->where('group_id', $g->id)->update(['shared' => 0, 'shared_by' => null, 'shared_at' => null, 'updated_at' => now()]);
+            foreach (DB::table('setu_lead_shares')->where('group_id', $g->id)->where('source', 'group')->pluck('id') as $sid) {
+                Shares::unshare((int) $sid, auth()->id());
+            }
+            if ($deleteMessages) {
+                foreach (DB::table('walite_group_messages')->where('group_id', $g->id)->whereNotNull('media_path')->pluck('media_path') as $p) {
+                    try { $disk->delete($p); } catch (\Throwable $e) { /* already gone */ }
+                }
+                DB::table('walite_group_messages')->where('group_id', $g->id)->delete();
+                DB::table('walite_group_reads')->where('group_id', $g->id)->delete();
+            }
+            if ($leadId) {
+                if ($deleteLead) {
+                    DB::table('setu_lead_shares')->where('lead_id', $leadId)->delete();
+                    DB::table('leads')->where('id', $leadId)->whereNull('deleted_at')->update(['deleted_at' => now(), 'updated_at' => now()]);
+                }
+                \App\SetuPro\Services\Pro::history($leadId, auth()->id(), 'group_removed', 'WhatsApp group "'.$g->subject.'" removed from the CRM'.($deleteLead ? ' (lead deleted)' : ''));
+            }
+            DB::table('walite_groups')->where('id', $g->id)->update([
+                'removed_at' => now(), 'removed_by' => auth()->id(), 'lead_id' => null,
+                'last_message_at' => $deleteMessages ? null : $g->last_message_at, 'last_preview' => $deleteMessages ? null : $g->last_preview, 'updated_at' => now(),
+            ]);
+        });
+        Shares::forget();
+
+        return response()->json(['ok' => true, 'message' => '"'.$g->subject.'" is removed from the CRM.'.($deleteLead && $leadId ? ' Its lead was deleted.' : ($leadId ? ' Its lead stays, as a normal lead.' : '')).' Share it again in Groups to share to bring it back.']);
     }
 
     /** Admin: the company number that posts in a group for colleagues without their own, and media download. */

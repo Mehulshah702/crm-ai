@@ -29,6 +29,7 @@ class SetuGroupsServiceProvider extends ServiceProvider
                 Route::get('{group}/info', [Http\GroupsController::class, 'info'])->whereNumber('group')->name('info');
                 Route::post('{group}/link', [Http\GroupsController::class, 'link'])->whereNumber('group')->name('link');
                 Route::post('{group}/posting', [Http\GroupsController::class, 'posting'])->whereNumber('group')->name('posting');
+                Route::post('{group}/remove', [Http\GroupsController::class, 'remove'])->whereNumber('group')->name('remove');
                 Route::post('{group}/members/{member}/lead', [Http\GroupsController::class, 'memberLead'])->whereNumber('group')->whereNumber('member')->name('member-lead');
             });
             Route::prefix('shares')->name('shares.')->group(function () {

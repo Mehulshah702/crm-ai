@@ -123,3 +123,6 @@ html[data-bs-theme="dark"] .sg-tabs button.is-on { color: #4CD3AE; }
 /* links into Groups from the inbox */
 .wa-chips a.sg-chip-link { border-radius: 16px; background: var(--wa-panel); color: var(--wa-sub); font-size: 13px; padding: 4px 12px; text-decoration: none; }
 .wa-chips a.sg-chip-link:hover { color: var(--wa-green); }
+
+.sg-remove { border: 0; background: none; color: #D93F3F; font-size: 14.5px; display: inline-flex; align-items: center; gap: 10px; padding: 4px 0; }
+.sg-remove:hover { text-decoration: underline; }

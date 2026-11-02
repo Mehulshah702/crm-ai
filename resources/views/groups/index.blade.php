@@ -336,7 +336,9 @@
                 <select class="form-select form-select-sm mb-2" id="sgPost"><option value="">None — members write from their own number</option>
                     ${d.numbers.map((n) => `<option value="${n.id}" ${g.posting_account_id === n.id ? 'selected' : ''}>${esc(n.name)}</option>`).join('')}</select>
                 <label class="sg-check"><input type="checkbox" id="sgMedia" ${g.download_media ? 'checked' : ''}> Save photos and files</label>
-                <div><button type="button" class="btn btn-sm btn-primary mt-2" id="sgPostSave">Save</button></div></div>` : ''}`;
+                <div><button type="button" class="btn btn-sm btn-primary mt-2" id="sgPostSave">Save</button></div></div>` : ''}
+            ${d.can_remove ? `<div class="wa-sec"><button type="button" class="sg-remove" data-remove-group><i class="fi fi-rr-trash"></i> Remove group from the CRM</button>
+                <div class="sg-muted mt-1">Nobody in the CRM sees it any more and new messages are not saved. WhatsApp itself is not changed.</div></div>` : ''}`;
         el.info.querySelector('[data-close-info]').addEventListener('click', () => toggleInfo(false));
         const lq = el.info.querySelector('[data-lead-q]');
         if (lq) {
@@ -351,7 +353,34 @@
             try { const r = await post(R.g(current, 'posting'), { posting_account_id: document.getElementById('sgPost').value || null, download_media: document.getElementById('sgMedia').checked }); toast(r.message); open(current); } catch (e) { toast(e.message, 'error'); }
         });
     }
+    async function removeGroup() {
+        const head = document.querySelector('#sgThread .wa-top-name');
+        const name = head ? head.textContent : 'this group';
+        const hasLead = !!el.info.querySelector('[data-unlink]');
+        let opts = { delete_messages: false, delete_lead: false };
+        if (window.Swal) {
+            const r = await Swal.fire({
+                title: 'Remove "' + name + '"?',
+                html: '<p style="font-size:14px;text-align:left">The group leaves the CRM for everyone: it is no longer listed, new messages are not saved, and colleagues lose the lead it shared with them. The group on WhatsApp stays as it is.</p>'
+                    + '<label style="display:flex;gap:8px;align-items:center;font-size:14px;margin-top:8px"><input type="checkbox" id="sgRmMsg"> Also delete the messages and files saved in the CRM</label>'
+                    + (hasLead ? '<label style="display:flex;gap:8px;align-items:center;font-size:14px;margin-top:6px"><input type="checkbox" id="sgRmLead"> Also delete its lead from the pipeline</label>' : ''),
+                icon: 'warning', showCancelButton: true, confirmButtonText: 'Remove group', cancelButtonText: 'Keep it', focusCancel: true, reverseButtons: true,
+                customClass: { confirmButton: 'btn btn-danger mx-1', cancelButton: 'btn btn-light border mx-1' }, buttonsStyling: false,
+                preConfirm: () => ({ delete_messages: document.getElementById('sgRmMsg').checked, delete_lead: !!(document.getElementById('sgRmLead') || {}).checked }),
+            });
+            if (!r.isConfirmed) return;
+            opts = r.value;
+        } else if (!confirm('Remove "' + name + '" from the CRM?')) return;
+        try {
+            const d = await post(R.g(current, 'remove'), opts);
+            toast(d.message);
+            current = null; toggleInfo(false); el.root.classList.remove('has-thread');
+            el.thread.innerHTML = '<div class="wa-blank"><span>Group removed.</span></div>';
+            clearInterval(poll); loadList();
+        } catch (err) { toast(err.message, 'error'); }
+    }
     async function infoClick(e) {
+        if (e.target.closest('[data-remove-group]')) { e.stopImmediatePropagation(); return removeGroup(); }
         const link = e.target.closest('[data-link]'), un = e.target.closest('[data-unlink]'), mk = e.target.closest('[data-mk-lead]');
         if (!link && !un && !mk) return;
         e.stopImmediatePropagation();
@@ -405,8 +434,8 @@
             + `<div class="sg-muted sg-count">${chooseRows.length} groups · ${shared} shared</div>`
             + (rows.map((g) => `<label class="sg-choose">
                 <span class="wa-av sm sg-av" style="--h:${hue(g.subject)}">${esc(initials(g.subject))}</span>
-                <span class="sg-choose-main"><b>${esc(g.subject)}</b><small>${g.size} members${g.linked ? ' · linked to a lead' : ''}</small></span>
-                <span class="form-check form-switch m-0"><input class="form-check-input" type="checkbox" role="switch" data-share="${g.id}" ${g.shared ? 'checked' : ''} ${list.dataset.auto ? 'disabled' : ''} aria-label="Share ${esc(g.subject)}"></span></label>`).join('')
+                <span class="sg-choose-main"><b>${esc(g.subject)}</b><small>${g.size} members${g.linked ? ' · linked to a lead' : ''}${g.removed ? ' · removed from the CRM — switch on to bring it back' : ''}</small></span>
+                <span class="form-check form-switch m-0"><input class="form-check-input" type="checkbox" role="switch" data-share="${g.id}" ${g.shared ? 'checked' : ''} ${list.dataset.auto && !g.removed ? 'disabled' : ''} aria-label="Share ${esc(g.subject)}"></span></label>`).join('')
             || '<div class="wa-empty">No groups on this number.</div>');
     }
     const cq = document.getElementById('sgChooseQ'); if (cq) cq.addEventListener('input', renderChoose);

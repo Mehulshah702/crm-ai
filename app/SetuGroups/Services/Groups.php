@@ -75,7 +75,7 @@ class Groups
     /** Groups that are shared into the CRM. */
     protected static function sharedQuery(int $adminId)
     {
-        $q = DB::table('walite_groups')->where('walite_groups.admin_id', $adminId);
+        $q = DB::table('walite_groups')->where('walite_groups.admin_id', $adminId)->whereNull('walite_groups.removed_at');
         if (! self::on($adminId, 'groups.auto_share_all')) {
             $q->whereExists(fn ($e) => $e->from('walite_group_accounts as s')->whereColumn('s.group_id', 'walite_groups.id')->where('s.shared', 1));
         }
