@@ -2,7 +2,7 @@
 @php
     $pc = fn ($p) => ! class_exists(\App\SetuPro\Services\Perm::class) || \App\SetuPro\Services\Perm::allows($p);
     $chShow = $pc('inbox.view') || $pc('integrations.view') || $pc('ai.manage') || $pc('telecaller.use') || $pc('insights.view') || $pc('lead_duplicates.find');
-    $chOn = request()->routeIs('social.*') || request()->routeIs('walite.*') || request()->routeIs('pro.*');
+    $chOn = (request()->routeIs('social.*') && ! (request()->routeIs('social.chats') && request('channel') === 'whatsapp')) || request()->routeIs('pro.*');
     $chUnread = 0;
     try {
         if ($pc('inbox.view') && class_exists(\App\WaLite\Models\WaLiteChat::class)) {

@@ -143,11 +143,18 @@ class Lead extends Model
             return $query;
         }
 
-        return $query->where(function ($q) use ($user) {
+        // v5 shared leads (App\SetuGroups): leads shared with this person, unless we are asking "without shares"
+        $shared = class_exists(\App\SetuGroups\Services\Shares::class) && ! \App\SetuGroups\Services\Shares::$bypass
+            ? \App\SetuGroups\Services\Shares::sharedLeadIds($user) : [];
+
+        return $query->where(function ($q) use ($user, $shared) {
             $q->where('assigned_to', $user->id)
                 ->orWhereHas('pipeline.responsibles', function ($rq) use ($user) {
                     $rq->where('responsible_id', $user->id);
                 });
+            if ($shared) {
+                $q->orWhereIn($q->getModel()->getTable().'.id', $shared);
+            }
         });
     }
 }

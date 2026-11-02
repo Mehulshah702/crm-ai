@@ -356,6 +356,11 @@ class PipelineController extends Controller
             }
         }
 
+        // v5 shared leads: in the stage of this person's pipeline where they keep them
+        if (class_exists(\App\SetuGroups\Services\Shares::class) && ! $request->filled('q')) {
+            \App\SetuGroups\Services\Shares::inject($leads, $totals, $pipeline, $columnOf);
+        }
+
         // One eager-load pass over every column at once; the column
         // collections share these model instances, so they are filled too.
         (new EloquentCollection(array_merge(...array_map(fn ($c) => $c->all(), array_values($leads)))))
@@ -421,6 +426,9 @@ class PipelineController extends Controller
     private function leadQuery(Request $request, array $stageIds)
     {
         $query = Lead::visibleTo(auth()->user())->whereIn('stage_id', $stageIds);
+        if (class_exists(\App\SetuGroups\Services\Shares::class) && ($sharedOnly = \App\SetuGroups\Services\Shares::sharedOnlyIds(auth()->user()))) {
+            $query->whereNotIn('leads.id', $sharedOnly);   // v5: these are drawn in the stage the person chose (Shares::inject)
+        }
 
         $term = trim((string) $request->input('q', ''));
         if ($term !== '') {

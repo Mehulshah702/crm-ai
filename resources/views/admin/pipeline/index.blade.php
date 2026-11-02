@@ -2370,7 +2370,7 @@
 
         {{-- ======== KANBAN VIEW ======== --}}
         <div id="kanbanView">
-            <div class="kanban-board-scroll" id="kanbanBoard">
+            <div class="kanban-board-scroll" id="kanbanBoard" data-pipeline-id="{{ $pipeline->id ?? '' }}">
                 @if ($pipeline && $pipeline->stages->count() > 0)
                     @foreach ($pipeline->stages as $stage)
                         <div class="kanban-col">
@@ -4022,6 +4022,26 @@
 
                         // If dropped outside any stage but on a drop zone, handeled by drop events
                         // But Sortable might have moved the item if it was dropped on another stage
+                        // v5: a shared lead's card is this person's own place for it — move the share, not the lead
+                        if (evt.item.dataset.shareId && toStageId) {
+                            if (toStageId !== fromStageId) {
+                                $.ajax({
+                                    url: '{{ url('shares') }}/' + evt.item.dataset.shareId + '/stage',
+                                    type: 'POST',
+                                    data: { _token: '{{ csrf_token() }}', stage_id: toStageId },
+                                    error: function(x) {
+                                        Swal.fire({ icon: 'error', title: 'Not moved', text: (x.responseJSON && x.responseJSON.message) || 'Could not move the shared lead.' });
+                                    }
+                                });
+                                evt.item.dataset.stageId = toStageId;
+                                window.adjustStageTotal(fromStageId, -1);
+                                window.adjustStageTotal(toStageId, 1);
+                            }
+                            _draggedLeadId = null;
+                            _draggedItem = null;
+                            keepLoadMoreLast();
+                            return;
+                        }
                         if (toStageId && (toStageId !== fromStageId || evt.newIndex !== evt
                                 .oldIndex)) {
                             var priority = evt.newIndex;
@@ -4066,6 +4086,12 @@
                         var leadId = evt.item.dataset.leadId;
                         var action = zone.dataset.action;
                         var $item = $(evt.item);
+                        if (evt.item.dataset.shareId) {
+                            // shared with you: won / lost / delete belong to the lead's owner
+                            evt.from.insertBefore(evt.item, evt.from.children[evt.oldIndex] || null);
+                            Swal.fire({ toast: true, position: 'bottom-end', icon: 'info', title: 'Shared lead: only its owner can close or delete it.', timer: 3000, showConfirmButton: false });
+                            return;
+                        }
 
                         // Don't actually move the item in DOM, we'll handle success/removal manually
                         // But Sortable has already moved it here, so we might want to hide it immediately

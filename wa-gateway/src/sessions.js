@@ -64,6 +64,8 @@ class Session {
     this.stopped = false;
     this.authDir = path.join(sessionsDir, id);
     this.apiSent = new Map(); // ids of messages sent through the CRM API -> sent time
+    this.groupMeta = new Map(); // group jid -> time the CRM was last sent its metadata
+    this.groupMedia = new Map(); // recent group media messages, downloaded only if the CRM asks (shared groups)
   }
 
   info() {
@@ -101,6 +103,64 @@ class Session {
     sock.ev.on('messages.upsert', ({ messages, type }) => this.onMessages(messages, { history: false, upsertType: type }).catch((e) => logger.error(e, 'upsert handler')));
     sock.ev.on('messaging-history.set', ({ messages }) => this.onMessages(messages, { history: true }).catch((e) => logger.error(e, 'history handler')));
     sock.ev.on('messages.update', (updates) => this.onUpdates(updates));
+    // Groups: name/description changes and members joining, leaving, promoted, demoted
+    sock.ev.on('groups.update', (list) => { for (const g of list || []) if (g?.id) this.pushGroupMeta(g.id, true); });
+    sock.ev.on('group-participants.update', (u) => { if (u?.id) this.pushGroupMeta(u.id, true); });
+  }
+
+  /** Phone number for any user JID (PN, or LID resolved through WhatsApp's mapping). */
+  async pnFor(...jids) {
+    for (const jid of jids) if (jid && isPnUser(jid)) return digitsOnly(jidNormalizedUser(jid).split('@')[0]);
+    for (const jid of jids) {
+      if (jid && isLidUser(jid)) {
+        try {
+          const pn = await this.sock?.signalRepository?.lidMapping?.getPNForLID(jid);
+          if (pn) return digitsOnly(jidNormalizedUser(pn).split('@')[0]);
+        } catch { /* not known yet */ }
+      }
+    }
+    return null;
+  }
+
+  async groupInfo(jid) {
+    const md = await this.sock.groupMetadata(jid);
+    const participants = [];
+    for (const p of md.participants || []) {
+      participants.push({ jid: p.id, phone: await this.pnFor(p.phoneNumber, p.id, p.jid), name: p.notify || p.name || null, admin: p.admin || null });
+    }
+    return { jid: md.id, subject: md.subject || '', description: md.desc || null, owner: md.owner || null, size: md.size || participants.length,
+      created: md.creation || null, announce: !!md.announce, participants };
+  }
+
+  /** Tell the CRM a group's name and members (at most every 6 hours unless something changed). */
+  async pushGroupMeta(jid, force = false) {
+    const last = this.groupMeta.get(jid) || 0;
+    if (!force && Date.now() - last < 6 * 3600 * 1000) return;
+    this.groupMeta.set(jid, Date.now());
+    try {
+      sendEvent(this.id, 'group_meta', { group: await this.groupInfo(jid) });
+    } catch (e) {
+      this.groupMeta.delete(jid);
+      logger.warn({ session: this.id, jid, err: e.message }, 'group metadata failed');
+    }
+  }
+
+  /** All groups this number is in (for the "choose groups to share" screen). */
+  async listGroups() {
+    this.requireConnected();
+    const all = await this.sock.groupFetchAllParticipating();
+    const out = [];
+    for (const md of Object.values(all || {})) {
+      out.push({ jid: md.id, subject: md.subject || '', size: md.size || (md.participants || []).length, announce: !!md.announce });
+    }
+    return out.sort((a, b) => a.subject.localeCompare(b.subject));
+  }
+
+  /** Download a recent group message's media, only when the CRM asks (the group is shared). */
+  async groupMediaFor(messageId) {
+    const msg = this.groupMedia.get(messageId);
+    if (!msg) { const err = new Error('Media no longer available.'); err.status = 404; throw err; }
+    return downloadMediaMessage(msg, 'buffer', {}, { logger: baileysLogger, reuploadRequest: this.sock.updateMediaMessage });
   }
 
   async onConnection({ connection, lastDisconnect, qr }) {
@@ -158,7 +218,8 @@ class Session {
   async serialize(msg, { history }) {
     const key = msg.key || {};
     const jid = key.remoteJid;
-    if (!jid || isJidGroup(jid) || isJidBroadcast(jid) || isJidStatusBroadcast(jid) || jid.endsWith('@newsletter')) return null;
+    if (!jid || isJidBroadcast(jid) || isJidStatusBroadcast(jid) || jid.endsWith('@newsletter')) return null;
+    const group = isJidGroup(jid);
     const content = normalizeMessageContent(msg.message);
     if (!content) return null;
     const ctype = getContentType(content);
@@ -184,7 +245,7 @@ class Session {
     const out = {
       id: key.id,
       jid,
-      phone: await this.phoneFor(key),
+      phone: group ? null : await this.phoneFor(key),
       from_me: !!key.fromMe,
       push_name: key.fromMe ? null : msg.pushName || null,
       type,
@@ -194,6 +255,21 @@ class Session {
       history: !!history,
       media: null,
     };
+
+    if (group) {
+      out.group_jid = jid;
+      out.sender_jid = key.fromMe ? null : (key.participant || null);
+      out.sender_phone = key.fromMe ? (this.me?.phone || null) : await this.pnFor(key.participantPn, key.participantAlt, key.participant);
+      if (MEDIA_TYPES[ctype]) {
+        // Not downloaded here: personal groups stay private. The CRM fetches it only for shared groups.
+        out.media = { mimetype: inner.mimetype || null, filename: inner.fileName || null, size: Number(inner.fileLength || 0) || null, path: null, on_request: !history };
+        if (!history) {
+          this.groupMedia.set(key.id, msg);
+          if (this.groupMedia.size > 400) this.groupMedia.delete(this.groupMedia.keys().next().value);
+        }
+      }
+      return out;
+    }
 
     if (MEDIA_TYPES[ctype]) {
       out.media = { mimetype: inner.mimetype || null, filename: inner.fileName || null, size: Number(inner.fileLength || 0) || null, path: null };
@@ -220,26 +296,32 @@ class Session {
   async onMessages(messages, { history }) {
     const cutoff = Math.floor(Date.now() / 1000) - config.historyDays * 86400;
     const batch = [];
+    const groupBatch = [];
     for (const msg of messages) {
       // Messages sent from the CRM are recorded from the /send response, so don't echo them back.
       if (msg.key?.fromMe && this.apiSent.has(msg.key.id)) continue;
       const ts = Number(msg.messageTimestamp?.toNumber ? msg.messageTimestamp.toNumber() : msg.messageTimestamp) || 0;
       if (history && ts && ts < cutoff) continue;
       const item = await this.serialize(msg, { history });
-      if (item) batch.push(item);
+      if (item) (item.group_jid ? groupBatch : batch).push(item);
     }
     // Chunk so a large history sync doesn't produce one giant request.
     for (let i = 0; i < batch.length; i += 50) sendEvent(this.id, 'messages', { messages: batch.slice(i, i + 50) });
+    // Group messages go as their own event, so CRM versions without groups simply ignore them.
+    for (const gj of new Set(groupBatch.map((m) => m.group_jid))) await this.pushGroupMeta(gj);
+    for (let i = 0; i < groupBatch.length; i += 50) sendEvent(this.id, 'group_messages', { messages: groupBatch.slice(i, i + 50) });
   }
 
   onUpdates(updates) {
     const statuses = [];
+    const groupStatuses = [];
     for (const { key, update } of updates) {
       if (key?.fromMe && update?.status !== undefined && update.status !== null) {
-        statuses.push({ id: key.id, status: STATUS_NAMES[update.status] || 'sent' });
+        (isJidGroup(key.remoteJid) ? groupStatuses : statuses).push({ id: key.id, status: STATUS_NAMES[update.status] || 'sent' });
       }
     }
     if (statuses.length) sendEvent(this.id, 'statuses', { statuses });
+    if (groupStatuses.length) sendEvent(this.id, 'group_statuses', { statuses: groupStatuses });
   }
 
   requireConnected() {
@@ -266,9 +348,15 @@ class Session {
     return result.jid;
   }
 
-  async send({ to, text, media }) {
+  async send({ to, group_jid: groupJid, text, media }) {
     this.requireConnected();
-    const jid = await this.resolveRecipient(to);
+    let jid;
+    if (groupJid) {
+      if (!isJidGroup(groupJid)) { const err = new Error('Invalid group.'); err.status = 422; throw err; }
+      jid = groupJid; // WhatsApp refuses the send if this number is not a member
+    } else {
+      jid = await this.resolveRecipient(to);
+    }
     let content;
     if (media?.base64) {
       const buffer = Buffer.from(media.base64, 'base64');
@@ -289,7 +377,7 @@ class Session {
     this.apiSent.set(messageId, Date.now());
     for (const [id, at] of this.apiSent) if (Date.now() - at > 10 * 60 * 1000) this.apiSent.delete(id);
     const sent = await this.sock.sendMessage(jid, content, { messageId });
-    return { id: sent?.key?.id, jid, phone: digitsOnly(jidNormalizedUser(jid).split('@')[0]), timestamp: Math.floor(Date.now() / 1000) };
+    return { id: sent?.key?.id, jid, phone: groupJid ? null : digitsOnly(jidNormalizedUser(jid).split('@')[0]), timestamp: Math.floor(Date.now() / 1000) };
   }
 
   async stop() {

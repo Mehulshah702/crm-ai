@@ -55,6 +55,24 @@ app.post('/sessions/:id/send', withSession(false), wrap(async (req, res) => {
   res.json(await req.session.send(req.body || {}));
 }));
 
+// WhatsApp groups
+app.get('/sessions/:id/groups', withSession(false), wrap(async (req, res) => {
+  res.json({ groups: await req.session.listGroups() });
+}));
+
+app.get('/sessions/:id/groups/:jid', withSession(false), wrap(async (req, res) => {
+  req.session.requireConnected();
+  if (!/^[0-9-]+@g\.us$/.test(req.params.jid)) return res.status(422).json({ error: 'Invalid group' });
+  res.json({ group: await req.session.groupInfo(req.params.jid) });
+}));
+
+app.get('/sessions/:id/group-media/:msgId', withSession(false), wrap(async (req, res) => {
+  req.session.requireConnected();
+  if (!/^[A-Za-z0-9_-]{6,80}$/.test(req.params.msgId)) return res.status(422).end();
+  const buf = await req.session.groupMediaFor(req.params.msgId);
+  res.set('Content-Type', 'application/octet-stream').send(buf);
+}));
+
 app.post('/sessions/:id/logout', withSession(true), wrap(async (req, res) => {
   await req.session.logout();
   res.json(req.session.info());

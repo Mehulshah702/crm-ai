@@ -66,6 +66,11 @@ class LeadController extends Controller
             return;
         }
 
+        // v5: shared with this person (fields, stage and owner stay with the owner unless the company allows edits)
+        if (class_exists(\App\SetuGroups\Services\Shares::class) && \App\SetuGroups\Services\Shares::authorize($lead, $user)) {
+            return;
+        }
+
         abort(403, 'You do not have access to this lead.');
     }
 
@@ -1156,6 +1161,10 @@ class LeadController extends Controller
         $leads = Lead::visibleTo($currentUser)
             ->whereIn('id', $request->lead_ids)
             ->get();
+        // v5: leads only shared with this person are left out of bulk changes (their owner decides)
+        if (class_exists(\App\SetuGroups\Services\Shares::class) && ! \App\SetuGroups\Services\Groups::on((int) $adminId, 'shares.allow_edit')) {
+            $leads = $leads->whereNotIn('id', \App\SetuGroups\Services\Shares::sharedOnlyIds($currentUser))->values();
+        }
 
         if ($leads->isEmpty()) {
             return response()->json(['success' => false, 'message' => 'No leads found.'], 404);

@@ -12,6 +12,14 @@
                                         @if ($wlUnread)<span class="badge rounded-pill bg-success ms-auto">{{ $wlUnread }}</span>@endif
                                     </a>
                                 </li>
+                                @if (Route::has('groups.index') && (! class_exists(\App\SetuPro\Services\Perm::class) || \App\SetuPro\Services\Perm::allows('whatsapp_lite.groups')))
+                                <li class="menu-item">
+                                    <a class="menu-link {{ request()->routeIs('groups.*') ? 'active' : '' }}" href="{{ route('groups.index') }}" role="button">
+                                        <i class="fi fi-rr-users"></i>
+                                        <span class="menu-label">WhatsApp Groups</span>
+                                    </a>
+                                </li>
+                                @endif
                                 <li class="menu-item">
                                     <a class="menu-link {{ request()->routeIs('walite.accounts.*') ? 'active' : '' }}" href="{{ route('walite.accounts.index') }}" role="button">
                                         <i class="fi fi-rr-mobile-notch"></i>

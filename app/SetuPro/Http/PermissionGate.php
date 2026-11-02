@@ -41,6 +41,9 @@ class PermissionGate
         'pro.ai.*' => 'ai.use',
         'pro.coach' => 'insights.view', 'pro.insights' => 'insights.view',
         'pro.lookup' => 'lead_duplicates.find', 'pro.request' => 'lead_duplicates.find',
+        'groups.settings*' => 'whatsapp_lite.groups_manage', 'groups.posting' => 'whatsapp_lite.groups_manage',
+        'groups.*' => 'whatsapp_lite.groups',
+        'shares.store' => 'lead_shares.manage', 'shares.destroy' => 'lead_shares.manage',
         'pro.telecaller' => 'telecaller.use', 'pro.tokens.*' => 'telecaller.use', 'pro.routes.save' => 'telecaller.use', 'pro.simulate' => 'telecaller.use',
     ];
 

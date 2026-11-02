@@ -42,7 +42,9 @@
     $who = $contact ? ($contact->name == 'Unknown' ? ($primaryPhone ?? '…') : $contact->name) : '…';
     $initial = mb_strtoupper(mb_substr(trim($who) !== '' && $who !== '…' ? ltrim($who, '+') : $lead->title, 0, 1));
 @endphp
-<div class="lead-mini-card {{ isset($unreadWaLeadIds[$lead->id]) ? 'has-unread-wa' : '' }}"
+@php($setuShare = $lead->relationLoaded('setuShare') ? $lead->getRelation('setuShare') : null)
+<div class="lead-mini-card {{ isset($unreadWaLeadIds[$lead->id]) ? 'has-unread-wa' : '' }} {{ $setuShare ? 'is-shared-copy' : '' }}"
+    @if ($setuShare) data-share-id="{{ $setuShare->id }}" @endif
     data-stage-id="{{ $stage->id }}" data-stage-name="{{ $stage->name }}" data-lead-id="{{ $lead->id }}"
     data-lead-title="{{ $lead->title }}" data-initial="{{ $initial }}">
     {{-- Kommo-style top line (shown in the Kommo UI style only): contact · date --}}
@@ -50,6 +52,9 @@
     <div class="lmc-lead-title d-flex justify-content-between align-items-center">
         <span data-action="open-lead" style="cursor:pointer;">{{ $lead->title }}</span>
         <span class="d-inline-flex align-items-center gap-1">
+            @if ($setuShare)
+                <span class="sg-shared-pill" title="Shared with you{{ $lead->assignee ? ' by its owner '.$lead->assignee->name : '' }}. Moving it changes only your place.">Shared</span>
+            @endif
             @isset($unreadWaLeadIds[$lead->id])
                 <span class="lmc-wa-dot" title="New WhatsApp reply"><i class="fab fa-whatsapp"></i></span>
             @endisset

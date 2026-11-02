@@ -65,6 +65,43 @@ class GatewayClient
         ], fn ($v) => $v !== null && $v !== ''));
     }
 
+    /** Send to a WhatsApp group this number is a member of. */
+    public function sendGroup(WaLiteAccount $account, string $groupJid, ?string $text, ?array $media = null): array
+    {
+        return $this->call('post', "/sessions/{$account->session_key}/send", array_filter([
+            'group_jid' => $groupJid,
+            'text' => $text,
+            'media' => $media,
+        ], fn ($v) => $v !== null && $v !== ''));
+    }
+
+    /** Groups this number is in: [{jid, subject, size, announce}] */
+    public function groups(WaLiteAccount $account): array
+    {
+        return $this->call('get', "/sessions/{$account->session_key}/groups")['groups'] ?? [];
+    }
+
+    /** Name, description and members of one group. */
+    public function groupInfo(WaLiteAccount $account, string $jid): array
+    {
+        return $this->call('get', "/sessions/{$account->session_key}/groups/".rawurlencode($jid))['group'] ?? [];
+    }
+
+    /** Media of a recent group message (fetched only for shared groups). Raw bytes or null. */
+    public function groupMedia(WaLiteAccount $account, string $messageId): ?string
+    {
+        if (! preg_match('/^[A-Za-z0-9_-]{6,80}$/', $messageId)) {
+            return null;
+        }
+        try {
+            $response = $this->http()->timeout(60)->get("/sessions/{$account->session_key}/group-media/{$messageId}");
+        } catch (\Throwable $e) {
+            return null;
+        }
+
+        return $response->successful() ? $response->body() : null;
+    }
+
     /** Download a media file the gateway saved. Returns raw bytes or null. */
     public function downloadMedia(string $path): ?string
     {

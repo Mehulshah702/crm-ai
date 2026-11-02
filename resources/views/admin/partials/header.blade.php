@@ -200,7 +200,12 @@
               </li>
               <li>
                 <a class="dropdown-item d-flex align-items-center gap-2" href="#" data-bs-toggle="modal" data-bs-target="#setuUiModal">
-                  <i class="fi fi-rr-palette scale-1x"></i> UI Style
+                  <i class="fi fi-rr-palette scale-1x"></i> Look &amp; theme
+                </a>
+              </li>
+              <li>
+                <a class="dropdown-item d-flex align-items-center gap-2" href="#" data-setu-menu-edit>
+                  <i class="fi fi-rr-apps-sort scale-1x"></i> Customize menu
                 </a>
               </li>
               <li>

@@ -14,6 +14,9 @@
 <script>window.SETU_UI_BASE = @json(rtrim(url('/'), '/'));</script>
 @auth<script>window.SETU_PERMS = {!! json_encode(\App\SetuPro\Services\Perm::forJs()) !!};</script>@endauth
 <script src="{{ asset('assets/js/setu-pro.js') }}?v=4" defer></script>
+<script src="{{ asset('assets/js/setu-groups.js') }}?v=6" defer></script>
+<script src="{{ asset('assets/js/setu-menu.js') }}?v=2" defer></script>
+<script src="{{ asset('assets/js/setu-board.js') }}?v=3" defer></script>
 <script src="{{ asset('assets/js/setu-v3.js') }}?v=16" defer></script>
 <script src="{{ asset('assets/js/setu-kommo.js') }}?v=16" defer></script>
 <script src="{{ asset('assets/js/setu-pipeline.js') }}?v=16" defer></script>

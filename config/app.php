@@ -173,6 +173,7 @@ return [
         App\SetuPro\SetuProServiceProvider::class,
         App\LeadMail\LeadMailServiceProvider::class,
         App\WaLite\WaLiteServiceProvider::class,
+        App\SetuGroups\SetuGroupsServiceProvider::class,
     ])->toArray(),
 
     /*

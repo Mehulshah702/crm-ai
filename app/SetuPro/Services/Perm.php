@@ -29,6 +29,9 @@ class Perm
         'lead_duplicates.approve' => ['Approve or decline any lead request', ['Admin', 'Manager']],
         'telecaller.use' => ['Telecaller app: own API key, own calls', ['Admin', 'Manager', 'Employee']],
         'telecaller.manage' => ['Telecaller app: everyone\'s keys, call routing', ['Admin', 'Manager']],
+        'whatsapp_lite.groups' => ['WhatsApp groups: see and message the groups you are in', ['Admin', 'Manager', 'Employee']],
+        'whatsapp_lite.groups_manage' => ['WhatsApp groups: company settings, posting number, any group', ['Admin']],
+        'lead_shares.manage' => ['Share leads with colleagues and remove shares', ['Admin', 'Manager', 'Employee']],
     ];
 
     public static function allows(string $perm, $user = null): bool
@@ -48,15 +51,16 @@ class Perm
     }
 
     /** Create the permissions and give them to roles named Admin / Manager / Employee (migration and seeder). */
-    public static function seedDefaults(): void
+    public static function seedDefaults(?array $only = null): void
     {
         $reg = app(\Spatie\Permission\PermissionRegistrar::class);
         $reg->forgetCachedPermissions();
-        foreach (array_keys(self::ALL) as $name) {
+        $all = $only ? array_intersect_key(self::ALL, array_flip($only)) : self::ALL;
+        foreach (array_keys($all) as $name) {
             \Spatie\Permission\Models\Permission::firstOrCreate(['name' => $name, 'guard_name' => 'web']);
         }
         foreach (\Spatie\Permission\Models\Role::where('guard_name', 'web')->get() as $role) {
-            $grant = array_keys(array_filter(self::ALL, fn ($d) => in_array($role->name, $d[1], true)));
+            $grant = array_keys(array_filter($all, fn ($d) => in_array($role->name, $d[1], true)));
             if ($grant) {
                 $role->givePermissionTo($grant);
             }

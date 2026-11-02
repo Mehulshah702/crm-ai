@@ -25,6 +25,10 @@ class ChatController extends Controller
 
     public function inbox()
     {
+        // v5: one inbox — WhatsApp chats live in Chats (social.chats?channel=whatsapp)
+        if (\Illuminate\Support\Facades\Route::has('social.chats') && ! request()->boolean('classic')) {
+            return redirect()->route('social.chats', array_filter(['channel' => 'whatsapp', 'chat' => request('chat'), 'lead_id' => request('lead_id')]));
+        }
         return view('walite.inbox', [
             'accounts' => Access::accounts()->orderBy('name')->get(),
             'isAdmin' => Access::canManageNumbers(),

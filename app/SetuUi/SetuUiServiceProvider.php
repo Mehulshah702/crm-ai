@@ -27,6 +27,9 @@ class SetuUiServiceProvider extends ServiceProvider
         }
         Route::middleware(['web', 'auth'])->prefix('ui')->name('setu-ui.')->group(function () {
             Route::post('style', [UiStyleController::class, 'update'])->name('update');
+            Route::post('menu', [\App\SetuUi\Menu::class, 'save'])->name('menu.save');
+            Route::post('board-collapse', [\App\SetuUi\Menu::class, 'saveBoard'])->name('board.collapse');
+            Route::post('board-toolbar', [\App\SetuUi\Menu::class, 'saveToolbar'])->name('board.toolbar');
             Route::get('stage-totals', [UiStyleController::class, 'stageTotals'])->name('stage-totals');
             Route::post('leads/export', [LeadExportController::class, 'export'])->name('leads.export');
 

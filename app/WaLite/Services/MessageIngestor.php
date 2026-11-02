@@ -36,6 +36,14 @@ class MessageIngestor
                     }
                 }
                 break;
+            case 'group_meta':
+            case 'group_messages':
+            case 'group_statuses':
+                // v5: WhatsApp groups (App\SetuGroups). Without that module these events are ignored.
+                if (class_exists(\App\SetuGroups\Services\GroupIngestor::class)) {
+                    app(\App\SetuGroups\Services\GroupIngestor::class)->handle($account, $event, $data);
+                }
+                break;
             case 'statuses':
                 foreach ((array) ($data['statuses'] ?? []) as $s) {
                     if (! empty($s['id'])) {
