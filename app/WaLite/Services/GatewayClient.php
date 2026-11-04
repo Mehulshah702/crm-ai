@@ -65,6 +65,18 @@ class GatewayClient
         ], fn ($v) => $v !== null && $v !== ''));
     }
 
+    /** Change the text of a message this number sent. $jid is the chat or group jid. */
+    public function editMessage(WaLiteAccount $account, string $jid, string $messageId, string $text): array
+    {
+        return $this->call('post', "/sessions/{$account->session_key}/edit", ['jid' => $jid, 'id' => $messageId, 'text' => $text]);
+    }
+
+    /** Delete for everyone a message this number sent. */
+    public function deleteMessage(WaLiteAccount $account, string $jid, string $messageId): array
+    {
+        return $this->call('post', "/sessions/{$account->session_key}/delete", ['jid' => $jid, 'id' => $messageId]);
+    }
+
     /** Profile picture of a contact or group (jpeg bytes), or null. */
     public function avatar(WaLiteAccount $account, string $jid): ?string
     {

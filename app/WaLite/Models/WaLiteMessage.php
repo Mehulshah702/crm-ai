@@ -10,10 +10,12 @@ class WaLiteMessage extends Model
 
     protected $fillable = [
         'account_id', 'chat_id', 'wa_message_id', 'from_me', 'type', 'body', 'media_path', 'media_mime',
-        'media_name', 'media_size', 'status', 'sent_by_user_id', 'is_history', 'sent_at',
+        'media_name', 'media_size', 'status', 'sent_by_user_id', 'is_history', 'sent_at', 'edited_at', 'revoked_at',
     ];
 
     protected $casts = [
+        'edited_at' => 'datetime',
+        'revoked_at' => 'datetime',
         'from_me' => 'boolean',
         'is_history' => 'boolean',
         'sent_at' => 'datetime',
