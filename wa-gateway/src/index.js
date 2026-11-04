@@ -55,6 +55,15 @@ app.post('/sessions/:id/send', withSession(false), wrap(async (req, res) => {
   res.json(await req.session.send(req.body || {}));
 }));
 
+// Edit / delete-for-everyone a message this number sent (chats and groups)
+app.post('/sessions/:id/edit', withSession(false), wrap(async (req, res) => {
+  res.json(await req.session.editMessage(req.body || {}));
+}));
+
+app.post('/sessions/:id/delete', withSession(false), wrap(async (req, res) => {
+  res.json(await req.session.deleteMessage(req.body || {}));
+}));
+
 // Profile pictures (contacts and groups)
 app.get('/sessions/:id/avatar', withSession(false), wrap(async (req, res) => {
   const jid = String(req.query.jid || '');

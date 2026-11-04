@@ -27,6 +27,7 @@ use App\Services\Mcp\Tools\ReminderTools;
 use App\Services\Mcp\Tools\StageChangeRuleTools;
 use App\Services\Mcp\Tools\SuperAdminTools;
 use App\Services\Mcp\Tools\SubmissionRuleTools;
+use App\Services\Mcp\Tools\WhatsappLiteTools;
 use App\Services\Mcp\Tools\WhatsappRuleTools;
 use App\Services\Mcp\Tools\WhatsappTools;
 
@@ -49,6 +50,7 @@ class McpToolRegistry
         AccountTools::class,
         MessagingTools::class,
         BulkBatchTools::class,
+        WhatsappLiteTools::class,
     ];
 
     /** @var array<string, array{description: string, schema: array, handler: \Closure}>|null */

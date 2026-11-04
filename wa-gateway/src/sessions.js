@@ -391,6 +391,29 @@ class Session {
     return { id: sent?.key?.id, jid, phone: groupJid ? null : digitsOnly(jidNormalizedUser(jid).split('@')[0]), timestamp: Math.floor(Date.now() / 1000) };
   }
 
+  /** A message key for one of our own messages, in a chat or a group. */
+  ownKey(jid, id) {
+    this.requireConnected();
+    if (!/^[A-Za-z0-9_-]{6,80}$/.test(String(id || ''))) { const err = new Error('Invalid message id.'); err.status = 422; throw err; }
+    if (!/^[0-9-]{5,40}@(s\.whatsapp\.net|g\.us|lid)$/.test(String(jid || ''))) { const err = new Error('Invalid chat.'); err.status = 422; throw err; }
+    return { remoteJid: jid, fromMe: true, id };
+  }
+
+  /** Change the text of a message we sent (WhatsApp allows this for about 15 minutes). */
+  async editMessage({ jid, id, text }) {
+    const key = this.ownKey(jid, id);
+    if (!text || !String(text).trim()) { const err = new Error('Message text is empty.'); err.status = 422; throw err; }
+    await this.sock.sendMessage(jid, { text: String(text), edit: key });
+    return { ok: true, id };
+  }
+
+  /** "Delete for everyone" for a message we sent. */
+  async deleteMessage({ jid, id }) {
+    const key = this.ownKey(jid, id);
+    await this.sock.sendMessage(jid, { delete: key });
+    return { ok: true, id };
+  }
+
   async stop() {
     this.stopped = true;
     const sock = this.sock;
