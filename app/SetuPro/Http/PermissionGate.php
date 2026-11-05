@@ -45,6 +45,8 @@ class PermissionGate
         'groups.avatar.chat' => 'inbox.view', 'groups.office.*' => 'inbox.view', 'groups.*' => 'whatsapp_lite.groups',
         'shares.store' => 'lead_shares.manage', 'shares.destroy' => 'lead_shares.manage',
         'pro.telecaller' => 'telecaller.use', 'pro.tokens.*' => 'telecaller.use', 'pro.routes.save' => 'telecaller.use', 'pro.simulate' => 'telecaller.use',
+        // Telecaller sync settings (app/Telecaller); the transcript route checks the workspace itself
+        'telecaller.settings*' => 'integrations.manage',
     ];
 
     public function handle(Request $request, Closure $next)
