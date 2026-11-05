@@ -871,6 +871,25 @@
         }
         .clc-recording:hover { text-decoration:underline; }
 
+        /* Calls from the Telecaller app: source, player, AI summary, transcript */
+        .call-log-card.clc-rich { align-items:flex-start; }
+        .clc-src { font-size:0.62rem; font-weight:700; padding:2px 7px; border-radius:20px; background:var(--bs-tertiary-bg); color:var(--bs-secondary-color); }
+        .clc-src.wa { background:#dcfce7; color:#15803d; }
+        .clc-audio { display:block; width:100%; max-width:340px; height:32px; margin-top:6px; }
+        .clc-call-note { margin-top:4px; font-size:0.72rem; color:#64748b; white-space:pre-line; }
+        .clc-ai { margin-top:8px; padding:8px 10px; border-radius:8px; background:var(--bs-tertiary-bg); border:1px solid var(--bs-border-color); font-size:0.74rem; }
+        .clc-ai-head { display:flex; align-items:center; gap:6px; font-weight:700; font-size:0.68rem; text-transform:uppercase; letter-spacing:0.03em; color:#6c4cf5; }
+        .clc-ai-head .clc-sent { margin-left:auto; text-transform:none; letter-spacing:0; font-weight:600; }
+        .clc-sent.positive { color:#15803d; } .clc-sent.negative { color:#b91c1c; } .clc-sent.neutral { color:#64748b; }
+        .clc-ai p { margin:4px 0 2px; }
+        .clc-ai-sec { margin-top:4px; }
+        .clc-ai-sec b { font-size:0.7rem; }
+        .clc-ai-sec ul { margin:2px 0 0; padding-left:16px; }
+        .clc-ai-pending { margin-top:6px; font-size:0.68rem; color:var(--bs-secondary-color); }
+        .clc-tr-btn { margin-top:6px; padding:2px 9px; font-size:0.68rem; border-radius:20px; border:1px solid var(--bs-border-color); background:transparent; color:var(--bs-body-color); cursor:pointer; }
+        .clc-tr { display:none; margin-top:6px; max-height:260px; overflow:auto; white-space:pre-wrap; font-size:0.72rem; background:var(--bs-body-bg); border:1px solid var(--bs-border-color); border-radius:6px; padding:8px; }
+        .clc-tr.open { display:block; }
+
         [data-bs-theme="dark"] .call-log-card.clc-answered .clc-icon  { background:rgba(22,163,74,0.15);  border-color:rgba(134,239,172,0.3); }
         [data-bs-theme="dark"] .call-log-card.clc-missed .clc-icon    { background:rgba(220,38,38,0.15);  border-color:rgba(252,165,165,0.3); }
         [data-bs-theme="dark"] .call-log-card.clc-inc-missed .clc-icon { background:rgba(234,88,12,0.15); border-color:rgba(253,186,116,0.3); }
@@ -5437,10 +5456,19 @@
                 }
 
                 var recHtml = '';
-                if (meta.recording_url) {
-                    recHtml = '<a class="clc-recording" href="' + escapeHtml(meta.recording_url) + '" target="_blank">' +
-                        '<i class="fi fi-rr-play"></i> Play Recording</a>';
+                var fromTelecaller = meta.source === 'telecaller';
+                if (fromTelecaller && meta.audio_url) {
+                    recHtml = '<audio class="clc-audio" controls preload="none" src="' + escapeHtml(meta.audio_url) + '"></audio>';
                 }
+                if (meta.recording_url) {
+                    recHtml += '<a class="clc-recording" href="' + escapeHtml(meta.recording_url) + '" target="_blank" rel="noopener">' +
+                        '<i class="fi fi-rr-play"></i> ' + (fromTelecaller ? 'Open recording page' : 'Play Recording') + '</a>';
+                }
+                var srcHtml = fromTelecaller
+                    ? '<span class="clc-src' + (meta.call_source === 'whatsapp' ? ' wa' : '') + '">' + (meta.call_source === 'whatsapp' ? 'WhatsApp' : 'Phone') + '</span>'
+                    : '';
+                var agentLabel = (log.user === 'System' && meta.agent_name) ? meta.agent_name : log.user;
+                var tcHtml = fromTelecaller ? telecallerCallExtras(meta, log) : '';
 
                 var callTimeLabel = formatLogTime(log.created_at_full);
 
@@ -5486,7 +5514,7 @@
                     '</div>';
                 }
 
-                return '<div class="call-log-card ' + cardClass + '">' +
+                return '<div class="call-log-card ' + cardClass + (fromTelecaller ? ' clc-rich' : '') + '">' +
                     '<div class="clc-icon-wrap">' +
                         '<div class="clc-icon"><i class="fi fi-rr-phone-call"></i></div>' +
                         '<div class="clc-dir-dot">' + dirArrow + '</div>' +
@@ -5495,14 +5523,15 @@
                         '<div class="clc-row1">' +
                             '<span class="clc-type">' + dirLabel + ' Call</span>' +
                             '<span class="clc-status-pill ' + statusClass + '">' + statusText + '</span>' +
-                            durHtml +
+                            durHtml + srcHtml +
                         '</div>' +
                         '<div class="clc-row2">' +
-                            '<span class="clc-agent"><i class="fi fi-rr-user"></i> ' + escapeHtml(log.user) + '</span>' +
-                            '<span class="clc-time">' + escapeHtml(callTimeLabel) + '</span>' +
+                            '<span class="clc-agent"><i class="fi fi-rr-user"></i> ' + escapeHtml(agentLabel) + '</span>' +
+                            '<span class="clc-time">' + escapeHtml(formatLogDate(log.created_at_full) + ' ' + callTimeLabel) + '</span>' +
                         '</div>' +
                         recHtml +
                         reportHtml +
+                        tcHtml +
                     '</div>' +
                     '</div>';
             }
@@ -5546,6 +5575,49 @@
             html += '</div>';
             return html;
         }
+
+        /* A Telecaller call's notes (when no report shows them), AI summary and transcript toggle. */
+        function telecallerCallExtras(meta, log) {
+            var html = '';
+            var reportNotes = log.call_report && log.call_report.notes;
+            if (meta.notes && meta.notes !== reportNotes) {
+                html += '<div class="clc-call-note"><i class="fi fi-rr-comment-alt"></i> ' + escapeHtml(meta.notes) + '</div>';
+            }
+            var s = meta.summary;
+            if (s && s.status === 'done') {
+                html += '<div class="clc-ai"><div class="clc-ai-head"><i class="fi fi-rr-magic-wand"></i> AI call summary' +
+                    (s.sentiment ? '<span class="clc-sent ' + escapeHtml(s.sentiment) + '">' + escapeHtml(s.sentiment) + '</span>' : '') + '</div>';
+                if (s.overview) html += '<p>' + escapeHtml(s.overview) + '</p>';
+                (s.sections || []).forEach(function(sec) {
+                    if (!sec.items || !sec.items.length) return;
+                    html += '<div class="clc-ai-sec"><b>' + escapeHtml(sec.label) + '</b><ul>' +
+                        sec.items.map(function(i) { return '<li>' + escapeHtml(i) + '</li>'; }).join('') + '</ul></div>';
+                });
+                if (s.suggested_outcome && s.suggested_outcome.label) {
+                    html += '<div class="clc-ai-sec"><b>Suggested result:</b> ' + escapeHtml(s.suggested_outcome.label) + '</div>';
+                }
+                html += '</div>';
+            } else if (s && s.status_label && s.status !== 'skipped') {
+                html += '<div class="clc-ai-pending"><i class="fi fi-rr-magic-wand"></i> AI summary: ' + escapeHtml(s.status_label) + '</div>';
+            }
+            if (meta.has_transcript && meta.telecaller_call_id) {
+                html += '<button type="button" class="clc-tr-btn" onclick="toggleTelecallerTranscript(' + parseInt(meta.telecaller_call_id, 10) + ', this)">' +
+                    '<i class="fi fi-rr-document"></i> Transcript</button><div class="clc-tr" id="clc-tr-' + parseInt(meta.telecaller_call_id, 10) + '"></div>';
+            }
+            return html;
+        }
+
+        window.toggleTelecallerTranscript = function(callId, btn) {
+            var box = document.getElementById('clc-tr-' + callId);
+            if (!box) return;
+            if (box.dataset.loaded) { box.classList.toggle('open'); return; }
+            box.textContent = 'Loading…';
+            box.classList.add('open');
+            fetch('{{ url('telecaller/calls') }}/' + callId + '/transcript', {headers: {'Accept': 'application/json'}})
+                .then(function(r) { if (!r.ok) throw new Error(r.status); return r.json(); })
+                .then(function(d) { box.textContent = d.transcript || 'No transcript.'; box.dataset.loaded = '1'; })
+                .catch(function() { box.textContent = 'Could not load the transcript.'; });
+        };
 
         window.startEditLog = function(logId) {
             var display = document.getElementById('logDisplay-' + logId);
