@@ -6,6 +6,7 @@ use App\WaLite\Models\WaLiteAccount;
 use App\WaLite\Models\WaLiteChat;
 use App\WaLite\Models\WaLiteMessage;
 use Illuminate\Support\Carbon;
+use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Log;
 use Illuminate\Support\Facades\Storage;
@@ -47,11 +48,33 @@ class MessageIngestor
             case 'statuses':
                 foreach ((array) ($data['statuses'] ?? []) as $s) {
                     if (! empty($s['id'])) {
-                        WaLiteMessage::where('account_id', $account->id)->where('wa_message_id', $s['id'])
-                            ->update(['status' => substr((string) ($s['status'] ?? ''), 0, 20)]);
+                        $this->applyStatus($account, (string) $s['id'], (string) ($s['status'] ?? ''));
                     }
                 }
                 break;
+        }
+    }
+
+    protected const STATUS_RANK = ['failed' => 0, 'pending' => 1, 'sent' => 2, 'delivered' => 3, 'read' => 4, 'played' => 5];
+
+    /** Ticks only move forward (sent → delivered → read); a late "delivered" never undoes "read". */
+    protected function applyStatus(WaLiteAccount $account, string $waId, string $status): void
+    {
+        $status = substr($status, 0, 20);
+        $new = self::STATUS_RANK[$status] ?? null;
+        if ($new === null) {
+            return;
+        }
+        $message = WaLiteMessage::where('account_id', $account->id)->where('wa_message_id', $waId)->first();
+        if (! $message) {
+            // The receipt beat the CRM's own save of the sent message: keep it for recordOutgoing().
+            Cache::put("walite:status:{$account->id}:{$waId}", $status, 600);
+
+            return;
+        }
+        $old = self::STATUS_RANK[(string) $message->status] ?? -1;
+        if ($new > $old) {
+            $message->update(['status' => $status]);
         }
     }
 
@@ -142,8 +165,8 @@ class MessageIngestor
             $existing = WaLiteMessage::where('account_id', $account->id)->where('wa_message_id', $m['id'])->lockForUpdate()->first();
             if ($existing) {
                 // Already stored (e.g. sent from the CRM a moment ago) — only refresh status.
-                if (! empty($m['status']) && $existing->status !== 'read') {
-                    $existing->update(['status' => $m['status']]);
+                if (! empty($m['status'])) {
+                    $this->applyStatus($account, (string) $m['id'], (string) $m['status']);
                 }
 
                 return;
@@ -226,6 +249,10 @@ class MessageIngestor
             ]);
             $message->sent_by_user_id = $userId;
             $message->status = $message->status ?: 'sent';
+            $early = Cache::pull("walite:status:{$account->id}:{$sent['id']}");
+            if ($early && (self::STATUS_RANK[$early] ?? -1) > (self::STATUS_RANK[(string) $message->status] ?? -1)) {
+                $message->status = $early;
+            }
             if ($isNew) {
                 $message->body = $text;
                 $message->type = $upload['type'] ?? 'text';

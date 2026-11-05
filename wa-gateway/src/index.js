@@ -5,6 +5,7 @@ import express from 'express';
 import { config, mediaDir } from './config.js';
 import { logger } from './logger.js';
 import { getSession, isValidSessionId, listSessions, restoreSessions, stopAll } from './sessions.js';
+import { selfTest } from './webhook.js';
 
 const app = express();
 app.disable('x-powered-by');
@@ -106,6 +107,7 @@ app.get('/media/:id/:file', (req, res) => {
 
 const server = app.listen(config.port, config.host, () => {
   logger.info(`WhatsApp gateway listening on http://${config.host}:${config.port}`);
+  selfTest();
   restoreSessions();
 });
 
