@@ -31,11 +31,13 @@ class Kernel extends ConsoleKernel
 
         // Queue workers, see config/queue.php "scheduled_workers". Each one
         // has its own --name, so each gets its own overlap lock and they run
-        // side by side. A worker stops taking jobs after 50 seconds; the lock
-        // only matters if one is killed, and then frees its slot in 10 minutes.
+        // side by side. A worker stays up for 55 seconds, checking for jobs
+        // every second, so a new lead's messages go out within seconds rather
+        // than at the next minute's start. The lock only matters if one is
+        // killed, and then frees its slot in 10 minutes.
         foreach (config('queue.scheduled_workers', []) as $name => $worker) {
             for ($i = 1; $i <= $worker['processes']; $i++) {
-                $schedule->command("queue:work --name={$name}-{$i} --queue={$worker['queues']} --stop-when-empty --max-time=50")
+                $schedule->command("queue:work --name={$name}-{$i} --queue={$worker['queues']} --sleep=1 --max-time=55")
                     ->everyMinute()
                     ->withoutOverlapping(10)
                     ->runInBackground();
@@ -45,17 +47,19 @@ class Kernel extends ConsoleKernel
         // The two sheet syncs take no command-wide lock. Each sheet is locked
         // on its own while it syncs, so a run that overlaps the previous one
         // works on the other sheets, and one slow or broken sheet only ever
-        // holds up itself. Each run stops starting new work after 50 seconds.
+        // holds up itself. Each run lasts 55 seconds and checks every sheet
+        // every 5 seconds (less often when one Google account has many
+        // sheets, to stay inside Google's read quota), so a new row is in the
+        // CRM within seconds. A sheet that fails waits for the next run.
 
         // Data Source → Google Sheet connections (service account).
-        $schedule->command('sync:google-sheets')
+        $schedule->command('sync:google-sheets --seconds=55 --every=5')
             ->everyMinute()
             ->runInBackground();
 
         // Contacts → "Google Sheets Import": new rows from each tenant's
-        // connected sheets, imported 100 at a time, so they become leads
-        // within a minute or two.
-        $schedule->command('sync:google-drive-sheets')
+        // connected sheets, imported 100 at a time.
+        $schedule->command('sync:google-drive-sheets --seconds=55 --every=5')
             ->everyMinute()
             ->runInBackground();
 

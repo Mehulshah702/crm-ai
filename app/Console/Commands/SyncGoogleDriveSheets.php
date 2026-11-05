@@ -12,51 +12,99 @@ use Throwable;
 
 class SyncGoogleDriveSheets extends Command
 {
-    protected $signature = 'sync:google-drive-sheets {--seconds=50 : Stop starting new work after this many seconds; the rest is the next run\'s}';
+    protected $signature = 'sync:google-drive-sheets
+        {--seconds=50 : Stop starting new work after this many seconds; the rest is the next run\'s}
+        {--every=0 : Check each sheet again every this many seconds until --seconds is up; 0 checks each once}';
 
     protected $description = 'Import new rows from every connected Google Sheet (Contacts → Connect Google Drive) into contacts';
 
+    /**
+     * Google's Sheets read quota, with a margin: 60 reads a minute per Google
+     * account and 300 a minute for the whole app (the defaults; raise these
+     * if the Cloud project's quota is raised). A check is one read, so with
+     * --every a sheet is checked less often when its Google account, or the
+     * app as a whole, has many sheets.
+     */
+    private const READS_PER_MINUTE_PER_ACCOUNT = 50;
+
+    private const READS_PER_MINUTE_TOTAL = 250;
+
+    /** With --every, the longest one sheet's import runs before the others get their check. */
+    private const SECONDS_PER_TURN = 10;
+
     public function handle(GoogleSheetSyncService $sync): int
     {
-        $deadline = microtime(true) + (int) $this->option('seconds');
+        $deadline  = microtime(true) + (int) $this->option('seconds');
+        $every     = max(0, (int) $this->option('every'));
+        $nextCheck = [];   // import id => when it is due again
+        $failed    = [];   // import id => true; retried by the next run, not every few seconds
 
-        // Least recently synced first, so the sheets a run did not get to are
-        // the first ones the next run picks up.
-        $imports = GoogleSheetImport::where('status', 'active')
-            ->whereHas('connection', fn ($q) => $q->where('status', 'connected'))
-            ->with('connection')
-            ->orderBy('last_synced_at')
-            ->get();
+        do {
+            // Reloaded every pass, so a sheet connected, paused or removed
+            // mid-run is picked up or dropped within a second. Least recently
+            // synced first, so the sheets a run did not get to are the first
+            // ones the next run picks up.
+            $imports = GoogleSheetImport::where('status', 'active')
+                ->whereHas('connection', fn ($q) => $q->where('status', 'connected'))
+                ->when($failed, fn ($q) => $q->whereNotIn('id', array_keys($failed)))
+                ->with('connection')
+                ->orderBy('last_synced_at')
+                ->get();
 
-        if ($imports->isEmpty()) {
-            $this->info('No active Google Sheet imports.');
+            if ($imports->isEmpty() && $every === 0) {
+                $this->info('No active Google Sheet imports.');
 
-            return self::SUCCESS;
-        }
-
-        foreach ($imports as $import) {
-            $seconds = (int) floor($deadline - microtime(true));
-            if ($seconds <= 0) {
-                $this->info('Out of time; the remaining sheets go first next run.');
-                break;
+                return self::SUCCESS;
             }
 
-            try {
-                $result = $sync->syncOne($import, $seconds);
-            } catch (Throwable $e) {
-                $this->handleFailure($import, $e);
+            $perAccount = $imports->countBy(fn (GoogleSheetImport $i) => $i->connection->google_email);
 
-                continue;
+            foreach ($imports as $import) {
+                if (($nextCheck[$import->id] ?? 0) > microtime(true)) {
+                    continue;
+                }
+
+                $seconds = (int) floor($deadline - microtime(true));
+                if ($seconds <= 0) {
+                    $this->info('Out of time; the remaining sheets go first next run.');
+                    break 2;
+                }
+
+                $nextCheck[$import->id] = microtime(true) + max(
+                    $every,
+                    60 * $perAccount[$import->connection->google_email] / self::READS_PER_MINUTE_PER_ACCOUNT,
+                    60 * $imports->count() / self::READS_PER_MINUTE_TOTAL
+                );
+
+                try {
+                    $result = $sync->syncOne($import, $every ? min($seconds, self::SECONDS_PER_TURN) : $seconds);
+                } catch (Throwable $e) {
+                    $this->handleFailure($import, $e);
+                    $failed[$import->id] = true;
+
+                    continue;
+                }
+
+                if ($result === null) {
+                    $this->info("{$import->spreadsheet_name} ({$import->sheet_tab}): another run is syncing it, skipped.");
+
+                    continue;
+                }
+
+                // A big batch carries on at the next pass instead of waiting its turn.
+                if ($result['remaining'] > 0) {
+                    $nextCheck[$import->id] = 0;
+                }
+
+                if ($every === 0 || $result['total'] > 0) {
+                    $this->info("{$import->spreadsheet_name} ({$import->sheet_tab}): imported {$result['imported']}, updated {$result['updated']}, skipped {$result['skipped']}, {$result['remaining']} row(s) left for the next run.");
+                }
             }
 
-            if ($result === null) {
-                $this->info("{$import->spreadsheet_name} ({$import->sheet_tab}): another run is syncing it, skipped.");
-
-                continue;
+            if ($every > 0) {
+                sleep(1);
             }
-
-            $this->info("{$import->spreadsheet_name} ({$import->sheet_tab}): imported {$result['imported']}, updated {$result['updated']}, skipped {$result['skipped']}, {$result['remaining']} row(s) left for the next run.");
-        }
+        } while ($every > 0 && microtime(true) < $deadline);
 
         return self::SUCCESS;
     }

@@ -20,7 +20,22 @@ class SyncGoogleSheets extends Command
      *
      * @var string
      */
-    protected $signature = 'sync:google-sheets {--seconds=50 : Stop starting new work after this many seconds; the rest is the next run\'s}';
+    protected $signature = 'sync:google-sheets
+        {--seconds=50 : Stop starting new work after this many seconds; the rest is the next run\'s}
+        {--every=0 : Check each stage\'s sheet again every this many seconds until --seconds is up; 0 checks each once}';
+
+    /**
+     * Each stage reads with its own service account, whose Google project
+     * allows 60 reads a minute per account; kept to 50 with a margin. A check
+     * is two reads (header row, then new rows), so with --every a stage is
+     * checked less often when its service account serves several stages.
+     */
+    private const READS_PER_MINUTE_PER_ACCOUNT = 50;
+
+    private const READS_PER_CHECK = 2;
+
+    /** With --every, the longest one stage's import runs before the others get their check. */
+    private const SECONDS_PER_TURN = 10;
 
     /**
      * The console command description.
@@ -36,47 +51,72 @@ class SyncGoogleSheets extends Command
     {
         $this->info('Starting Google Sheets sync...');
 
-        $deadline = microtime(true) + (int) $this->option('seconds');
+        $deadline  = microtime(true) + (int) $this->option('seconds');
+        $every     = max(0, (int) $this->option('every'));
+        $nextCheck = [];   // stage id => when it is due again
+        $failed    = [];   // stage id => true; retried by the next run, not every few seconds
 
-        // Least recently touched first (a synced row bumps updated_at), so the
-        // stages a run did not get to are the first ones the next run picks up.
-        $stages = DataSourceStage::where('connection_type', 'google_sheet')
-            ->whereNotNull('google_spreadsheet_id')
-            ->whereNotNull('google_sheet_name')
-            ->whereNotNull('google_service_account_json')
-            ->orderBy('updated_at')
-            ->get();
+        do {
+            // Reloaded every pass, so a stage connected or disconnected mid-run
+            // is picked up or dropped within a second. Least recently touched
+            // first (a synced row bumps updated_at), so the stages a run did
+            // not get to are the first ones the next run picks up.
+            $stages = DataSourceStage::where('connection_type', 'google_sheet')
+                ->whereNotNull('google_spreadsheet_id')
+                ->whereNotNull('google_sheet_name')
+                ->whereNotNull('google_service_account_json')
+                ->when($failed, fn ($q) => $q->whereNotIn('id', array_keys($failed)))
+                ->orderBy('updated_at')
+                ->get();
 
-        if ($stages->isEmpty()) {
-            $this->info('No Google Sheet connections found.');
-            return;
-        }
-
-        foreach ($stages as $stage) {
-            if (microtime(true) >= $deadline) {
-                $this->info('Out of time; the remaining stages go first next run.');
-                break;
+            if ($stages->isEmpty() && $every === 0) {
+                $this->info('No Google Sheet connections found.');
+                return;
             }
 
-            // One process per stage at a time, so runs that overlap work on
-            // different stages instead of importing the same rows twice. The
-            // lock outlives any run (50 seconds plus a slow Google read) and
-            // only matters if a process dies holding it.
-            $lock = Cache::lock('google-sheet-datasource-sync:'.$stage->id, 600);
-            if (! $lock->get()) {
-                $this->info("Stage {$stage->name}: another run is syncing it, skipped.");
-                continue;
+            $account    = fn (DataSourceStage $s) => json_decode($s->google_service_account_json, true)['client_email'] ?? "stage-{$s->id}";
+            $perAccount = $stages->countBy($account);
+
+            foreach ($stages as $stage) {
+                if (($nextCheck[$stage->id] ?? 0) > microtime(true)) {
+                    continue;
+                }
+
+                if (microtime(true) >= $deadline) {
+                    $this->info('Out of time; the remaining stages go first next run.');
+                    break 2;
+                }
+
+                $nextCheck[$stage->id] = microtime(true) + max(
+                    $every,
+                    60 * self::READS_PER_CHECK * $perAccount[$account($stage)] / self::READS_PER_MINUTE_PER_ACCOUNT
+                );
+
+                // One process per stage at a time, so runs that overlap work on
+                // different stages instead of importing the same rows twice. The
+                // lock outlives any run (50 seconds plus a slow Google read) and
+                // only matters if a process dies holding it.
+                $lock = Cache::lock('google-sheet-datasource-sync:'.$stage->id, 600);
+                if (! $lock->get()) {
+                    $this->info("Stage {$stage->name}: another run is syncing it, skipped.");
+                    continue;
+                }
+
+                try {
+                    $this->syncStage($stage->refresh(), $every ? min($deadline, microtime(true) + self::SECONDS_PER_TURN) : $deadline);
+                } catch (\Throwable $e) {
+                    $this->error("Failed to sync stage {$stage->name}: " . $e->getMessage());
+                    Log::error("Google Sheet Sync Error (Stage ID: {$stage->id}): " . $e->getMessage());
+                    $failed[$stage->id] = true;
+                } finally {
+                    $lock->release();
+                }
             }
 
-            try {
-                $this->syncStage($stage->refresh(), $deadline);
-            } catch (\Throwable $e) {
-                $this->error("Failed to sync stage {$stage->name}: " . $e->getMessage());
-                Log::error("Google Sheet Sync Error (Stage ID: {$stage->id}): " . $e->getMessage());
-            } finally {
-                $lock->release();
+            if ($every > 0) {
+                sleep(1);
             }
-        }
+        } while ($every > 0 && microtime(true) < $deadline);
 
         $this->info('Sync completed.');
     }
@@ -94,16 +134,13 @@ class SyncGoogleSheets extends Command
         $spreadsheetId = $stage->google_spreadsheet_id;
         $sheetName = $stage->google_sheet_name;
 
-        // Fetch header row first (row 1) to resolve column positions
-        try {
-            $headerResponse = $service->spreadsheets_values->get($spreadsheetId, "{$sheetName}!A1:AZ1");
-            $headerRow = $headerResponse->getValues()[0] ?? [];
-            $headerRow = array_map('strtolower', array_map('trim', $headerRow));
-            $headerIndex = array_flip($headerRow);
-        } catch (\Exception $e) {
-            $this->error("Could not read headers for {$stage->name}: " . $e->getMessage());
-            return;
-        }
+        // Fetch header row first (row 1) to resolve column positions. A failure
+        // here is thrown, so handle() logs it and leaves the stage until the
+        // next run instead of retrying it every few seconds.
+        $headerResponse = $service->spreadsheets_values->get($spreadsheetId, "{$sheetName}!A1:AZ1");
+        $headerRow = $headerResponse->getValues()[0] ?? [];
+        $headerRow = array_map('strtolower', array_map('trim', $headerRow));
+        $headerIndex = array_flip($headerRow);
 
         $columnMapping = $stage->google_column_mapping;
         if (empty($columnMapping)) {
