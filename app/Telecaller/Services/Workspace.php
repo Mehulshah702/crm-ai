@@ -11,8 +11,13 @@ use App\Models\User;
  */
 class Workspace
 {
-    /** The company's SetuCRM admin email first, then the admin of the user with the caller's phone. */
-    public static function admin(?array $company, ?array $agent = null): ?User
+    /**
+     * In order: the company's SetuCRM admin email; the admin of the user with the caller's phone;
+     * the one admin account named exactly like the company; the one workspace that has a contact
+     * with the customer's number. Several workspaces with that number is not a match: guessing
+     * would file one company's customer in another company's CRM.
+     */
+    public static function admin(?array $company, ?array $agent = null, ?string $customerPhone = null): ?User
     {
         $email = trim((string) ($company['setucrm_admin_email'] ?? ''));
         if ($email !== '') {
@@ -30,7 +35,33 @@ class Workspace
             }
         }
 
+        $name = trim((string) ($company['name'] ?? ''));
+        if ($name !== '') {
+            $admins = User::whereColumn('admin_id', 'id')->whereRaw('LOWER(TRIM(name)) = ?', [mb_strtolower($name)])->limit(2)->get();
+            if ($admins->count() === 1) {
+                return $admins->first();
+            }
+        }
+
+        $key = self::phoneKey($customerPhone);
+        if ($key) {
+            $adminIds = self::workspacesWithNumber($key);
+            if ($adminIds->count() === 1) {
+                return User::find($adminIds->first());
+            }
+        }
+
         return null;
+    }
+
+    /** The workspaces (admin ids) that have a contact with this number. */
+    public static function workspacesWithNumber(string $key)
+    {
+        return \Illuminate\Support\Facades\DB::table('contact_company_phones')
+            ->join('contacts', 'contacts.id', '=', 'contact_company_phones.contact_id')
+            ->whereNull('contacts.deleted_at')
+            ->whereRaw(self::digitsSql('contact_company_phones.phone').' LIKE ?', ['%'.$key])
+            ->distinct()->limit(5)->pluck('contacts.admin_id')->filter()->values();
     }
 
     /** The SetuCRM user for a Telecaller manager/representative, inside this workspace only. */
