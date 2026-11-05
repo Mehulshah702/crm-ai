@@ -103,7 +103,19 @@ document.addEventListener('DOMContentLoaded', function () {
         const first = lastFrom !== (m.from_me ? 'me' : 'them');
         lastFrom = m.from_me ? 'me' : 'them';
         const who = m.from_me && first && m.sender ? `<span class="wa-who">${esc(m.sender)}</span>` : '';
-        return `<div class="wa-msg ${m.from_me ? 'me' : ''} ${first ? 'first' : ''}" data-id="${m.id}">${who}${media}${att}${linkify(m.body || '')}<span class="wa-meta">${m.time ? hm(new Date(m.time)) : ''}${m.from_me ? tick(m.status) : ''}</span></div>`;
+        return `<div class="wa-msg ${m.from_me ? 'me' : ''} ${first ? 'first' : ''}" data-id="${m.id}">${who}${media}${att}${linkify(m.body || '')}<span class="wa-meta" data-s="${esc(m.status || '')}">${m.time ? hm(new Date(m.time)) : ''}${m.from_me ? tick(m.status) : ''}</span></div>`;
+    }
+    /** Move ✓ → ✓✓ → blue ✓✓ on bubbles already on screen. statuses: { messageId: status } */
+    function applyStatuses(box, statuses) {
+        if (!statuses) return;
+        Object.entries(statuses).forEach(([id, s]) => {
+            const meta = box.querySelector('.wa-msg.me[data-id="' + id + '"] .wa-meta');
+            if (!meta || meta.dataset.s === s) return;
+            meta.dataset.s = s;
+            const old = meta.querySelector('.wa-tick');
+            if (old) old.remove();
+            meta.insertAdjacentHTML('beforeend', tick(s));
+        });
     }
     function urls(i) {
         return i.channel === 'whatsapp'
@@ -144,6 +156,7 @@ document.addEventListener('DOMContentLoaded', function () {
             box.insertAdjacentHTML('beforeend', bubble(m, current.channel));
             lastId = Math.max(lastId, m.id);
         });
+        applyStatuses(box, d.statuses);
         box.dataset.day = day;
         if (first && !(d.messages || []).length) box.innerHTML = '<div class="wa-empty">No messages yet.</div>';
         if (first || (atBottom && (d.messages || []).length)) box.scrollTop = box.scrollHeight;

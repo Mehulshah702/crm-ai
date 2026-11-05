@@ -219,6 +219,7 @@
     }));
 
     /* ---------------- thread ---------------- */
+    const tickHtml = (m) => m.me ? `<span class="wa-tick ${m.status === 'read' || m.status === 'played' ? 'read' : ''}" data-s="${esc(m.status || '')}">${m.status === 'sent' || !m.status ? '✓' : '✓✓'}</span>` : '';
     function bubble(m, prev) {
         const first = !prev || prev.me !== m.me || prev.who !== m.who || dayKey(prev.time) !== dayKey(m.time);
         const color = `hsl(${hue(m.phone || m.who)} 65% 38%)`;
@@ -229,7 +230,7 @@
             else if ((m.media.mime || '').startsWith('video/')) media = `<video controls preload="none" src="${esc(m.media.url)}" style="max-width:300px;width:100%"></video>`;
             else media = `<a class="sg-file" href="${esc(m.media.url)}" target="_blank" rel="noopener"><i class="fi fi-rr-document"></i> ${esc(m.media.name || 'File')}</a>`;
         } else if (m.type && m.type !== 'text' && !m.text) media = `<i class="sg-muted">${esc(m.type)}</i>`;
-        const tick = m.me ? `<span class="wa-tick ${m.status === 'read' ? 'read' : ''}">${m.status === 'sent' || !m.status ? '✓' : '✓✓'}</span>` : '';
+        const tick = tickHtml(m);
         const who = first ? (m.me ? `<span class="wa-who" style="color:var(--wa-sub)">${esc(m.who)}${m.via ? ' · ' + esc(m.via) : ''}</span>` : `<span class="wa-who" style="color:${color}">${esc(m.who)}${m.phone && !String(m.who).startsWith('+') ? ` <small class="sg-phone">+${esc(m.phone)}</small>` : ''}</span>`) : '';
         return (first && (!prev || dayKey(prev.time) !== dayKey(m.time)) ? `<div class="wa-day">${esc(dayLabel(m.time))}</div>` : '')
             + `<div class="wa-msg ${m.me ? 'me' : ''} ${first ? 'first' : ''}" data-m="${m.id}">${who}${media}${m.text ? linkify(esc(m.text)) : ''}<span class="wa-meta">${tick}${timeShort(m.time).includes(':') ? timeShort(m.time) : new Date(m.time).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}</span></div>`;
@@ -283,6 +284,12 @@
         if (!box) return;
         let d;
         try { d = await req(R.g(current, 'messages')); } catch (e) { return; }
+        // Update ✓ / ✓✓ / blue ✓✓ on messages already on screen
+        d.messages.forEach((m) => {
+            if (!m.me || m.id > lastId) return;
+            const t = box.querySelector('.wa-msg.me[data-m="' + m.id + '"] .wa-tick');
+            if (t && t.dataset.s !== (m.status || '')) t.outerHTML = tickHtml(m);
+        });
         const fresh = d.messages.filter((m) => m.id > lastId);
         if (!fresh.length) return;
         const near = box.scrollHeight - box.scrollTop - box.clientHeight < 120;

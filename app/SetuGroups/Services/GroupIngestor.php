@@ -20,6 +20,8 @@ use Illuminate\Support\Str;
  */
 class GroupIngestor
 {
+    protected const STATUS_RANK = ['failed' => 0, 'pending' => 1, 'sent' => 2, 'delivered' => 3, 'read' => 4, 'played' => 5];
+
     public function __construct(protected GatewayClient $gateway)
     {
     }
@@ -39,11 +41,16 @@ class GroupIngestor
                 }
             } elseif ($event === 'group_statuses') {
                 foreach ((array) ($data['statuses'] ?? []) as $s) {
-                    if (! empty($s['id'])) {
-                        DB::table('walite_group_messages')->where('wa_message_id', $s['id'])->where('from_me', 1)
-                            ->whereIn('group_id', DB::table('walite_groups')->where('admin_id', $account->admin_id)->select('id'))
-                            ->update(['status' => substr((string) ($s['status'] ?? ''), 0, 20), 'updated_at' => now()]);
+                    $status = (string) ($s['status'] ?? '');
+                    if (empty($s['id']) || ! isset(self::STATUS_RANK[$status])) {
+                        continue;
                     }
+                    // Ticks only move forward: a late "delivered" from one member never undoes "read".
+                    $lower = array_keys(array_filter(self::STATUS_RANK, fn ($r) => $r < self::STATUS_RANK[$status]));
+                    DB::table('walite_group_messages')->where('wa_message_id', $s['id'])->where('from_me', 1)
+                        ->whereIn('group_id', DB::table('walite_groups')->where('admin_id', $account->admin_id)->select('id'))
+                        ->where(fn ($q) => $q->whereNull('status')->orWhereIn('status', array_merge($lower, [''])))
+                        ->update(['status' => $status, 'updated_at' => now()]);
                 }
             }
         } catch (\Throwable $e) {
