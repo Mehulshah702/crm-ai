@@ -41,6 +41,13 @@ return [
             'queues' => 'automation,default',
             'processes' => (int) env('QUEUE_AUTOMATION_WORKERS', 2),
         ],
+        // Outgoing webhooks, on a worker of their own so a slow customer URL
+        // (up to config('webhooks.timeout') seconds) never holds up the
+        // stage-rule WhatsApp / email / SMS above.
+        'webhooks' => [
+            'queues' => 'webhooks',
+            'processes' => (int) env('QUEUE_WEBHOOK_WORKERS', 1),
+        ],
         'bulk' => [
             'queues' => 'bulk,automation,default',
             'processes' => (int) env('QUEUE_BULK_WORKERS', 1),

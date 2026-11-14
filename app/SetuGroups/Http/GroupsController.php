@@ -165,6 +165,7 @@ class GroupsController extends Controller
             'media_mime' => $upload['mime'] ?? null, 'media_name' => $upload['name'] ?? null, 'media_size' => $upload['size'] ?? null, 'media_path' => $upload['path'] ?? null,
             'status' => 'sent', 'sent_at' => isset($sent['timestamp']) ? Carbon::createFromTimestamp((int) $sent['timestamp']) : $now, 'created_at' => $now, 'updated_at' => $now,
         ]);
+        \App\Services\Webhooks\WaLiteWebhooks::groupMessage($id);
         DB::table('walite_groups')->where('id', $g->id)->update(['last_message_at' => $now, 'last_preview' => mb_substr('You: '.Groups::preview($upload['type'] ?? 'text', $text, $upload['name'] ?? null), 0, 255), 'updated_at' => $now]);
         if ($g->lead_id && class_exists(\App\SetuPro\Services\Activity::class)) {
             \App\SetuPro\Services\Activity::touch((int) $g->lead_id);

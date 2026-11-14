@@ -70,6 +70,21 @@ class Kernel extends ConsoleKernel
             ->everyMinute()
             ->withoutOverlapping(5)
             ->runInBackground();
+
+        // Outgoing webhooks: queue retries that are due and rescue sends a
+        // crashed worker left behind. Sending itself runs on the "webhooks"
+        // queue worker (config/queue.php scheduled_workers).
+        $schedule->command('webhooks:work')
+            ->everyMinute()
+            ->withoutOverlapping(5)
+            ->runInBackground();
+
+        // Keep the webhook delivery log to config('webhooks.keep_days').
+        $schedule->command('webhooks:prune')
+            ->dailyAt('02:15')
+            ->withoutOverlapping(60)
+            ->onOneServer()
+            ->runInBackground();
     }
 
     /**
