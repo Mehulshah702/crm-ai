@@ -37,6 +37,22 @@ class EventServiceProvider extends ServiceProvider
     ];
 
     /**
+     * Outgoing webhooks: each observer turns a model change into a webhook
+     * event for the company (admin_id) that owns the record.
+     *
+     * @var array<class-string, array<int, class-string>>
+     */
+    protected $observers = [
+        \App\Models\Lead::class            => [\App\Observers\LeadWebhookObserver::class],
+        \App\Models\Contact::class         => [\App\Observers\ContactWebhookObserver::class],
+        \App\Models\Followup::class        => [\App\Observers\FollowupWebhookObserver::class],
+        \App\Models\Notes::class           => [\App\Observers\NoteWebhookObserver::class],
+        \App\Models\LeadOrder::class       => [\App\Observers\LeadOrderWebhookObserver::class],
+        \App\Models\WhatsappMessage::class => [\App\Observers\WhatsappMessageWebhookObserver::class],
+        \App\WaLite\Models\WaLiteMessage::class => [\App\Observers\WaLiteMessageWebhookObserver::class],
+    ];
+
+    /**
      * Register any events for your application.
      */
     public function boot(): void

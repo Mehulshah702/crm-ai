@@ -416,6 +416,25 @@ Route::middleware(['auth', 'admin'])->name('admin.')->group(function () {
             Route::post('/{id}/logs/clear', 'clearLogs')->name('logs.clear');
         });
 
+    // Outgoing webhooks: send CRM events (new lead, WhatsApp message, ...) to
+    // each company's own URLs.
+    Route::controller(\App\Http\Controllers\Admin\WebhookController::class)
+        ->prefix('webhooks')
+        ->name('webhooks.')
+        ->group(function () {
+            Route::get('/', 'index')->name('index');
+            Route::get('/create', 'create')->name('create');
+            Route::post('/', 'store')->name('store');
+            Route::get('/{id}', 'show')->whereNumber('id')->name('show');
+            Route::get('/{id}/edit', 'edit')->whereNumber('id')->name('edit');
+            Route::put('/{id}', 'update')->whereNumber('id')->name('update');
+            Route::delete('/{id}', 'destroy')->whereNumber('id')->name('destroy');
+            Route::post('/{id}/test', 'test')->whereNumber('id')->middleware('throttle:10,1')->name('test');
+            Route::post('/{id}/rotate-secret', 'rotateSecret')->whereNumber('id')->name('rotate-secret');
+            Route::post('/{id}/deliveries/{deliveryId}/resend', 'resend')
+                ->whereNumber(['id', 'deliveryId'])->middleware('throttle:30,1')->name('resend');
+        });
+
     // Team Notes
     Route::get('/team-notes', [TeamNoteController::class, 'index'])->name('team-notes.index');
     Route::post('/team-notes', [TeamNoteController::class, 'store'])->name('team-notes.store');

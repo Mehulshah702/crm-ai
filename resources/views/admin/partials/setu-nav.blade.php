@@ -21,7 +21,7 @@
         'automation' => $is('admin.automation-overview.*', 'admin.stage-change-rules.*', 'admin.formula-rules.*', 'admin.followup.setup*', 'admin.followup.type*',
             'admin.bulk-action.*', 'admin.sms-template.*', 'leadmail.templates.*'),
         'settings' => $is('admin.users.*', 'admin.roles.*', 'admin.tags.*', 'admin.sources.*', 'admin.contact-types.*', 'admin.transports.*', 'admin.brandings.*',
-            'admin.call-outcome-types.*', 'admin.connect-websites.*', 'admin.website-integrations.*', 'leadmail.accounts.*', 'social.integrations', 'social.meta.*',
+            'admin.call-outcome-types.*', 'admin.connect-websites.*', 'admin.website-integrations.*', 'admin.webhooks.*', 'leadmail.accounts.*', 'social.integrations', 'social.meta.*',
             'admin.sms-provider.*', 'pro.ai-connector', 'pro.telecaller'),
         'chats' => $is('social.*'),
     ];
@@ -324,6 +324,9 @@
                         @endcanany
                         @can('website_integration.view')
                         <li class="menu-item" data-menu-item="settings.website"><a class="menu-link {{ $is('admin.website-integrations.*') ? 'active' : '' }}" href="{{ route('admin.website-integrations.index') }}"><i class="fi fi-rr-shopping-cart"></i><span class="menu-label">Website integrations</span></a></li>
+                        @endcan
+                        @can('webhook.view')
+                        <li class="menu-item" data-menu-item="settings.webhooks"><a class="menu-link {{ $is('admin.webhooks.*') ? 'active' : '' }}" href="{{ route('admin.webhooks.index') }}"><i class="fi fi-rr-link"></i><span class="menu-label">Webhooks</span></a></li>
                         @endcan
                         @can('email_marketing.view')
                         <li class="menu-item" data-menu-item="settings.emailmarketing"><a class="menu-link {{ $is('admin.connect-websites.*') ? 'active' : '' }}" href="{{ route('admin.connect-websites.index') }}"><i class="fi fi-rr-envelope-marketing"></i><span class="menu-label">Email marketing</span></a></li>

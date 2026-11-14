@@ -187,6 +187,7 @@ class GroupIngestor
         } catch (\Illuminate\Database\QueryException $e) {
             return;   // the same message arrived on two numbers at once
         }
+        \App\Services\Webhooks\WaLiteWebhooks::groupMessage($id);
 
         if (! empty($row['media_pending']) && $g->download_media && Groups::on((int) $g->admin_id, 'groups.download_media')) {
             $this->fetchMedia($id, $account);
