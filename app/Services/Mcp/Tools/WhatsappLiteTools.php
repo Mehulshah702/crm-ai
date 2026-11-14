@@ -13,6 +13,7 @@ use App\WaLite\Models\WaLiteChat;
 use App\WaLite\Models\WaLiteMessage;
 use App\WaLite\Services\CrmBridge;
 use App\WaLite\Services\GatewayClient;
+use App\WaLite\Services\LeadSettings;
 use App\WaLite\Services\Sender;
 use Illuminate\Support\Carbon;
 use Illuminate\Support\Facades\DB;
@@ -53,16 +54,32 @@ class WhatsappLiteTools implements ToolModule
             'before_id' => $int('Only messages older than this message id, to page back.'),
         ];
 
+        $dates = [
+            'since' => $str('From this date/time (e.g. 2026-11-01 or 2026-11-01 09:00).'),
+            'until' => $str('Up to this date/time (a plain date includes that whole day).'),
+        ];
+
         return [
             'walite_list_accounts' => [
-                'description' => 'List the WhatsApp Lite numbers (QR-linked phones) of this account with their connection status. Use the id as account_id in the other walite_* tools.',
-                'schema'      => $obj([]),
-                'handler'     => fn (User $admin, array $args) => $this->listAccounts($admin),
+                'description' => 'List the WhatsApp Lite numbers (QR-linked phones) of this account with their connection status, employee and where leads from their new chats go. stats:true adds chat, unread, today\'s message and WhatsApp-lead counts per number. Use the id as account_id in the other walite_* tools.',
+                'schema'      => $obj([
+                    'stats'           => $bool('Add counts per number (chats, unread, messages today in/out, new chats today, leads from new chats). Default false.'),
+                    'include_removed' => $bool('Also list removed (archived) numbers, whose history is kept. Default false.'),
+                ]),
+                'handler'     => fn (User $admin, array $args) => $this->listAccounts($admin, $args),
+            ],
+            'walite_check_number' => [
+                'description' => 'Check whether a phone number has WhatsApp (asked through one of our connected WhatsApp Lite numbers), and whether we already have a chat or lead for it.',
+                'schema'      => $obj([
+                    'phone'      => $str('Number with country code, e.g. 919876543210.'),
+                    'account_id' => $account,
+                ], ['phone']),
+                'handler'     => fn (User $admin, array $args) => $this->checkNumber($admin, $args),
             ],
 
             // --- One-to-one chats
             'walite_send_message' => [
-                'description' => 'Send a WhatsApp message from a WhatsApp Lite number to ANY phone number (or to an existing chat). Text, optionally with a picture/video/document from a public link. The number must be on WhatsApp. Returns the message_id to use with walite_edit_message / walite_delete_message.',
+                'description' => 'Send a WhatsApp message from a WhatsApp Lite number to ANY phone number (or to an existing chat). Text, optionally with a picture/video/document from a public link. The number must be on WhatsApp (walite_check_number). Returns the message_id to use with walite_edit_message / walite_delete_message, and the chat\'s lead_id (a new number gets a lead only when "outgoing" is on in walite_get_lead_settings).',
                 'schema'      => $obj([
                     'phone'      => $str('Recipient with country code, e.g. 919876543210 (spaces, + and dashes are ignored). Give this or chat_id.'),
                     'chat_id'    => $int('An existing chat from walite_list_chats; its number is used.'),
@@ -74,25 +91,56 @@ class WhatsappLiteTools implements ToolModule
                 'handler'     => fn (User $admin, array $args) => $this->sendMessage($admin, $args),
             ],
             'walite_list_chats' => [
-                'description' => 'List WhatsApp Lite one-to-one chats, most recent first, with the last message, unread count and the linked lead.',
+                'description' => 'List WhatsApp Lite one-to-one chats (the inbox), most recent first, with the last message, unread count, the number it is on and the linked lead with its pipeline and stage. Filter by our number (account_id), unread, linked / not linked to a lead, a lead\'s pipeline or stage, waiting for our reply, leads made from new chats, or last-message date.',
                 'schema'      => $obj([
-                    'account_id' => $int('Only this number\'s chats.'),
-                    'search'     => $str('Matches the contact name or phone number.'),
-                    'unread'     => $bool('Only chats with unread messages.'),
-                    'limit'      => $int('Default 30, max 100.'),
-                    'page'       => $int('1-based page. Default 1.'),
-                ]),
+                    'account_id'     => $int('Only this number\'s chats (walite_list_accounts).'),
+                    'search'         => $str('Matches the contact name or phone number.'),
+                    'unread'         => $bool('Only chats with unread messages.'),
+                    'linked'         => $bool('true: only chats linked to a lead; false: only chats with no lead.'),
+                    'lead_id'        => $int('Only the chats of this lead.'),
+                    'pipeline_id'    => $int('Only chats whose lead is in this pipeline.'),
+                    'stage_id'       => $int('Only chats whose lead is in this stage.'),
+                    'awaiting_reply' => $bool('Only chats whose last message is from the customer (we have not answered yet).'),
+                    'whatsapp_leads' => $bool('Only chats whose lead was created from a new WhatsApp chat.'),
+                    'include_removed_numbers' => $bool('Also chats of removed (archived) numbers. Default false (account_id of a removed number still lists its chats).'),
+                    'limit'          => $int('Default 30, max 100.'),
+                    'page'           => $int('1-based page. Default 1.'),
+                ] + $dates),
                 'handler'     => fn (User $admin, array $args) => $this->listChats($admin, $args),
             ],
-            'walite_list_messages' => [
-                'description' => 'Read the messages of one WhatsApp Lite chat, newest first. Identify the chat by chat_id, or by phone (plus account_id if the same person is in several numbers). mark_read clears the unread counter.',
+            'walite_get_chat' => [
+                'description' => 'One WhatsApp Lite chat in full: the contact, which of our numbers it is on, the linked lead (pipeline, stage, responsible, link), message counts, first and last message, and the same person\'s chats on our other numbers. By chat_id, or by phone (plus account_id when several of our numbers talk to that person).',
                 'schema'      => $obj([
                     'chat_id'    => $int('From walite_list_chats.'),
                     'phone'      => $str('The contact\'s phone number, instead of chat_id.'),
                     'account_id' => $int('With phone: which number\'s chat.'),
+                ]),
+                'handler'     => fn (User $admin, array $args) => $this->getChat($admin, $args),
+            ],
+            'walite_list_messages' => [
+                'description' => 'Read a WhatsApp conversation, newest first. By chat_id, or by phone: with phone the person\'s chats on ALL our numbers are read together (each message says which number) unless account_id picks one. Page back with before_id, poll with after_id. mark_read clears the unread counters.',
+                'schema'      => $obj([
+                    'chat_id'    => $int('From walite_list_chats.'),
+                    'phone'      => $str('The contact\'s phone number, instead of chat_id.'),
+                    'account_id' => $int('With phone: only this number\'s chat.'),
+                    'after_id'   => $int('Only messages newer than this message id (for polling).'),
+                    'search'     => $str('Only messages whose text contains this.'),
+                    'from_me'    => $bool('true: only our messages; false: only theirs.'),
                     'mark_read'  => $bool('Default false.'),
-                ] + $page),
+                ] + $dates + $page),
                 'handler'     => fn (User $admin, array $args) => $this->listMessages($admin, $args),
+            ],
+            'walite_search_messages' => [
+                'description' => 'Search the text of WhatsApp Lite messages across chats (newest first), optionally only on one of our numbers, one chat or a date range. Each hit names the chat, the contact and the number.',
+                'schema'      => $obj([
+                    'q'          => $str('Text to find (at least 2 characters).'),
+                    'account_id' => $int('Only this number\'s chats.'),
+                    'chat_id'    => $int('Only this chat.'),
+                    'from_me'    => $bool('true: only our messages; false: only theirs.'),
+                    'limit'      => $int('Default 30, max 100.'),
+                    'before_id'  => $int('Only messages older than this message id, to page back.'),
+                ] + $dates, ['q']),
+                'handler'     => fn (User $admin, array $args) => $this->searchMessages($admin, $args),
             ],
             'walite_edit_message' => [
                 'description' => 'Change the text of a message that a WhatsApp Lite number sent to a chat. Only text messages sent from our side can be edited, and WhatsApp allows it for roughly 15 minutes after sending. The recipient sees "Edited".',
@@ -148,19 +196,90 @@ class WhatsappLiteTools implements ToolModule
 
     /* ---------------- Numbers ---------------- */
 
-    private function listAccounts(User $admin): array
+    private function listAccounts(User $admin, array $args = []): array
     {
-        $rows = WaLiteAccount::where('admin_id', $this->adminIdOf($admin))->orderBy('name')->get();
+        $adminId = $this->adminIdOf($admin);
+        $q = WaLiteAccount::where('admin_id', $adminId);
+        if (! empty($args['include_removed'])) {
+            $q->withTrashed();
+        }
+        $rows = $q->orderByRaw('deleted_at IS NOT NULL')->orderBy('name')->get();
+        $users = CrmBridge::users($adminId);
+        $settings = LeadSettings::get($adminId);
+        $stats = ! empty($args['stats']) ? $this->accountStats($rows->pluck('id')->all()) : null;
 
-        return ['accounts' => $rows->map(fn (WaLiteAccount $a) => [
-            'id'        => $a->id,
-            'name'      => $a->name,
-            'phone'     => $a->phone,
-            'status'    => $a->status,
-            'connected' => $a->isConnected(),
-            'active'    => (bool) $a->is_active,
-            'user_id'   => $a->user_id,
-        ])->values()->all()];
+        return [
+            'accounts' => $rows->map(fn (WaLiteAccount $a) => [
+                'id'        => $a->id,
+                'name'      => $a->name,
+                'phone'     => $a->phone,
+                'wa_name'   => $a->wa_name,
+                'status'    => $a->trashed() ? 'removed' : $a->status,
+                'connected' => ! $a->trashed() && $a->isConnected(),
+                'active'    => (bool) $a->is_active,
+                'user_id'   => $a->user_id,
+                'employee'  => $a->user_id ? ($users[$a->user_id] ?? null) : null,
+                'new_leads_go_to' => $a->trashed() ? null : ($settings['enabled'] ? CrmBridge::describeRoute($a, $settings) : 'no new leads (switched off)'),
+            ] + ($stats ? ['stats' => $stats[$a->id] ?? null] : []))->values()->all(),
+            'unread_total' => (int) WaLiteChat::whereIn('account_id', $rows->pluck('id')->all() ?: [0])->sum('unread_count'),
+        ];
+    }
+
+    /** Per-number counts for walite_list_accounts stats:true. */
+    private function accountStats(array $ids): array
+    {
+        if (! $ids) {
+            return [];
+        }
+        $today = now()->startOfDay();
+        $chats = WaLiteChat::whereIn('account_id', $ids)->groupBy('account_id')
+            ->selectRaw('account_id, COUNT(*) AS chats, SUM(unread_count > 0) AS unread_chats, SUM(unread_count) AS unread_messages, SUM(created_at >= ?) AS new_chats_today, MAX(last_message_at) AS last_message_at', [$today])
+            ->get()->keyBy('account_id');
+        $msgs = WaLiteMessage::whereIn('account_id', $ids)->where('sent_at', '>=', $today)->groupBy('account_id')
+            ->selectRaw('account_id, SUM(from_me = 0) AS received_today, SUM(from_me = 1) AS sent_today')->get()->keyBy('account_id');
+        $leads = DB::table('walite_lead_origins')->whereIn('account_id', $ids)->groupBy('account_id')
+            ->selectRaw('account_id, COUNT(*) AS total, SUM(created_at >= ?) AS today', [$today])->get()->keyBy('account_id');
+
+        $out = [];
+        foreach ($ids as $id) {
+            $c = $chats[$id] ?? null;
+            $m = $msgs[$id] ?? null;
+            $l = $leads[$id] ?? null;
+            $out[$id] = [
+                'chats'            => (int) ($c->chats ?? 0),
+                'unread_chats'     => (int) ($c->unread_chats ?? 0),
+                'unread_messages'  => (int) ($c->unread_messages ?? 0),
+                'new_chats_today'  => (int) ($c->new_chats_today ?? 0),
+                'received_today'   => (int) ($m->received_today ?? 0),
+                'sent_today'       => (int) ($m->sent_today ?? 0),
+                'leads_from_new_chats' => (int) ($l->total ?? 0),
+                'leads_from_new_chats_today' => (int) ($l->today ?? 0),
+                'last_message_at'  => ! empty($c->last_message_at) ? Carbon::parse($c->last_message_at)->toIso8601String() : null,
+            ];
+        }
+
+        return $out;
+    }
+
+    private function checkNumber(User $admin, array $args): array
+    {
+        $digits = CrmBridge::digits((string) ($args['phone'] ?? ''));
+        if (strlen($digits) < 8) {
+            throw new McpToolException('Give phone with country code, e.g. 919876543210.');
+        }
+        $account = $this->account($admin, $args['account_id'] ?? null);
+        $result = $this->gateway(fn (GatewayClient $g) => $g->checkNumber($account, $digits));
+        $key = CrmBridge::phoneKey($digits);
+        $chats = WaLiteChat::whereIn('account_id', $this->accountIds($admin))->where('phone_key', $key)->get(['id', 'account_id', 'lead_id']);
+        $lead = $chats->firstWhere('lead_id')?->lead_id ? CrmBridge::lead($chats->firstWhere('lead_id')->lead_id, $this->adminIdOf($admin)) : CrmBridge::findLeadForPhone($key, $account);
+
+        return [
+            'phone'       => $result['phone'] ?? $digits,
+            'on_whatsapp' => (bool) ($result['exists'] ?? false),
+            'checked_with' => ['account_id' => $account->id, 'name' => $account->name],
+            'chats'       => $chats->map(fn ($c) => ['chat_id' => $c->id, 'account_id' => $c->account_id])->values()->all(),
+            'lead'        => $lead ? ['id' => (int) $lead->id, 'title' => CrmBridge::leadTitle($lead)] : null,
+        ];
     }
 
     private function account(User $admin, mixed $id, bool $needConnected = true): WaLiteAccount
@@ -222,12 +341,14 @@ class WhatsappLiteTools implements ToolModule
             }
         }
 
-        return ['sent' => true] + $this->presentMessage($message->load('chat'));
+        $message->load('chat', 'account');
+
+        return ['sent' => true] + $this->presentMessage($message) + ['lead_id' => $message->chat?->lead_id];
     }
 
     private function chat(User $admin, mixed $id): WaLiteChat
     {
-        return WaLiteChat::whereIn('account_id', $this->accountIds($admin))->find((int) $id)
+        return WaLiteChat::with('account')->whereIn('account_id', $this->accountIds($admin))->find((int) $id)
             ?? throw new McpToolException("chat_id {$id} was not found. Use walite_list_chats.");
     }
 
@@ -238,14 +359,41 @@ class WhatsappLiteTools implements ToolModule
 
     private function listChats(User $admin, array $args): array
     {
+        $adminId = $this->adminIdOf($admin);
         $limit = max(1, min(100, (int) ($args['limit'] ?? 30)));
         $page  = max(1, (int) ($args['page'] ?? 1));
-        $q = WaLiteChat::with('account')->whereIn('account_id', $this->accountIds($admin));
+        $accountIds = ! empty($args['include_removed_numbers']) || ! empty($args['account_id'])
+            ? $this->accountIds($admin)
+            : (WaLiteAccount::where('admin_id', $adminId)->pluck('id')->all() ?: [0]);
+        $q = WaLiteChat::with('account')->whereIn('account_id', $accountIds);
         if (! empty($args['account_id'])) {
             $q->where('account_id', (int) $args['account_id']);
         }
         if (! empty($args['unread'])) {
             $q->where('unread_count', '>', 0);
+        }
+        if (isset($args['linked'])) {
+            $args['linked'] ? $q->whereNotNull('lead_id') : $q->whereNull('lead_id');
+        }
+        if (! empty($args['lead_id'])) {
+            $q->where('lead_id', (int) $args['lead_id']);
+        }
+        if (! empty($args['pipeline_id']) || ! empty($args['stage_id'])) {
+            $q->whereIn('lead_id', DB::table('leads')->where('admin_id', $adminId)->whereNull('deleted_at')
+                ->when(! empty($args['pipeline_id']), fn ($w) => $w->where('pipeline_id', (int) $args['pipeline_id']))
+                ->when(! empty($args['stage_id']), fn ($w) => $w->where('stage_id', (int) $args['stage_id']))
+                ->select('id'));
+        }
+        if (! empty($args['whatsapp_leads'])) {
+            $q->whereIn('lead_id', DB::table('walite_lead_origins')->where('admin_id', $adminId)->select('lead_id'));
+        }
+        if (! empty($args['awaiting_reply'])) {
+            $q->whereRaw('(SELECT m.from_me FROM walite_messages m WHERE m.chat_id = walite_chats.id ORDER BY m.sent_at DESC, m.id DESC LIMIT 1) = 0');
+        }
+        foreach (['since' => '>=', 'until' => '<='] as $key => $op) {
+            if (! empty($args[$key])) {
+                $q->where('last_message_at', $op, $this->date($args[$key], $key));
+            }
         }
         if ($term = trim((string) ($args['search'] ?? ''))) {
             $digits = CrmBridge::digits($term);
@@ -256,60 +404,196 @@ class WhatsappLiteTools implements ToolModule
                 }
             });
         }
-        $rows = $q->orderByRaw('last_message_at IS NULL')->orderByDesc('last_message_at')->forPage($page, $limit)->get();
+        $total = (clone $q)->count();
+        $rows = $q->orderByRaw('last_message_at IS NULL')->orderByDesc('last_message_at')->orderByDesc('id')->forPage($page, $limit)->get();
+        $leads = $this->leadInfo($adminId, $rows->pluck('lead_id')->filter()->all());
 
-        return ['chats' => $rows->map(fn (WaLiteChat $c) => [
+        return ['total' => $total, 'page' => $page, 'chats' => $rows->map(fn (WaLiteChat $c) => [
             'chat_id'      => $c->id,
             'name'         => $c->displayName(),
             'phone'        => $c->phone,
             'account_id'   => $c->account_id,
             'account'      => $c->account?->displayName(),
+            'account_phone' => $c->account?->phone,
+            'number_removed' => (bool) $c->account?->trashed(),
             'unread'       => (int) $c->unread_count,
             'last_message' => $c->last_message_preview,
             'last_at'      => $c->last_message_at?->toIso8601String(),
             'lead_id'      => $c->lead_id,
-        ])->values()->all(), 'page' => $page];
+            'lead'         => $c->lead_id ? ($leads[$c->lead_id] ?? null) : null,
+        ])->values()->all()];
+    }
+
+    /** Title, pipeline, stage and responsible of some leads, keyed by id. */
+    private function leadInfo(int $adminId, array $ids): array
+    {
+        if (! $ids) {
+            return [];
+        }
+
+        return DB::table('leads as l')
+            ->leftJoin('pipelines as p', 'p.id', '=', 'l.pipeline_id')
+            ->leftJoin('pipleline_stages as s', 's.id', '=', 'l.stage_id')
+            ->leftJoin('users as u', 'u.id', '=', 'l.assigned_to')
+            ->where('l.admin_id', $adminId)->whereNull('l.deleted_at')->whereIn('l.id', array_unique($ids))
+            ->get(['l.id', 'l.title', 'l.status', 'l.pipeline_id', 'p.name as pipeline', 'l.stage_id', 's.name as stage', 'l.assigned_to', 'u.name as assigned_to_name'])
+            ->mapWithKeys(fn ($l) => [$l->id => [
+                'id'       => (int) $l->id,
+                'title'    => $l->title,
+                'status'   => $l->status,
+                'pipeline' => ['id' => (int) $l->pipeline_id, 'name' => $l->pipeline],
+                'stage'    => ['id' => (int) $l->stage_id, 'name' => $l->stage],
+                'assigned_to' => $l->assigned_to ? ['id' => (int) $l->assigned_to, 'name' => $l->assigned_to_name] : null,
+            ]])->all();
+    }
+
+    /** The chats for chat_id, or for phone on all our numbers (or only account_id's). */
+    private function chatsFor(User $admin, array $args)
+    {
+        if (! empty($args['chat_id'])) {
+            return collect([$this->chat($admin, $args['chat_id'])]);
+        }
+        $key = CrmBridge::phoneKey(CrmBridge::digits((string) ($args['phone'] ?? '')));
+        if (! $key) {
+            throw new McpToolException('Provide chat_id, or phone (with country code).');
+        }
+        $chats = WaLiteChat::with('account')->whereIn('account_id', $this->accountIds($admin))->where('phone_key', $key)
+            ->when(! empty($args['account_id']), fn ($q) => $q->where('account_id', (int) $args['account_id']))
+            ->orderByDesc('last_message_at')->get();
+        if ($chats->isEmpty()) {
+            throw new McpToolException('No WhatsApp Lite chat with that number'.(! empty($args['account_id']) ? ' on that account' : '').' yet. Use walite_send_message to start one.');
+        }
+
+        return $chats;
+    }
+
+    private function chatSummary(WaLiteChat $c): array
+    {
+        return [
+            'chat_id' => $c->id, 'name' => $c->displayName(), 'phone' => $c->phone, 'account_id' => $c->account_id,
+            'account' => $c->account?->displayName(), 'unread' => (int) $c->unread_count, 'lead_id' => $c->lead_id,
+        ];
+    }
+
+    private function getChat(User $admin, array $args): array
+    {
+        $adminId = $this->adminIdOf($admin);
+        $chats = $this->chatsFor($admin, $args);
+        $chat = $chats->first();
+        $counts = WaLiteMessage::where('chat_id', $chat->id)
+            ->selectRaw('COUNT(*) AS total, SUM(from_me = 0) AS received, SUM(from_me = 1) AS sent, MIN(sent_at) AS first_at, MAX(sent_at) AS last_at')->first();
+        $lastIn = WaLiteMessage::where('chat_id', $chat->id)->where('from_me', false)->max('sent_at');
+        $lead = $chat->lead_id ? ($this->leadInfo($adminId, [$chat->lead_id])[$chat->lead_id] ?? null) : null;
+        if ($lead) {
+            $lead['url'] = CrmBridge::leadUrl(CrmBridge::lead($chat->lead_id));
+            $lead['came_from_whatsapp'] = DB::table('walite_lead_origins')->where('lead_id', $chat->lead_id)->exists();
+        }
+        $others = $chat->phone_key
+            ? WaLiteChat::with('account')->whereIn('account_id', $this->accountIds($admin))->where('phone_key', $chat->phone_key)->where('id', '!=', $chat->id)->get()
+            : collect();
+
+        return [
+            'chat' => $this->chatSummary($chat) + [
+                'wa_id'           => $chat->jid,
+                'account_phone'   => $chat->account?->phone,
+                'number_removed'  => (bool) $chat->account?->trashed(),
+                'can_reply'       => $chat->account && ! $chat->account->trashed() && $chat->account->is_active && $chat->account->isConnected(),
+                'last_message'    => $chat->last_message_preview,
+                'messages'        => ['total' => (int) $counts->total, 'received' => (int) $counts->received, 'sent' => (int) $counts->sent],
+                'first_message_at' => $counts->first_at ? Carbon::parse($counts->first_at)->toIso8601String() : null,
+                'last_message_at' => $counts->last_at ? Carbon::parse($counts->last_at)->toIso8601String() : null,
+                'last_received_at' => $lastIn ? Carbon::parse($lastIn)->toIso8601String() : null,
+                'started_at'      => $chat->created_at?->toIso8601String(),
+            ],
+            'lead'        => $lead,
+            'other_chats' => $others->map(fn ($c) => $this->chatSummary($c))->values()->all(),
+        ];
     }
 
     private function listMessages(User $admin, array $args): array
     {
-        if (! empty($args['chat_id'])) {
-            $chat = $this->chat($admin, $args['chat_id']);
-        } else {
-            $key = CrmBridge::phoneKey(CrmBridge::digits((string) ($args['phone'] ?? '')));
-            if (! $key) {
-                throw new McpToolException('Provide chat_id, or phone.');
-            }
-            $q = WaLiteChat::whereIn('account_id', $this->accountIds($admin))->where('phone_key', $key);
-            if (! empty($args['account_id'])) {
-                $q->where('account_id', (int) $args['account_id']);
-            }
-            $chats = $q->get();
-            if ($chats->isEmpty()) {
-                throw new McpToolException('No chat with that number yet. Use walite_send_message to start one.');
-            }
-            if ($chats->count() > 1) {
-                throw new McpToolException('That number is in several of our numbers\' chats; pass account_id or chat_id: '
-                    .$chats->map(fn ($c) => "chat {$c->id} (account {$c->account_id})")->implode(', '));
-            }
-            $chat = $chats->first();
-        }
-
+        $chats = $this->chatsFor($admin, $args);
+        $byId = $chats->keyBy('id');
         $limit = max(1, min(100, (int) ($args['limit'] ?? 30)));
-        $q = WaLiteMessage::where('chat_id', $chat->id);
+        $q = WaLiteMessage::with('account')->whereIn('chat_id', $byId->keys()->all());
         if (! empty($args['before_id'])) {
             $q->where('id', '<', (int) $args['before_id']);
         }
+        if (! empty($args['after_id'])) {
+            $q->where('id', '>', (int) $args['after_id']);
+        }
+        foreach (['since' => '>=', 'until' => '<='] as $key => $op) {
+            if (! empty($args[$key])) {
+                $q->where('sent_at', $op, $this->date($args[$key], $key));
+            }
+        }
+        if (isset($args['from_me'])) {
+            $q->where('from_me', (bool) $args['from_me']);
+        }
+        if (($term = trim((string) ($args['search'] ?? ''))) !== '') {
+            $q->where('body', 'like', '%'.addcslashes($term, '%_\\').'%');
+        }
         $rows = $q->orderByDesc('sent_at')->orderByDesc('id')->limit($limit)->get();
-        if (! empty($args['mark_read']) && $chat->unread_count) {
-            $chat->update(['unread_count' => 0]);
+        if (! empty($args['mark_read'])) {
+            WaLiteChat::whereIn('id', $byId->keys()->all())->where('unread_count', '>', 0)->update(['unread_count' => 0]);
         }
 
+        return array_filter([
+            'chat'     => $this->chatSummary($chats->first()),
+            'chats'    => $chats->count() > 1 ? $chats->map(fn ($c) => $this->chatSummary($c))->values()->all() : null,
+            'messages' => $rows->map(fn (WaLiteMessage $m) => $this->presentMessage($m, $byId[$m->chat_id] ?? null))->values()->all(),
+            'has_more' => $rows->count() === $limit,
+        ], fn ($v) => $v !== null);
+    }
+
+    private function searchMessages(User $admin, array $args): array
+    {
+        $term = trim((string) ($args['q'] ?? ''));
+        if (mb_strlen($term) < 2) {
+            throw new McpToolException('q must be at least 2 characters.');
+        }
+        $limit = max(1, min(100, (int) ($args['limit'] ?? 30)));
+        $q = WaLiteMessage::with('chat.account')->whereIn('account_id', $this->accountIds($admin))
+            ->whereNull('revoked_at')->where('body', 'like', '%'.addcslashes($term, '%_\\').'%');
+        if (! empty($args['account_id'])) {
+            $q->where('account_id', (int) $args['account_id']);
+        }
+        if (! empty($args['chat_id'])) {
+            $q->where('chat_id', $this->chat($admin, $args['chat_id'])->id);
+        }
+        if (isset($args['from_me'])) {
+            $q->where('from_me', (bool) $args['from_me']);
+        }
+        if (! empty($args['before_id'])) {
+            $q->where('id', '<', (int) $args['before_id']);
+        }
+        foreach (['since' => '>=', 'until' => '<='] as $key => $op) {
+            if (! empty($args[$key])) {
+                $q->where('sent_at', $op, $this->date($args[$key], $key));
+            }
+        }
+        $rows = $q->orderByDesc('sent_at')->orderByDesc('id')->limit($limit)->get();
+
         return [
-            'chat'     => ['chat_id' => $chat->id, 'name' => $chat->displayName(), 'phone' => $chat->phone, 'account_id' => $chat->account_id],
-            'messages' => $rows->map(fn (WaLiteMessage $m) => $this->presentMessage($m, $chat))->values()->all(),
+            'messages' => $rows->map(fn (WaLiteMessage $m) => $this->presentMessage($m) + [
+                'contact' => $m->chat?->displayName(),
+                'lead_id' => $m->chat?->lead_id,
+            ])->values()->all(),
             'has_more' => $rows->count() === $limit,
         ];
+    }
+
+    private function date(mixed $value, string $field): Carbon
+    {
+        $value = trim((string) $value);
+        try {
+            $d = Carbon::parse($value);
+        } catch (\Throwable $e) {
+            throw new McpToolException("{$field} is not a date (use e.g. 2026-11-01 or 2026-11-01 09:00).");
+        }
+
+        // "until 2026-11-01" means up to the end of that day
+        return $field === 'until' && preg_match('/^\d{4}-\d{2}-\d{2}$/', $value) ? $d->endOfDay() : $d;
     }
 
     private function ownMessage(User $admin, mixed $id, bool $forEdit): WaLiteMessage
@@ -372,20 +656,29 @@ class WhatsappLiteTools implements ToolModule
     private function presentMessage(WaLiteMessage $m, ?WaLiteChat $chat = null): array
     {
         $chat = $chat ?: $m->chat;
+        $automation = (string) $m->automation;
+        $sentBy = ! $m->from_me ? null : (str_starts_with($automation, 'bot:') ? 'Salesbot'
+            : (str_starts_with($automation, 'broadcast:') ? 'Broadcast'
+            : ($m->sent_by_user_id ? CrmBridge::userName($m->sent_by_user_id) : 'the phone')));
 
-        return [
+        return array_filter([
             'message_id' => $m->id,
             'chat_id'    => $m->chat_id,
             'to'         => $chat?->phone,
+            'account_id' => $m->account_id,
+            'account'    => $m->relationLoaded('account') ? $m->account?->displayName() : null,
             'from_me'    => (bool) $m->from_me,
+            'sent_by'    => $sentBy,
             'type'       => $m->type,
             'text'       => $m->revoked_at ? null : $m->body,
             'file_name'  => $m->media_name,
+            'media_url'  => $m->media_path ? route('walite.media', $m->id) : null,
             'status'     => $m->status,
             'edited'     => (bool) $m->edited_at,
             'deleted'    => (bool) $m->revoked_at,
+            'history'    => (bool) $m->is_history ?: null,
             'sent_at'    => $m->sent_at?->toIso8601String(),
-        ];
+        ], fn ($v) => $v !== null);
     }
 
     /* ---------------- Groups ---------------- */

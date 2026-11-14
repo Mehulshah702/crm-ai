@@ -223,63 +223,192 @@ class CrmBridge
         return $id ? (int) $id : null;
     }
 
-    /** Create contact + phone + lead for an unknown number (when auto_create_leads is on). */
-    public static function createLead(WaLiteAccount $account, string $phone, ?string $name): ?object
+    /** The stage when it belongs to the pipeline, otherwise null. */
+    public static function stageInPipeline($stageId, $pipelineId): ?int
     {
-        if (! config('walite.auto_create_leads') || ! $account->pipeline_id) {
+        if (! $stageId || ! $pipelineId) {
             return null;
         }
-        $stageId = $account->new_lead_stage_id ?: self::firstStageId($account->pipeline_id);
-        if (! $stageId) {
-            Log::warning("[WaLite] pipeline {$account->pipeline_id} has no stages; lead not created");
+        $ok = DB::table(self::cfg('stages_table'))->where('id', $stageId)->where(self::cfg('stage_pipeline_column'), $pipelineId)->exists();
+
+        return $ok ? (int) $stageId : null;
+    }
+
+    public const ROUTE_LABELS = [
+        'number' => "this number's own pipeline",
+        'company' => 'the company default',
+        'employee' => "the employee's pipeline",
+        'master' => 'the master pipeline',
+        'first' => "the company's first pipeline",
+    ];
+
+    /**
+     * Where a lead made from a new chat on this number goes, first match wins:
+     *   number   — the pipeline (and "stage for new leads") set on the number;
+     *   company  — the company default (LeadSettings, WhatsApp Lite → Linked numbers);
+     *   employee — a pipeline the number's employee is responsible for;
+     *   master   — the master pipeline, else the company's first pipeline.
+     * The stage is the chosen one when it is in that pipeline, otherwise the first stage.
+     *
+     * @return array{pipeline_id: int, stage_id: int, source: string}|null  null when the company has no pipeline with a stage
+     */
+    public static function newLeadRoute(WaLiteAccount $account, ?array $settings = null): ?array
+    {
+        $adminId = (int) $account->admin_id;
+        $settings ??= LeadSettings::get($adminId);
+        $pipelines = self::pipelines($adminId);
+        $candidates = [];
+        if ($account->pipeline_id && isset($pipelines[$account->pipeline_id])) {
+            $candidates[] = [(int) $account->pipeline_id, $account->new_lead_stage_id, 'number'];
+        }
+        if ($settings['pipeline_id'] && isset($pipelines[$settings['pipeline_id']])) {
+            $candidates[] = [(int) $settings['pipeline_id'], $settings['stage_id'], 'company'];
+        }
+        try {
+            if ($account->user_id && $pipelines) {
+                $own = DB::table('pipeline_responsibles')->where('responsible_id', $account->user_id)
+                    ->whereIn('pipeline_id', array_keys($pipelines))->orderBy('id')->value('pipeline_id');
+                if ($own) {
+                    $candidates[] = [(int) $own, null, 'employee'];
+                }
+            }
+            $main = DB::table(self::cfg('pipelines_table'))->where(self::tenant(), $adminId)
+                ->orderByDesc('is_master')->orderBy('id')->first();
+            if ($main) {
+                $candidates[] = [(int) $main->id, null, ! empty($main->is_master) ? 'master' : 'first'];
+            }
+        } catch (\Throwable $e) {
+            Log::warning('[WaLite] new-lead pipeline lookup failed: '.$e->getMessage());
+        }
+
+        foreach ($candidates as [$pipelineId, $stageId, $source]) {
+            $stage = self::stageInPipeline($stageId, $pipelineId) ?? self::firstStageId($pipelineId);
+            if ($stage) {
+                return ['pipeline_id' => $pipelineId, 'stage_id' => $stage, 'source' => $source];
+            }
+        }
+
+        return null;
+    }
+
+    /** newLeadRoute() with names, for the Numbers page and the MCP. */
+    public static function describeRoute(WaLiteAccount $account, ?array $settings = null): ?array
+    {
+        $route = self::newLeadRoute($account, $settings);
+        if (! $route) {
+            return null;
+        }
+
+        return $route + [
+            'pipeline' => self::pipelines((int) $account->admin_id)[$route['pipeline_id']] ?? null,
+            'stage' => DB::table(self::cfg('stages_table'))->where('id', $route['stage_id'])->value(self::cfg('stage_name_column')),
+            'why' => self::ROUTE_LABELS[$route['source']] ?? $route['source'],
+        ];
+    }
+
+    /** The company's "WhatsApp" lead source (created the first time it is needed). */
+    protected static function whatsappSourceId(int $adminId, int $userId): ?int
+    {
+        try {
+            $id = DB::table('sources')->where('admin_id', $adminId)->whereRaw('LOWER(name) = ?', ['whatsapp'])->value('id');
+
+            return (int) ($id ?: DB::table('sources')->insertGetId(['name' => 'WhatsApp', 'admin_id' => $adminId, 'created_by' => $userId, 'created_at' => now(), 'updated_at' => now()]));
+        } catch (\Throwable $e) {
+            return null;
+        }
+    }
+
+    /**
+     * Create a lead (and, when the number has no contact yet, the contact and its phone) for a
+     * WhatsApp number. Goes where newLeadRoute() says unless $opts gives pipeline_id / stage_id.
+     *
+     * @param  array{direction?: string, pipeline_id?: int, stage_id?: int, assigned_to?: int, title?: string, user_id?: int}  $opts
+     *   direction: 'in' (they messaged us, default), 'out' (we messaged first) or 'manual' (someone chose to create it)
+     */
+    public static function createLead(WaLiteAccount $account, string $phone, ?string $name, array $opts = []): ?object
+    {
+        $adminId = (int) $account->admin_id;
+        $phone = self::digits($phone);
+        $key = self::phoneKey($phone);
+        if (! $key) {
+            return null;
+        }
+        $settings = LeadSettings::get($adminId);
+        if (! empty($opts['pipeline_id'])) {
+            $stageId = self::stageInPipeline($opts['stage_id'] ?? null, $opts['pipeline_id']) ?? self::firstStageId($opts['pipeline_id']);
+            $route = $stageId ? ['pipeline_id' => (int) $opts['pipeline_id'], 'stage_id' => $stageId, 'source' => 'chosen'] : null;
+        } else {
+            $route = self::newLeadRoute($account, $settings);
+        }
+        if (! $route) {
+            Log::warning("[WaLite] company {$adminId} has no pipeline with a stage; lead for +{$phone} not created");
 
             return null;
+        }
+        $assignee = $opts['assigned_to'] ?? null;
+        if (! $assignee) {
+            $assignee = $account->user_id ?: $settings['assign_to'];
+        }
+        if ($assignee && ! array_key_exists((int) $assignee, self::users($adminId))) {
+            $assignee = null;
         }
         $now = now();
         $name = trim((string) $name) !== '' ? trim($name) : '+'.$phone;
-        $owner = $account->user_id ?: $account->admin_id;
+        $owner = (int) ($opts['user_id'] ?? 0) ?: ((int) $account->user_id ?: $adminId);
+        $title = trim((string) ($opts['title'] ?? '')) ?: $name.config('walite.lead_title_suffix', ' Lead');
+        $direction = $opts['direction'] ?? 'in';
+        $sourceId = self::whatsappSourceId($adminId, $owner);
 
         try {
-            return DB::transaction(function () use ($account, $phone, $name, $now, $owner, $stageId) {
-                $contactId = DB::table(self::cfg('contacts_table'))->insertGetId([
-                    self::cfg('contact_name_column') => $name,
-                    'created_by' => $owner,
-                    'responsible_to' => $account->user_id,
-                    self::tenant() => $account->admin_id,
-                    'created_at' => $now,
-                    'updated_at' => $now,
-                ]);
-                DB::table(self::cfg('phones_table'))->insert([
-                    self::cfg('phones_contact_column') => $contactId,
-                    self::cfg('phones_number_column') => '+'.$phone,
-                    'type' => 'Personal',   // enum('Personal','Work','Other')
-                    'created_at' => $now,
-                    'updated_at' => $now,
-                ]);
+            return DB::transaction(function () use ($account, $adminId, $phone, $key, $name, $title, $now, $owner, $assignee, $route, $direction, $sourceId) {
+                // A contact that already has this number (but no lead) gets the lead; no duplicate contact.
+                $contactId = self::contactIdsForPhone($key, $adminId)[0] ?? null;
+                if (! $contactId) {
+                    $contactId = DB::table(self::cfg('contacts_table'))->insertGetId(array_filter([
+                        self::cfg('contact_name_column') => mb_substr($name, 0, 250),
+                        'source_id' => $sourceId,
+                        'created_by' => $owner,
+                        'responsible_to' => $assignee,
+                        self::tenant() => $adminId,
+                        'created_at' => $now,
+                        'updated_at' => $now,
+                    ], fn ($v) => $v !== null));
+                    DB::table(self::cfg('phones_table'))->insert([
+                        self::cfg('phones_contact_column') => $contactId,
+                        self::cfg('phones_number_column') => '+'.$phone,
+                        'type' => 'Personal',   // enum('Personal','Work','Other')
+                        'created_at' => $now,
+                        'updated_at' => $now,
+                    ]);
+                }
                 $leadId = DB::table(self::cfg('leads_table'))->insertGetId([
-                    self::cfg('lead_name_column') => $name.config('walite.lead_title_suffix', ' Lead'),
+                    self::cfg('lead_name_column') => mb_substr($title, 0, 250),
                     self::cfg('lead_contact_column') => $contactId,
-                    self::cfg('lead_pipeline_column') => $account->pipeline_id,
-                    self::cfg('lead_stage_column') => $stageId,
-                    self::cfg('lead_assigned_column') => $account->user_id,
-                    self::tenant() => $account->admin_id,
+                    'source_id' => $sourceId,
+                    self::cfg('lead_pipeline_column') => $route['pipeline_id'],
+                    self::cfg('lead_stage_column') => $route['stage_id'],
+                    self::cfg('lead_assigned_column') => $assignee,
+                    self::tenant() => $adminId,
                     'created_at' => $now,
                     'updated_at' => $now,
+                    'last_activity_at' => $now,
                 ]);
                 DB::table('walite_lead_origins')->insert([
                     'lead_id' => $leadId,
-                    'admin_id' => $account->admin_id,
+                    'admin_id' => $adminId,
                     'account_id' => $account->id,
-                    'pipeline_id' => $account->pipeline_id,
-                    'stage_id' => $stageId,
+                    'pipeline_id' => $route['pipeline_id'],
+                    'stage_id' => $route['stage_id'],
                     'created_at' => $now,
                     'updated_at' => $now,
                 ]);
+                $how = ['out' => 'Lead created when "'.$account->name.'" messaged a new number',
+                    'manual' => 'Lead created from a WhatsApp chat on "'.$account->name.'"'][$direction] ?? 'Lead created from a new WhatsApp chat on "'.$account->name.'"';
                 DB::table('lead_histories')->insert([
                     'lead_id' => $leadId,
                     'user_id' => $owner,
                     'action' => 'Lead Created',
-                    'description' => 'Lead created from a new WhatsApp chat on "'.$account->name.'".',
+                    'description' => $how.' (+'.$phone.').',
                     'created_at' => $now,
                     'updated_at' => $now,
                 ]);

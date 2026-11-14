@@ -46,6 +46,16 @@ app.post('/sessions/:id/start', withSession(true), wrap(async (req, res) => {
   res.json(req.session.info());
 }));
 
+// Link with a phone number instead of a QR (returns pairing_code)
+app.post('/sessions/:id/pair', withSession(true), wrap(async (req, res) => {
+  res.json(await req.session.pair((req.body || {}).phone));
+}));
+
+// Is this number on WhatsApp?
+app.get('/sessions/:id/check', withSession(false), wrap(async (req, res) => {
+  res.json(await req.session.checkNumber(String(req.query.phone || '')));
+}));
+
 app.get('/sessions/:id', (req, res) => {
   if (!isValidSessionId(req.params.id)) return res.status(422).json({ error: 'Invalid session id' });
   const s = getSession(req.params.id);

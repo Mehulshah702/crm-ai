@@ -24,11 +24,79 @@
         Keep the phone on the internet and open WhatsApp on it at least once every 14 days, or WhatsApp logs the device out.
     </div>
 
+    @if ($isAdmin)
+    @php $ls = $leadSettings; @endphp
+    <form method="POST" action="{{ route('walite.accounts.lead-settings') }}" class="card card-body mb-3" id="wl-lead-settings">
+        @csrf
+        <div class="d-flex flex-wrap align-items-center gap-2 mb-2">
+            <h6 class="mb-0"><i class="fa-solid fa-user-plus text-success"></i> Leads from new chats</h6>
+            <span class="small text-muted">When a number that is not in the CRM yet writes to one of these WhatsApp numbers, a lead is created for it.</span>
+        </div>
+        <div class="row g-3 align-items-end">
+            <div class="col-md-12 d-flex flex-wrap gap-4">
+                <div class="form-check form-switch mb-0">
+                    <input class="form-check-input" type="checkbox" name="enabled" value="1" id="wl-ls-enabled" {{ $ls['enabled'] ? 'checked' : '' }}>
+                    <label class="form-check-label" for="wl-ls-enabled">Create a lead when a new number messages us</label>
+                </div>
+                <div class="form-check form-switch mb-0">
+                    <input class="form-check-input" type="checkbox" name="outgoing" value="1" id="wl-ls-outgoing" {{ $ls['outgoing'] ? 'checked' : '' }}>
+                    <label class="form-check-label" for="wl-ls-outgoing">Also when we message a new number first (from the phone or the CRM)</label>
+                </div>
+            </div>
+            <div class="col-md-4">
+                <label class="form-label small mb-1">Default pipeline</label>
+                <select name="pipeline_id" class="form-select form-select-sm" id="wl-ls-pipeline">
+                    <option value="">— Automatic: employee's pipeline, else the master pipeline —</option>
+                    @foreach ($pipelines as $id => $name)
+                        <option value="{{ $id }}" {{ (string) $ls['pipeline_id'] === (string) $id ? 'selected' : '' }}>{{ $name }}</option>
+                    @endforeach
+                </select>
+            </div>
+            <div class="col-md-3">
+                <label class="form-label small mb-1">Stage</label>
+                <select name="stage_id" class="form-select form-select-sm" id="wl-ls-stage"></select>
+            </div>
+            <div class="col-md-3">
+                <label class="form-label small mb-1">Responsible when the number has no employee</label>
+                <select name="assign_to" class="form-select form-select-sm">
+                    <option value="">— Nobody (admins see it) —</option>
+                    @foreach ($users as $id => $name)
+                        <option value="{{ $id }}" {{ (string) $ls['assign_to'] === (string) $id ? 'selected' : '' }}>{{ $name }}</option>
+                    @endforeach
+                </select>
+            </div>
+            <div class="col-md-2 text-md-end">
+                <button class="btn btn-sm btn-primary w-100"><i class="fa-solid fa-check"></i> Save</button>
+            </div>
+        </div>
+        <div class="form-text mb-0">
+            A number with its own pipeline (<i class="fa-solid fa-pen"></i> Edit) keeps using that pipeline and its "stage for new leads".
+            Leads made this way are assigned to the number's employee, use the source "WhatsApp" and are highlighted on the board.
+            Office / company numbers and history imported when a phone is linked never become leads.
+        </div>
+    </form>
+    <script>
+    (function () {
+        const stages = @json($stages);
+        const current = @json((string) ($ls['stage_id'] ?? ''));
+        const p = document.getElementById('wl-ls-pipeline'), s = document.getElementById('wl-ls-stage');
+        const fill = () => {
+            const list = stages[p.value] || {};
+            s.disabled = !p.value;
+            s.innerHTML = '<option value="">— First stage —</option>' + Object.entries(list)
+                .map(([id, name]) => `<option value="${id}" ${id === current ? 'selected' : ''}>${String(name).replace(/</g, '&lt;')}</option>`).join('');
+        };
+        p.addEventListener('change', fill);
+        fill();
+    })();
+    </script>
+    @endif
+
     <div class="card">
         <div class="table-responsive">
             <table class="table align-middle mb-0">
                 <thead>
-                    <tr><th>Account</th><th>Employee</th><th>Pipeline</th><th>WhatsApp number</th><th>Status</th><th class="text-end">Action</th></tr>
+                    <tr><th>Account</th><th>Employee</th><th>New leads go to</th><th>WhatsApp number</th><th>Status</th><th class="text-end">Action</th></tr>
                 </thead>
                 <tbody>
                 @forelse ($accounts as $a)
@@ -38,7 +106,17 @@
                             @unless ($a->is_active)<span class="badge bg-secondary">Switched off</span>@endunless
                         </td>
                         <td>{{ $users[$a->user_id] ?? '—' }}</td>
-                        <td>{{ $pipelines[$a->pipeline_id] ?? '—' }}</td>
+                        <td>
+                            @php $r = $routes[$a->id] ?? null; @endphp
+                            @if (! $leadSettings['enabled'])
+                                <span class="text-muted">No new leads (switched off)</span>
+                            @elseif ($r)
+                                {{ $r['pipeline'] }} <span class="text-muted">›</span> {{ $r['stage'] }}
+                                <div class="small text-muted">{{ ucfirst($r['why']) }}</div>
+                            @else
+                                <span class="text-danger small">No pipeline with a stage — no lead can be created</span>
+                            @endif
+                        </td>
                         <td>{{ $a->phone ? '+'.$a->phone : '—' }}@if ($a->wa_name)<div class="small text-muted">{{ $a->wa_name }}</div>@endif</td>
                         <td>
                             <span class="badge bg-{{ $a->statusColor() }}">{{ $a->statusLabel() }}</span>

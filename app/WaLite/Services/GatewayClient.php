@@ -53,6 +53,34 @@ class GatewayClient
     }
 
     /**
+     * Link by phone number instead of QR: starts the session and returns its info with
+     * pairing_code, which the employee types in WhatsApp → Linked devices → Link with phone number.
+     */
+    public function pair(WaLiteAccount $account, string $phone): array
+    {
+        return $this->newerGateway(fn () => $this->call('post', "/sessions/{$account->session_key}/pair", ['phone' => $phone]));
+    }
+
+    /** ['phone' => digits, 'exists' => bool, 'jid' => ?string] — whether the number has WhatsApp. */
+    public function checkNumber(WaLiteAccount $account, string $phone): array
+    {
+        return $this->newerGateway(fn () => $this->call('get', "/sessions/{$account->session_key}/check", ['phone' => $phone]));
+    }
+
+    /** A gateway from before pairing codes / number checks answers 404 with no error text. */
+    protected function newerGateway(\Closure $call): array
+    {
+        try {
+            return $call();
+        } catch (RuntimeException $e) {
+            if ($e->getMessage() === 'Gateway error 404') {
+                throw new RuntimeException('The WhatsApp gateway on the server is an older version without this feature. Update wa-gateway and restart it (pm2 restart), or use the QR code.');
+            }
+            throw $e;
+        }
+    }
+
+    /**
      * @param  array|null  $media  ['base64' => ..., 'mimetype' => ..., 'filename' => ...]
      * @return array{id: string, jid: string, phone: string, timestamp: int}
      */
