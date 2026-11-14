@@ -56,9 +56,9 @@ class WhatsappLiteAdminTools implements ToolModule
         $leadId    = $int('Lead id, from list_leads, search_pipeline_leads, find_contact or walite_search_leads.');
         $fields    = [
             'name'              => $str('Label for the number, e.g. the employee or team name (max 120).'),
-            'user_id'           => $int('Employee who uses this number (from walite_account_form_options). Leave out for a shared number.'),
-            'pipeline_id'       => $int('Pipeline whose leads this number is matched to / creates leads in (from walite_account_form_options).'),
-            'new_lead_stage_id' => $int('Stage of that pipeline for leads created from new chats (from walite_account_form_options). Ignored if it is not a stage of pipeline_id.'),
+            'user_id'           => $int('Employee who uses this number (from walite_account_form_options). 0 = shared number (no employee).'),
+            'pipeline_id'       => $int('Pipeline where leads from NEW chats on this number are created (and whose lead a chat links to first). From walite_account_form_options. 0 = use the company default (walite_get_lead_settings).'),
+            'new_lead_stage_id' => $int('Stage of that pipeline for those new leads (from walite_account_form_options). 0 = its first stage. Ignored if it is not a stage of pipeline_id.'),
             'is_active'         => $bool('false pauses the number in the CRM without unlinking it.'),
         ];
 
@@ -96,7 +96,7 @@ class WhatsappLiteAdminTools implements ToolModule
                 'handler'     => fn (User $admin, array $args) => $this->createAccount($admin, $args),
             ],
             'walite_update_account' => [
-                'description' => 'Edit a WhatsApp Lite number. Only the fields you send change.',
+                'description' => 'Edit a WhatsApp Lite number: name, employee, on/off, and the pipeline + stage where leads from its new chats are created (same as "New leads from this number" on its Connect page). Only the fields you send change. For every number at once, set the company default with walite_update_lead_settings.',
                 'schema'      => $obj(['account_id' => $accountId] + $fields, ['account_id']),
                 'handler'     => fn (User $admin, array $args) => $this->updateAccount($admin, $args),
             ],
@@ -248,6 +248,9 @@ class WhatsappLiteAdminTools implements ToolModule
         $data = [];
         foreach ($keys as $k) {
             $data[$k] = array_key_exists($k, $args) ? $args[$k] : ($current?->{$k});
+            if ($k !== 'name') {
+                $data[$k] = (int) $data[$k] ?: null;   // 0 = none (company default / shared number / first stage)
+            }
         }
         $data['is_active'] = array_key_exists('is_active', $args) ? (bool) $args['is_active'] : ($current ? (bool) $current->is_active : true);
 

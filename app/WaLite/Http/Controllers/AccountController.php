@@ -157,8 +157,41 @@ class AccountController extends Controller
     public function connect(WaLiteAccount $account)
     {
         Access::abortUnlessAccount($account);
+        $adminId = Access::adminId();
+        $leadSettings = LeadSettings::get($adminId);
 
-        return view('walite.accounts.connect', ['account' => $account]);
+        return view('walite.accounts.connect', [
+            'account' => $account,
+            'canManage' => Access::canManageNumbers(),
+            'leadSettings' => $leadSettings,
+            'route' => CrmBridge::describeRoute($account, $leadSettings),   // where this number's new leads go now
+            'pipelines' => CrmBridge::pipelines($adminId),
+            'stages' => CrmBridge::stagesByPipeline($adminId),
+        ]);
+    }
+
+    /** Connect page: this number's own pipeline / stage for leads from new chats (empty = company default). */
+    public function leadRoute(Request $request, WaLiteAccount $account)
+    {
+        abort_unless(Access::canManageNumbers() && Access::canUseAccount($account), 403);
+        $data = $request->validate([
+            'pipeline_id' => 'nullable|integer',
+            'new_lead_stage_id' => 'nullable|integer',
+        ]);
+        $adminId = Access::adminId();
+        $pipelineId = (int) ($data['pipeline_id'] ?? 0) ?: null;
+        if ($pipelineId && ! array_key_exists($pipelineId, CrmBridge::pipelines($adminId))) {
+            abort(422, 'Unknown pipeline.');
+        }
+        $account->update([
+            'pipeline_id' => $pipelineId,
+            'new_lead_stage_id' => CrmBridge::stageInPipeline($data['new_lead_stage_id'] ?? null, $pipelineId),
+        ]);
+        $route = CrmBridge::describeRoute($account->fresh());
+
+        return redirect()->route('walite.accounts.connect', $account)->with('success', $route
+            ? 'Saved. New leads from this number go to '.$route['pipeline'].' › '.$route['stage'].'.'
+            : 'Saved.');
     }
 
     public function start(WaLiteAccount $account, GatewayClient $gateway)

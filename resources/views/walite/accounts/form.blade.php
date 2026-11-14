@@ -60,14 +60,15 @@
 </div>
 
 @if (! empty($stages))
+@php $stageLists = collect($stages)->map(fn ($list) => collect($list)->map(fn ($n, $sid) => [(string) $sid, $n])->values()); @endphp
 <script>
 (function () {
-    const stages = @json($stages);
+    // [[stage_id, name], ...] per pipeline: a plain object would list the stages by id, not in pipeline order
+    const stages = @json($stageLists);
     const current = @json((string) old('new_lead_stage_id', $account->new_lead_stage_id));
     const p = document.getElementById('wl-pipeline'), s = document.getElementById('wl-stage');
     const fill = () => {
-        const list = stages[p.value] || {};
-        s.innerHTML = '<option value="">— First stage / default —</option>' + Object.entries(list)
+        s.innerHTML = '<option value="">— First stage / default —</option>' + (stages[p.value] || [])
             .map(([id, name]) => `<option value="${id}" ${id === current ? 'selected' : ''}>${String(name).replace(/</g, '&lt;')}</option>`).join('');
     };
     p.addEventListener('change', fill);
