@@ -75,15 +75,15 @@
             Office / company numbers and history imported when a phone is linked never become leads.
         </div>
     </form>
+    @php $stageLists = collect($stages)->map(fn ($list) => collect($list)->map(fn ($n, $sid) => [(string) $sid, $n])->values()); @endphp
     <script>
     (function () {
-        const stages = @json($stages);
+        const stages = @json($stageLists);   // {pipeline_id: [[stage_id, name], ...]} in pipeline order
         const current = @json((string) ($ls['stage_id'] ?? ''));
         const p = document.getElementById('wl-ls-pipeline'), s = document.getElementById('wl-ls-stage');
         const fill = () => {
-            const list = stages[p.value] || {};
             s.disabled = !p.value;
-            s.innerHTML = '<option value="">— First stage —</option>' + Object.entries(list)
+            s.innerHTML = '<option value="">— First stage —</option>' + (stages[p.value] || [])
                 .map(([id, name]) => `<option value="${id}" ${id === current ? 'selected' : ''}>${String(name).replace(/</g, '&lt;')}</option>`).join('');
         };
         p.addEventListener('change', fill);

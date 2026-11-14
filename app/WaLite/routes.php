@@ -19,6 +19,7 @@ Route::prefix('walite')->name('walite.')->group(function () {
     Route::get('accounts/{account}/connect', [AccountController::class, 'connect'])->name('accounts.connect');
     Route::post('accounts/{account}/start', [AccountController::class, 'start'])->name('accounts.start');
     Route::post('accounts/{account}/pair', [AccountController::class, 'pair'])->name('accounts.pair');
+    Route::post('accounts/{account}/lead-route', [AccountController::class, 'leadRoute'])->name('accounts.lead-route');
     Route::get('accounts/{account}/status', [AccountController::class, 'status'])->name('accounts.status');
     Route::post('accounts/{account}/logout', [AccountController::class, 'logout'])->name('accounts.logout');
 

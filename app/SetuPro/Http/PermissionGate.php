@@ -19,6 +19,7 @@ class PermissionGate
         'walite.accounts.create' => 'whatsapp_lite.manage_numbers', 'walite.accounts.store' => 'whatsapp_lite.manage_numbers',
         'walite.accounts.edit' => 'whatsapp_lite.manage_numbers', 'walite.accounts.update' => 'whatsapp_lite.manage_numbers',
         'walite.accounts.destroy' => 'whatsapp_lite.manage_numbers', 'walite.accounts.lead-settings' => 'whatsapp_lite.manage_numbers',
+        'walite.accounts.lead-route' => 'whatsapp_lite.manage_numbers',
         'walite.accounts.*' => 'inbox.view',
         'walite.templates.store' => 'whatsapp_lite.templates', 'walite.templates.update' => 'whatsapp_lite.templates',
         'walite.templates.destroy' => 'whatsapp_lite.templates', 'walite.templates.ai' => 'whatsapp_lite.templates',

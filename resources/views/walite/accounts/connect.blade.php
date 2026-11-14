@@ -56,6 +56,70 @@
         </div>
         @endif
     </div>
+
+    {{-- Where leads from new chats on this number go --}}
+    <div class="card mt-3" id="wl-lead-route">
+        <div class="card-body">
+            <div class="d-flex flex-wrap align-items-center gap-2 mb-2">
+                <h6 class="mb-0"><i class="fa-solid fa-user-plus text-success"></i> New leads from this number</h6>
+                <span class="small text-muted">When a number that is not in the CRM yet messages {{ $account->name }}, a lead is created here.</span>
+            </div>
+            @if (! $leadSettings['enabled'])
+                <div class="alert alert-warning small py-2 mb-2">
+                    New-chat leads are switched off for the company. Turn them on in
+                    <a href="{{ route('walite.accounts.index') }}#wl-lead-settings">Linked numbers → Leads from new chats</a>.
+                </div>
+            @endif
+            <div class="small mb-2">
+                Now:
+                @if ($route)
+                    <b>{{ $route['pipeline'] }}</b> › <b>{{ $route['stage'] }}</b> <span class="text-muted">({{ $route['why'] }})</span>
+                @else
+                    <span class="text-danger">this company has no pipeline with a stage, so no lead can be created. Add a pipeline first.</span>
+                @endif
+            </div>
+            @if ($canManage)
+                <form method="POST" action="{{ route('walite.accounts.lead-route', $account) }}" class="row g-2 align-items-end">
+                    @csrf
+                    <div class="col-md-5">
+                        <label class="form-label small mb-1" for="wl-lr-pipeline">Pipeline</label>
+                        <select name="pipeline_id" class="form-select form-select-sm" id="wl-lr-pipeline">
+                            <option value="">— Company default —</option>
+                            @foreach ($pipelines as $id => $name)
+                                <option value="{{ $id }}" {{ (string) $account->pipeline_id === (string) $id ? 'selected' : '' }}>{{ $name }}</option>
+                            @endforeach
+                        </select>
+                    </div>
+                    <div class="col-md-4">
+                        <label class="form-label small mb-1" for="wl-lr-stage">Stage</label>
+                        <select name="new_lead_stage_id" class="form-select form-select-sm" id="wl-lr-stage"></select>
+                    </div>
+                    <div class="col-md-3">
+                        <button class="btn btn-sm btn-primary w-100"><i class="fa-solid fa-check"></i> Save</button>
+                    </div>
+                    <div class="col-12 form-text mt-1">
+                        "Company default" uses the pipeline chosen on <a href="{{ route('walite.accounts.index') }}">Linked numbers</a>
+                        (else the employee's pipeline, else the master pipeline). A number that already has a lead keeps it; nothing new is created for it.
+                    </div>
+                </form>
+                @php $stageLists = collect($stages)->map(fn ($list) => collect($list)->map(fn ($n, $sid) => [(string) $sid, $n])->values()); @endphp
+                <script>
+                (function () {
+                    const stages = @json($stageLists);   // {pipeline_id: [[stage_id, name], ...]} in pipeline order
+                    const current = @json((string) $account->new_lead_stage_id);
+                    const p = document.getElementById('wl-lr-pipeline'), s = document.getElementById('wl-lr-stage');
+                    const fill = () => {
+                        s.disabled = !p.value;
+                        s.innerHTML = '<option value="">' + (p.value ? '— First stage —' : '— As the company default —') + '</option>' + (stages[p.value] || [])
+                            .map(([id, name]) => `<option value="${id}" ${id === current ? 'selected' : ''}>${String(name).replace(/</g, '&lt;')}</option>`).join('');
+                    };
+                    p.addEventListener('change', fill);
+                    fill();
+                })();
+                </script>
+            @endif
+        </div>
+    </div>
 </div>
 
 <script>
