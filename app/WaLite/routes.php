@@ -10,6 +10,7 @@ use Illuminate\Support\Facades\Route;
 // Loaded by WaLiteServiceProvider inside config('walite.middleware') (web + auth).
 Route::prefix('walite')->name('walite.')->group(function () {
     Route::get('accounts', [AccountController::class, 'index'])->name('accounts.index');
+    Route::post('accounts/lead-settings', [AccountController::class, 'leadSettings'])->name('accounts.lead-settings');
     Route::get('accounts/create', [AccountController::class, 'create'])->name('accounts.create');
     Route::post('accounts', [AccountController::class, 'store'])->name('accounts.store');
     Route::get('accounts/{account}/edit', [AccountController::class, 'edit'])->name('accounts.edit');
@@ -17,6 +18,7 @@ Route::prefix('walite')->name('walite.')->group(function () {
     Route::delete('accounts/{account}', [AccountController::class, 'destroy'])->name('accounts.destroy');
     Route::get('accounts/{account}/connect', [AccountController::class, 'connect'])->name('accounts.connect');
     Route::post('accounts/{account}/start', [AccountController::class, 'start'])->name('accounts.start');
+    Route::post('accounts/{account}/pair', [AccountController::class, 'pair'])->name('accounts.pair');
     Route::get('accounts/{account}/status', [AccountController::class, 'status'])->name('accounts.status');
     Route::post('accounts/{account}/logout', [AccountController::class, 'logout'])->name('accounts.logout');
 

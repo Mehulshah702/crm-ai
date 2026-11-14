@@ -60,6 +60,7 @@ class McpServer
             'serverInfo'      => ['name' => 'setucrm-mcp', 'version' => '1.0.0'],
             'instructions'    => 'Each tool call operates on exactly one SetuCRM admin account. Call list_admins to see the accounts available, and every other tool call must pass admin_email to choose which one. '
                 . 'The tools mirror the admin sidebar (dashboard, contacts, data source, pipelines and leads, follow-ups and reminders, rules and automation, templates, bulk actions, users and settings). '
+                . 'WhatsApp Lite (the QR-linked WhatsApp numbers) has walite_* tools: numbers and linking a new one (walite_connect_number), the inbox per number, conversations by phone, sending / editing / deleting messages, leads from new chats (walite_get_lead_settings), templates, Salesbots and broadcasts; WhatsApp groups use groups_* and walite_*group* tools. '
                 . 'Look ids up with the list_/get_/find_ tools before writing; update_ tools change only the fields you send; deleting many records, or re-sending messages, needs confirm:true.',
         ];
     }
@@ -75,9 +76,10 @@ class McpServer
 
         try {
             $data = $this->registry->call($name, $args, $admin, $isMaster);
+            $images = $this->takeImages($data);
 
             return [
-                'content'           => [['type' => 'text', 'text' => json_encode($data, JSON_PRETTY_PRINT | JSON_UNESCAPED_SLASHES)]],
+                'content'           => [['type' => 'text', 'text' => json_encode($data, JSON_PRETTY_PRINT | JSON_UNESCAPED_SLASHES)], ...$images],
                 'structuredContent' => $data,
                 'isError'           => false,
             ];
@@ -92,6 +94,23 @@ class McpServer
 
             return $this->toolError($message);
         }
+    }
+
+    /**
+     * A tool may return pictures (e.g. a WhatsApp QR code) under "_images" as data: URIs.
+     * They go out as MCP image content instead of as long base64 text.
+     */
+    private function takeImages(array &$data): array
+    {
+        $blocks = [];
+        foreach ((array) ($data['_images'] ?? []) as $uri) {
+            if (is_string($uri) && preg_match('#^data:(image/[a-z0-9.+-]+);base64,([A-Za-z0-9+/=]+)$#i', $uri, $m)) {
+                $blocks[] = ['type' => 'image', 'data' => $m[2], 'mimeType' => strtolower($m[1])];
+            }
+        }
+        unset($data['_images']);
+
+        return $blocks;
     }
 
     private function toolError(string $message): array

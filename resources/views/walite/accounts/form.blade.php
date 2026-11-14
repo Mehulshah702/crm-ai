@@ -31,12 +31,12 @@
         <div class="mb-3">
             <label class="form-label">Pipeline</label>
             <select name="pipeline_id" class="form-select" id="wl-pipeline">
-                <option value="">— None —</option>
+                <option value="">— Company default (Linked numbers → Leads from new chats) —</option>
                 @foreach ($pipelines as $id => $name)
                     <option value="{{ $id }}" {{ (string) old('pipeline_id', $account->pipeline_id) === (string) $id ? 'selected' : '' }}>{{ $name }}</option>
                 @endforeach
             </select>
-            <div class="form-text">When a number has leads in several pipelines, the chat links to the lead in this pipeline first.</div>
+            <div class="form-text">New numbers that message this WhatsApp become leads in this pipeline. When a number has leads in several pipelines, the chat links to the lead in this pipeline first.</div>
         </div>
 
         @if (! empty($stages))

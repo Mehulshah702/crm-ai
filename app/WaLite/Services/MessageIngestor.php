@@ -135,7 +135,13 @@ class MessageIngestor
         return $chat;
     }
 
-    public function linkLead(WaLiteChat $chat, WaLiteAccount $account, bool $allowCreate = false): void
+    /**
+     * Link the chat to the number's lead. With $allowCreate a new number gets a lead
+     * (see LeadSettings / CrmBridge::newLeadRoute for where it goes).
+     *
+     * @param  string  $direction  'in' (they wrote first) or 'out' (we did)
+     */
+    public function linkLead(WaLiteChat $chat, WaLiteAccount $account, bool $allowCreate = false, string $direction = 'in'): void
     {
         // v5: office / company people are colleagues, never leads
         if (class_exists(\App\SetuGroups\Services\Office::class) && \App\SetuGroups\Services\Office::is((int) $account->admin_id, $chat->phone_key)) {
@@ -143,7 +149,7 @@ class MessageIngestor
         }
         $lead = CrmBridge::findLeadForPhone($chat->phone_key, $account);
         if (! $lead && $allowCreate && $chat->phone) {
-            $lead = CrmBridge::createLead($account, $chat->phone, $chat->name);
+            $lead = CrmBridge::createLead($account, $chat->phone, $chat->name, ['direction' => $direction]);
         }
         if ($lead) {
             $chat->lead_id = $lead->id;
@@ -173,8 +179,9 @@ class MessageIngestor
             }
 
             $chat = $this->chatFor($account, $m['jid'], $m['phone'] ?? null, $m['push_name'] ?? null, $fromMe);
-            if (! $chat->lead_id && ! $history && ! $fromMe && config('walite.auto_create_leads')) {
-                $this->linkLead($chat, $account, true);
+            // A new number becomes a lead (history imports never do; numbers we write to first only when switched on).
+            if (! $chat->lead_id && ! $history && LeadSettings::shouldCreate($account, $fromMe, $chat->phone_key)) {
+                $this->linkLead($chat, $account, true, $fromMe ? 'out' : 'in');
             }
 
             $sentAt = Carbon::createFromTimestamp((int) ($m['timestamp'] ?? time()));
@@ -238,6 +245,9 @@ class MessageIngestor
     {
         return DB::transaction(function () use ($account, $sent, $text, $upload, $userId) {
             $chat = $this->chatFor($account, $sent['jid'], $sent['phone'] ?? null, null, true);
+            if (! $chat->lead_id && LeadSettings::shouldCreate($account, true, $chat->phone_key)) {
+                $this->linkLead($chat, $account, true, 'out');
+            }
             $message = WaLiteMessage::where('account_id', $account->id)->where('wa_message_id', $sent['id'])->lockForUpdate()->first();
             $isNew = ! $message;
             $message = $message ?: new WaLiteMessage([

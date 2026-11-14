@@ -7,6 +7,7 @@ use App\WaLite\Models\WaLiteMessage;
 use App\WaLite\Services\Access;
 use App\WaLite\Services\CrmBridge;
 use App\WaLite\Services\GatewayClient;
+use App\WaLite\Services\LeadSettings;
 use Illuminate\Http\Request;
 use Illuminate\Routing\Controller;
 use Illuminate\Support\Facades\Storage;
@@ -17,13 +18,45 @@ class AccountController extends Controller
     public function index()
     {
         $accounts = Access::accounts()->orderBy('name')->get();
+        $leadSettings = LeadSettings::get(Access::adminId());
 
         return view('walite.accounts.index', [
             'accounts' => $accounts,
             'isAdmin' => Access::canManageNumbers(),
             'users' => CrmBridge::users(Access::adminId()),
             'pipelines' => CrmBridge::pipelines(Access::adminId()),
+            'stages' => CrmBridge::stagesByPipeline(Access::adminId()),
+            'leadSettings' => $leadSettings,
+            // where each number's new leads go (its own pipeline, else the company default, …)
+            'routes' => $accounts->mapWithKeys(fn ($a) => [$a->id => CrmBridge::describeRoute($a, $leadSettings)]),
         ]);
+    }
+
+    /** "Leads from new chats": company default pipeline / stage and on-off switches. */
+    public function leadSettings(Request $request)
+    {
+        abort_unless(Access::canManageNumbers(), 403);
+        $data = $request->validate([
+            'pipeline_id' => 'nullable|integer',
+            'stage_id' => 'nullable|integer',
+            'assign_to' => 'nullable|integer',
+        ]);
+        $adminId = Access::adminId();
+        if (! empty($data['pipeline_id']) && ! array_key_exists((int) $data['pipeline_id'], CrmBridge::pipelines($adminId))) {
+            abort(422, 'Unknown pipeline.');
+        }
+        if (! empty($data['assign_to']) && ! array_key_exists((int) $data['assign_to'], CrmBridge::users($adminId))) {
+            abort(422, 'Unknown employee.');
+        }
+        LeadSettings::put($adminId, [
+            'enabled' => $request->boolean('enabled'),
+            'outgoing' => $request->boolean('outgoing'),
+            'pipeline_id' => $data['pipeline_id'] ?? null,
+            'stage_id' => CrmBridge::stageInPipeline($data['stage_id'] ?? null, $data['pipeline_id'] ?? null),
+            'assign_to' => $data['assign_to'] ?? null,
+        ], (int) auth()->id());
+
+        return redirect()->route('walite.accounts.index')->with('success', 'Saved. New WhatsApp numbers now become leads as shown in the "New leads go to" column.');
     }
 
     public function create()
@@ -148,6 +181,21 @@ class AccountController extends Controller
         }
     }
 
+    /** Link with a phone number instead of a QR: the employee types the returned code in WhatsApp. */
+    public function pair(Request $request, WaLiteAccount $account, GatewayClient $gateway)
+    {
+        Access::abortUnlessAccount($account);
+        $phone = CrmBridge::digits((string) $request->input('phone'));
+        if (strlen($phone) < 8 || strlen($phone) > 15) {
+            return response()->json(['error' => 'Type the WhatsApp number with country code, e.g. 91 98765 43210.'], 422);
+        }
+        try {
+            return response()->json($this->sync($account, $gateway->pair($account, $phone)));
+        } catch (\Throwable $e) {
+            return response()->json(['error' => $e->getMessage()], 502);
+        }
+    }
+
     public function logout(WaLiteAccount $account, GatewayClient $gateway)
     {
         Access::abortUnlessAccount($account);
@@ -189,6 +237,7 @@ class AccountController extends Controller
             'label' => $account->statusLabel(),
             'color' => $account->statusColor(),
             'qr' => $info['qr'] ?? null,
+            'pairing_code' => $info['pairing_code'] ?? null,
             'phone' => $account->phone,
             'wa_name' => $account->wa_name,
         ];

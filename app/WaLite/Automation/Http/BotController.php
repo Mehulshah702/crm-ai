@@ -173,6 +173,8 @@ class BotController extends Controller
             abort(response()->json(['message' => 'Pick at least one stage for the trigger.'], 422));
         }
         $allowed = ['type', 'text', 'template_id', 'branches', 'else_to', 'timeout_minutes', 'timeout_to', 'minutes', 'tags', 'stage_id', 'user_id', 'due_minutes', 'to'];
+        // Clean the steps as posted, not $d['steps']: validate() keeps only each step's validated
+        // "type" (Laravel drops unvalidated array keys), which lost every step's text and branches.
         $d['steps'] = array_map(function ($s) {
             $s = array_intersect_key((array) $s, array_flip(['type', 'text', 'template_id', 'branches', 'else_to', 'timeout_minutes', 'timeout_to', 'minutes', 'tags', 'stage_id', 'user_id', 'due_minutes', 'to']));
             if (isset($s['text'])) {
@@ -183,7 +185,7 @@ class BotController extends Controller
             }
 
             return $s;
-        }, array_values($d['steps']));
+        }, array_values((array) $request->input('steps', [])));
         $d['stop_on_human_reply'] = (bool) ($d['stop_on_human_reply'] ?? true);
         $d['is_active'] = (bool) ($d['is_active'] ?? false);
         unset($allowed);

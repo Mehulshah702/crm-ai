@@ -89,11 +89,15 @@ return [
     |----------------------------------------------------------------------
     | New chats from unknown numbers
     |----------------------------------------------------------------------
-    | When on, a message from a number with no lead creates a contact + lead
-    | in the account's pipeline (first stage, or the stage chosen on the
-    | account), assigned to the account's employee. Messages imported from
-    | history never create leads. When off, the chat shows as "Not linked"
-    | in the Inbox and the employee links it by hand.
+    | When on, a message from a number with no lead creates a lead (and a
+    | contact, unless one already has the number), assigned to the account's
+    | employee. Where it goes (CrmBridge::newLeadRoute): the account's own
+    | pipeline and "stage for new leads", else the company default set on
+    | WhatsApp Lite → Linked numbers ("Leads from new chats", which can also
+    | switch this off per company or add numbers we message first), else the
+    | employee's pipeline, else the master pipeline — first stage unless one
+    | was chosen. Messages imported from history never create leads. When off,
+    | the chat shows as "Not linked" in the Inbox and is linked by hand.
     */
     'auto_create_leads' => env('WALITE_AUTO_CREATE_LEADS', true),
 

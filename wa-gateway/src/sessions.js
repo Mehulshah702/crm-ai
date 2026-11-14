@@ -58,6 +58,7 @@ class Session {
     this.sock = null;
     this.status = 'idle';
     this.qr = null;
+    this.pairing = null; // { phone, code, at } while linking by phone number
     this.qrAttempts = 0;
     this.me = null;
     this.reconnectDelay = 2000;
@@ -69,7 +70,67 @@ class Session {
   }
 
   info() {
-    return { id: this.id, status: this.status, qr: this.status === 'qr' ? this.qr : null, phone: this.me?.phone || null, name: this.me?.name || null };
+    return {
+      id: this.id,
+      status: this.status,
+      qr: this.status === 'qr' ? this.qr : null,
+      pairing_code: this.status === 'qr' && this.pairing ? this.pairing.code : null,
+      phone: this.me?.phone || null,
+      name: this.me?.name || null,
+    };
+  }
+
+  /**
+   * Link with a phone number instead of a QR code: returns an 8-character code the employee types in
+   * WhatsApp → Linked devices → Link a device → "Link with phone number instead".
+   */
+  async pair(phone) {
+    const digits = digitsOnly(phone);
+    if (digits.length < 8 || digits.length > 15) {
+      const err = new Error('Give the WhatsApp number to link, with country code (e.g. 919876543210).');
+      err.status = 422;
+      throw err;
+    }
+    if (this.status === 'connected') {
+      const err = new Error('This account is already connected.');
+      err.status = 409;
+      throw err;
+    }
+    if (['qr_timeout', 'logged_out', 'idle'].includes(this.status)) {
+      this.qrAttempts = 0;
+      this.status = 'idle';
+    }
+    this.pairing = null;
+    await this.start();
+    // WhatsApp is ready to pair once it offers the first QR code.
+    const deadline = Date.now() + 25000;
+    while (this.status !== 'qr' && this.status !== 'connected' && Date.now() < deadline) {
+      await new Promise((r) => setTimeout(r, 250));
+    }
+    if (this.status === 'connected') return this.info();
+    if (this.status !== 'qr' || !this.sock) {
+      const err = new Error('WhatsApp did not get ready to link in time. Try again.');
+      err.status = 504;
+      throw err;
+    }
+    const code = await this.sock.requestPairingCode(digits);
+    this.pairing = { phone: digits, code, at: Date.now() };
+    this.qrAttempts = 0; // give the employee the full time to type the code
+    logger.info({ session: this.id }, 'pairing code issued');
+    return this.info();
+  }
+
+  /** Whether a number has WhatsApp, and its chat id. */
+  async checkNumber(phone) {
+    this.requireConnected();
+    const digits = digitsOnly(phone);
+    if (digits.length < 8 || digits.length > 15) {
+      const err = new Error('Invalid phone number.');
+      err.status = 422;
+      throw err;
+    }
+    const [result] = (await this.sock.onWhatsApp(digits)) || [];
+    return { phone: digits, exists: !!result?.exists, jid: result?.exists ? result.jid : null };
   }
 
   setStatus(status, extra = {}) {
@@ -177,6 +238,7 @@ class Session {
     }
     if (connection === 'open') {
       this.qr = null;
+      this.pairing = null;
       this.qrAttempts = 0;
       this.reconnectDelay = 2000;
       const user = this.sock?.user;
@@ -428,6 +490,7 @@ class Session {
     fs.rmSync(this.authDir, { recursive: true, force: true });
     this.me = null;
     this.qr = null;
+    this.pairing = null;
     this.setStatus('logged_out', { reason: 'crm' });
   }
 }
