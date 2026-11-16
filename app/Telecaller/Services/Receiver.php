@@ -60,12 +60,18 @@ class Receiver
 
         $data = (array) ($this->envelope['data'] ?? []);
         $agent = $data['call']['agent'] ?? $data['lead']['assigned_to'] ?? $data['task']['assigned_to'] ?? null;
-        $admin = Workspace::admin($this->envelope['company'] ?? null, $agent);
+        $customer = $data['call']['customer']['number'] ?? $data['lead']['phone'] ?? $data['task']['number'] ?? null;
+        $admin = Workspace::admin($this->envelope['company'] ?? null, $agent, $customer);
         if (! $admin) {
+            $company = $this->envelope['company']['name'] ?? 'This Telecaller company';
             $email = $this->envelope['company']['setucrm_admin_email'] ?? null;
+            $key = Workspace::phoneKey($customer);
+            $several = $key ? Workspace::workspacesWithNumber($key)->count() : 0;
             throw new Refusal($email
-                ? "No SetuCRM account has the email {$email}. Fix the company's SetuCRM admin email in Telecaller, then retry."
-                : 'This Telecaller company has no SetuCRM admin email. Set it on Companies → Edit in Telecaller, then retry.');
+                ? "No SetuCRM account has the email {$email}. Fix {$company}'s SetuCRM admin email in Telecaller, then retry."
+                : "{$company} has no SetuCRM admin email in Telecaller, the caller's phone is not a SetuCRM user, and "
+                    .($several > 1 ? "{$several} SetuCRM accounts have the number {$key}" : 'no SetuCRM account has the number '.($key ?? '?'))
+                    .'. Set the company\'s SetuCRM admin email on Companies → Edit in Telecaller, then retry.');
         }
         $this->admin = $admin;
         $this->settings = TelecallerSetting::forAdmin($admin->id);
@@ -581,6 +587,9 @@ class Receiver
         $sourceId = Source::firstOrCreate(['admin_id' => $this->admin->id, 'name' => 'Telecaller'], ['created_by' => $this->admin->id])->id;
 
         $contactId = $this->contactIdsFor($key)->first();
+        if ($contactId && ($known = Contact::whereKey($contactId)->value('name')) && ! $this->isPlaceholder($known) && strtolower($label) === '+91 '.$key) {
+            $label = $known;     // a contact SetuCRM already knows by name, without an open lead yet
+        }
         if (! $contactId) {
             $contact = Contact::create(['name' => mb_substr($label, 0, 250), 'admin_id' => $this->admin->id, 'created_by' => $owner?->id ?? $this->admin->id, 'source_id' => $sourceId]);
             ContactCompanyPhone::create(['contact_id' => $contact->id, 'phone' => '+91'.$key, 'type' => 'Personal']);
