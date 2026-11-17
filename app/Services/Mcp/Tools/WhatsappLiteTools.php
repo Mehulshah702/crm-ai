@@ -4,6 +4,7 @@ namespace App\Services\Mcp\Tools;
 
 use App\Exceptions\McpToolException;
 use App\Models\User;
+use App\SetuGroups\Services\GroupIngestor;
 use App\SetuGroups\Services\Groups;
 use App\Services\Mcp\ToolModule;
 use App\Services\Mcp\Tools\Concerns\ActsAsAdmin;
@@ -177,6 +178,14 @@ class WhatsappLiteTools implements ToolModule
                 'description' => 'Read the messages of a shared WhatsApp group, newest first, with the sender of each.',
                 'schema'      => $obj(['group_id' => $int('From walite_list_groups.')] + $page, ['group_id']),
                 'handler'     => fn (User $admin, array $args) => $this->listGroupMessages($admin, $args),
+            ],
+            'walite_get_media' => [
+                'description' => 'Get the photo, PDF or other file of a WhatsApp Lite message (a group message from walite_list_group_messages, or a chat message from walite_list_messages) as base64, e.g. to read a bilty photo. Only messages with has_media:true have a file. Files over 16 MB are refused.',
+                'schema'      => $obj([
+                    'message_id' => $int('The message id.'),
+                    'source'     => ['type' => 'string', 'enum' => ['group', 'chat'], 'description' => 'group (default) for walite_list_group_messages ids, chat for walite_list_messages ids.'],
+                ], ['message_id']),
+                'handler'     => fn (User $admin, array $args) => $this->getMedia($admin, $args),
             ],
             'walite_edit_group_message' => [
                 'description' => 'Change the text of a group message that one of our WhatsApp Lite numbers sent. Only our own text messages, within about 15 minutes of sending (WhatsApp\'s rule). Members see "Edited".',
@@ -879,10 +888,55 @@ class WhatsappLiteTools implements ToolModule
             'type'       => $m->type,
             'text'       => ($m->revoked_at ?? null) ? null : $m->body,
             'file_name'  => $m->media_name,
+            'has_media'  => (bool) (($m->media_path ?? null) || ($m->media_pending ?? false)),
+            'media_mime' => $m->media_mime ?? null,
             'status'     => $m->status,
             'edited'     => (bool) ($m->edited_at ?? null),
             'deleted'    => (bool) ($m->revoked_at ?? null),
             'sent_at'    => $m->sent_at ? Carbon::parse($m->sent_at)->toIso8601String() : null,
+        ];
+    }
+
+    /** The file of a group or chat message, as base64 (MCP callers cannot use the browser media routes). */
+    private function getMedia(User $admin, array $args): array
+    {
+        $id = (int) ($args['message_id'] ?? 0);
+        if (($args['source'] ?? 'group') === 'chat') {
+            $m = WaLiteMessage::whereIn('account_id', $this->accountIds($admin))->find($id)
+                ?? throw new McpToolException("message_id {$id} was not found. Use walite_list_messages.");
+            $path = $m->media_path;
+            $mime = $m->media_mime;
+            $name = $m->media_name;
+        } else {
+            $m = DB::table('walite_group_messages')->where('id', $id)->first()
+                ?? throw new McpToolException("message_id {$id} was not found. Use walite_list_group_messages.");
+            $this->group($admin, $m->group_id);   // the group must be shared into this tenant's CRM
+            if (! $m->media_path && $m->media_pending) {
+                app(GroupIngestor::class)->fetchMedia((int) $m->id);
+                $m = DB::table('walite_group_messages')->where('id', $id)->first();
+            }
+            $path = $m->media_path;
+            $mime = $m->media_mime;
+            $name = $m->media_name;
+        }
+        if (! $path) {
+            throw new McpToolException("Message {$id} has no file, or WhatsApp no longer has it.");
+        }
+        $disk = Storage::disk(config('walite.media_disk', 'local'));
+        if (! $disk->exists($path)) {
+            throw new McpToolException("The file of message {$id} is no longer stored.");
+        }
+        $size = $disk->size($path);
+        if ($size > self::MAX_FILE_KB * 1024) {
+            throw new McpToolException("The file of message {$id} is larger than 16 MB.");
+        }
+
+        return [
+            'message_id' => $id,
+            'file_name'  => $name ?: basename($path),
+            'mime'       => $mime ?: 'application/octet-stream',
+            'size'       => $size,
+            'base64'     => base64_encode($disk->get($path)),
         ];
     }
 
