@@ -24,7 +24,7 @@ class LoginController extends Controller
      */
     public function login(LoginRequest $request): RedirectResponse
     {
-        if (Auth::attempt($request->only('email', 'password'), $request->boolean('rememberMe'))) {
+        if (Auth::attempt($request->only('email', 'password'), true)) {
             $request->session()->regenerate();
 
             if (auth()->user()->is_super_admin) {

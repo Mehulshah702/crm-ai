@@ -73,14 +73,6 @@
                   </span>
                 @enderror
               </div>
-              <div class="mb-4">
-                <div class="d-flex justify-content-between">
-                  <div class="form-check mb-0">
-                    <input class="form-check-input" type="checkbox" name="rememberMe" id="rememberMe" {{ old('rememberMe') ? 'checked' : '' }}>
-                    <label class="form-check-label" for="rememberMe"> Remember Me </label>
-                  </div>
-                </div>
-              </div>
               <div class="mb-3">
                 <button type="submit" class="btn btn-primary waves-effect waves-light w-100">Login</button>
               </div>
