@@ -41,3 +41,7 @@ Route::middleware('auth:sanctum')->get('/user', function (Request $request) {
 Route::post('/mcp/{slug}', 'App\Http\Controllers\Api\McpController@handle')
     ->middleware('mcp.auth')
     ->name('mcp.handle');
+
+// Leads REST API — public on purpose (no auth). Optional ?admin_id= narrows it to one tenant.
+// GET /api/v1/leads?page=1&per_page=25 — newest created first, full contact included.
+Route::get('/v1/leads', 'App\Http\Controllers\Api\LeadApiController@index')->name('api.leads.index');
