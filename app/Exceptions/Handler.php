@@ -27,4 +27,13 @@ class Handler extends ExceptionHandler
             //
         });
     }
+
+    /**
+     * API callers always get JSON errors (401, 422, ...), never a redirect to
+     * the login page, even when they don't send "Accept: application/json".
+     */
+    protected function shouldReturnJson($request, Throwable $e): bool
+    {
+        return parent::shouldReturnJson($request, $e) || $request->is('api/*');
+    }
 }
