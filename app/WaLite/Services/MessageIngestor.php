@@ -196,6 +196,11 @@ class MessageIngestor
                 'is_history' => $history,
                 'sent_at' => $sentAt,
             ]);
+            if (! empty($m['quoted']['id'])) {
+                $message->quoted_wa_id = substr((string) $m['quoted']['id'], 0, 100);
+                $message->quoted_type = isset($m['quoted']['type']) ? substr((string) $m['quoted']['type'], 0, 20) : null;
+                $message->quoted_text = isset($m['quoted']['text']) ? mb_substr((string) $m['quoted']['text'], 0, 2000) : null;
+            }
             if (! empty($m['media'])) {
                 $media = (array) $m['media'];
                 $message->media_mime = $media['mimetype'] ?? null;

@@ -119,7 +119,7 @@ class WhatsappLiteTools implements ToolModule
                 'handler'     => fn (User $admin, array $args) => $this->getChat($admin, $args),
             ],
             'walite_list_messages' => [
-                'description' => 'Read a WhatsApp conversation, newest first. By chat_id, or by phone: with phone the person\'s chats on ALL our numbers are read together (each message says which number) unless account_id picks one. Page back with before_id, poll with after_id. mark_read clears the unread counters.',
+                'description' => 'Read a WhatsApp conversation, newest first. By chat_id, or by phone: with phone the person\'s chats on ALL our numbers are read together (each message says which number) unless account_id picks one. Page back with before_id, poll with after_id. mark_read clears the unread counters. A swipe-reply has reply_to: the earlier message it answers (message_id, type, text, has_media), so a reply to a photo or file can be understood.',
                 'schema'      => $obj([
                     'chat_id'    => $int('From walite_list_chats.'),
                     'phone'      => $str('The contact\'s phone number, instead of chat_id.'),
@@ -175,7 +175,7 @@ class WhatsappLiteTools implements ToolModule
                 'handler'     => fn (User $admin, array $args) => $this->sendGroupMessage($admin, $args),
             ],
             'walite_list_group_messages' => [
-                'description' => 'Read the messages of a shared WhatsApp group, newest first, with the sender of each.',
+                'description' => 'Read the messages of a shared WhatsApp group, newest first, with the sender of each. A swipe-reply has reply_to: the earlier message it answers (message_id, sender, type, text, has_media - fetch its file with walite_get_media).',
                 'schema'      => $obj(['group_id' => $int('From walite_list_groups.')] + $page, ['group_id']),
                 'handler'     => fn (User $admin, array $args) => $this->listGroupMessages($admin, $args),
             ],
@@ -687,7 +687,32 @@ class WhatsappLiteTools implements ToolModule
             'deleted'    => (bool) $m->revoked_at,
             'history'    => (bool) $m->is_history ?: null,
             'sent_at'    => $m->sent_at?->toIso8601String(),
+            'reply_to'   => $this->replyTo('walite_messages', 'chat_id', (int) $m->chat_id, $m),
         ], fn ($v) => $v !== null);
+    }
+
+    /**
+     * The earlier message a swipe-reply answers: our message_id when we have it (so its photo / PDF can be fetched
+     * with walite_get_media), plus its type and text as WhatsApp quoted it. Null for a normal message.
+     */
+    private function replyTo(string $table, string $scope, int $scopeId, object $m): ?array
+    {
+        if (empty($m->quoted_wa_id ?? null)) {
+            return null;
+        }
+        $q = DB::table($table)->where($scope, $scopeId)->where('wa_message_id', $m->quoted_wa_id)->first();
+
+        return array_filter([
+            'message_id' => $q ? (int) $q->id : null,
+            'from_me'    => $q ? (bool) $q->from_me : null,
+            'sender_phone' => $q->sender_phone ?? null,
+            'type'       => $q->type ?? ($m->quoted_type ?? null),
+            'text'       => $q ? (($q->revoked_at ?? null) ? null : $q->body) : ($m->quoted_text ?? null),
+            'quoted_text' => $m->quoted_text ?? null,
+            'has_media'  => $q ? (bool) (($q->media_path ?? null) || ($q->media_pending ?? false)) : null,
+            'file_name'  => $q->media_name ?? null,
+            'sent_at'    => ($q && $q->sent_at) ? Carbon::parse($q->sent_at)->toIso8601String() : null,
+        ], fn ($v) => $v !== null) ?: null;
     }
 
     /* ---------------- Groups ---------------- */
@@ -894,7 +919,7 @@ class WhatsappLiteTools implements ToolModule
             'edited'     => (bool) ($m->edited_at ?? null),
             'deleted'    => (bool) ($m->revoked_at ?? null),
             'sent_at'    => $m->sent_at ? Carbon::parse($m->sent_at)->toIso8601String() : null,
-        ];
+        ] + array_filter(['reply_to' => $this->replyTo('walite_group_messages', 'group_id', (int) $m->group_id, $m)]);
     }
 
     /** The file of a group or chat message, as base64 (MCP callers cannot use the browser media routes). */

@@ -318,6 +318,20 @@ class Session {
       media: null,
     };
 
+    // A swipe-reply ("reply" to an earlier message, photo or file): keep which message it answers.
+    const ctx = (inner && typeof inner === 'object' && inner.contextInfo) || null;
+    if (ctx?.stanzaId) {
+      const qm = normalizeMessageContent(ctx.quotedMessage);
+      const qt = qm ? getContentType(qm) : null;
+      const qi = (qt && qm[qt] && typeof qm[qt] === 'object') ? qm[qt] : {};
+      out.quoted = {
+        id: ctx.stanzaId,
+        participant: ctx.participant || null,
+        type: qt ? (MEDIA_TYPES[qt] || 'text') : null,
+        text: qt === 'conversation' ? qm.conversation : (qi.text || qi.caption || qi.fileName || null),
+      };
+    }
+
     if (group) {
       out.group_jid = jid;
       out.sender_jid = key.fromMe ? null : (key.participant || null);
