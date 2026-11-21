@@ -5,6 +5,7 @@ namespace App\Http\Controllers\Auth;
 use App\Http\Controllers\Controller;
 use App\Http\Requests\Auth\LoginRequest;
 use App\Models\User;
+use App\Services\SuperAdminLoginToken;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Auth;
@@ -28,6 +29,8 @@ class LoginController extends Controller
             $request->session()->regenerate();
 
             if (auth()->user()->is_super_admin) {
+                SuperAdminLoginToken::issue(auth()->user());
+
                 return redirect()->route('superadmin.dashboard');
             }
 
@@ -44,6 +47,8 @@ class LoginController extends Controller
      */
     public function logout(Request $request): RedirectResponse
     {
+        SuperAdminLoginToken::revoke($request);
+
         Auth::logout();
 
         $request->session()->invalidate();

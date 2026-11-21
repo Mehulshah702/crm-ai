@@ -110,6 +110,11 @@ return [
     |
     */
 
+    /*
+    | Minutes a super admin login token stays in the cache (auto login).
+    */
+    'superadmin_token_lifetime' => env('SUPERADMIN_TOKEN_LIFETIME', 60 * 24 * 30),
+
     'password_timeout' => 10800,
 
 ];
