@@ -4,6 +4,7 @@ namespace App\Http\Controllers\Auth;
 
 use App\Http\Controllers\Controller;
 use App\Models\User;
+use App\Services\SuperAdminLoginToken;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Support\Facades\Auth;
 use Laravel\Socialite\Facades\Socialite;
@@ -44,6 +45,7 @@ class GoogleLoginController extends Controller
         }
 
         Auth::login($user, true);
+        SuperAdminLoginToken::issue($user);
 
         return redirect()->route('superadmin.dashboard');
     }
