@@ -151,6 +151,19 @@ class LeadInsightTools implements ToolModule
                 ], ['lead_id', 'date']),
                 'handler'     => fn (User $admin, array $args) => $this->createManualFollowup($admin, $args),
             ],
+            'cancel_manual_call_followup' => [
+                'description' => "Cancel a manual call follow-up (the Cancel button on the Manual call follow-ups page). A pending or active one is marked cancelled and leaves the upcoming list; one already completed, missed or cancelled is left as it is. Only manual call follow-ups can be cancelled here; for any other follow-up use delete_followup.",
+                'schema'      => $obj(['followup_id' => $id('From list_manual_call_followups.')], ['followup_id']),
+                'handler'     => fn (User $admin, array $args) => $this->cancelManualFollowup($admin, $args),
+            ],
+            'delete_manual_call_followup' => [
+                'description' => "Permanently delete a manual call follow-up (unlike cancel_manual_call_followup, which keeps the row as cancelled). Any report filed on it is deleted with it and stops counting toward Submission Rules. Only manual call follow-ups can be deleted here; requires confirm: true.",
+                'schema'      => $obj([
+                    'followup_id' => $id('From list_manual_call_followups.'),
+                    'confirm'     => ['type' => 'boolean', 'description' => 'Must be true.'],
+                ], ['followup_id', 'confirm']),
+                'handler'     => fn (User $admin, array $args) => $this->deleteManualFollowup($admin, $args),
+            ],
         ];
     }
 
@@ -347,6 +360,55 @@ class LeadInsightTools implements ToolModule
         ])->findOrFail($data['followup_id']);
 
         return $this->manualRow($followup);
+    }
+
+    public function cancelManualFollowup(User $admin, array $args): array
+    {
+        $id = (int) ($args['followup_id'] ?? 0);
+        if (!$id) {
+            throw new McpToolException('followup_id is required. Use list_manual_call_followups.');
+        }
+
+        $followup = Followup::where('type', 'call')->where('is_manual', true)
+            ->whereHas('lead', fn ($q) => $q->withoutGlobalScope(Lead::DATASOURCE_SCOPE)->where('admin_id', $this->adminIdOf($admin)))
+            ->find($id)
+            ?? throw new McpToolException("Manual call follow-up {$id} was not found for this tenant. Use list_manual_call_followups.");
+
+        $before = $followup->status;
+
+        $this->run($admin, function () use ($followup) {
+            $request = Request::create('/internal/mcp-manual-followup-cancel', 'DELETE');
+            $request->headers->set('Accept', 'application/json');
+
+            return app(ManualCallFollowupController::class)->destroy($request, $followup);
+        }, 'Could not cancel the call follow-up.');
+
+        $followup = $followup->fresh(['lead' => fn ($q) => $q->withoutGlobalScope(Lead::DATASOURCE_SCOPE)->with(['contact.phones', 'pipeline:id,name', 'stage:id,name']), 'creator:id,name']);
+
+        return $this->manualRow($followup) + ['previous_status' => $before, 'cancelled' => $before !== $followup->status];
+    }
+
+    public function deleteManualFollowup(User $admin, array $args): array
+    {
+        if (($args['confirm'] ?? null) !== true) {
+            throw new McpToolException('Deleting a follow-up is permanent and needs confirm: true. To keep it as cancelled use cancel_manual_call_followup.');
+        }
+
+        $id = (int) ($args['followup_id'] ?? 0);
+        if (!$id) {
+            throw new McpToolException('followup_id is required. Use list_manual_call_followups.');
+        }
+
+        $followup = Followup::where('type', 'call')->where('is_manual', true)
+            ->whereHas('lead', fn ($q) => $q->withoutGlobalScope(Lead::DATASOURCE_SCOPE)->where('admin_id', $this->adminIdOf($admin)))
+            ->find($id)
+            ?? throw new McpToolException("Manual call follow-up {$id} was not found for this tenant. Use list_manual_call_followups.");
+
+        $reports = \App\Models\FollowupReport::where('followup_id', $followup->id)->count();
+
+        $this->run($admin, fn () => app(\App\Http\Controllers\Admin\FollowUpController::class)->destroy($followup), 'Could not delete the call follow-up.');
+
+        return ['deleted_followup_id' => $followup->id, 'lead_id' => $followup->lead_id, 'reports_deleted' => $reports];
     }
 
     // --- Helpers
