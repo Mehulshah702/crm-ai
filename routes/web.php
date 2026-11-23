@@ -178,6 +178,12 @@ Route::middleware(['auth', 'admin'])->name('admin.')->group(function () {
     Route::delete('/leads/{lead}/orders/{order}', [LeadController::class, 'destroyOrder'])->name('leads.orders.destroy');
     // Extra lead-panel tabs: AI Lead Card, Summary, Call Record.
     Route::get('/leads/{lead}/ai-card', [\App\Http\Controllers\Admin\LeadInsightController::class, 'aiCard'])->name('leads.ai_card');
+    Route::post('/leads/{lead}/ai-card', [\App\Http\Controllers\Admin\LeadInsightController::class, 'storeAiCard'])->name('leads.ai_card.store');
+    Route::put('/leads/{lead}/ai-card/{note}', [\App\Http\Controllers\Admin\LeadInsightController::class, 'updateAiCard'])->name('leads.ai_card.update');
+    Route::delete('/leads/{lead}/ai-card/{note}', [\App\Http\Controllers\Admin\LeadInsightController::class, 'destroyAiCard'])->name('leads.ai_card.destroy');
+    Route::post('/leads/{lead}/summary-note', [\App\Http\Controllers\Admin\LeadInsightController::class, 'storeSummaryNote'])->name('leads.summary_note.store');
+    Route::put('/leads/{lead}/summary-note/{note}', [\App\Http\Controllers\Admin\LeadInsightController::class, 'updateSummaryNote'])->name('leads.summary_note.update');
+    Route::delete('/leads/{lead}/summary-note/{note}', [\App\Http\Controllers\Admin\LeadInsightController::class, 'destroySummaryNote'])->name('leads.summary_note.destroy');
     Route::get('/leads/{lead}/summary', [\App\Http\Controllers\Admin\LeadInsightController::class, 'summary'])->name('leads.summary');
     Route::get('/leads/{lead}/call-records', [\App\Http\Controllers\Admin\LeadInsightController::class, 'callRecords'])->name('leads.call_records');
     // Move a lead to another pipeline (and a stage of it).

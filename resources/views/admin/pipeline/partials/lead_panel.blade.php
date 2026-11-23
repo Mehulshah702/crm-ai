@@ -3635,6 +3635,17 @@
         .lx-aic-sub { font-size:.75rem; font-weight:700; margin:.35rem 0 .15rem; }
         .lx-aic-list { margin:.2rem 0 .3rem 1rem; padding:0; font-size:.82rem; }
         .lx-aic-judgement { border-color:var(--bs-primary-border-subtle); background:var(--bs-primary-bg-subtle); }
+        .lx-btn { display:inline-flex; align-items:center; gap:.3rem; border:1px solid var(--bs-border-color); background:var(--bs-body-bg); color:var(--bs-body-color); font-size:.75rem; font-weight:600; padding:.25rem .6rem; border-radius:6px; cursor:pointer; }
+        .lx-btn:hover { background:var(--bs-tertiary-bg); }
+        .lx-btn:disabled { opacity:.6; cursor:default; }
+        .lx-btn-primary { background:var(--bs-primary); border-color:var(--bs-primary); color:#fff; }
+        .lx-btn-primary:hover { background:var(--bs-primary); filter:brightness(.92); }
+        .lx-btn-danger { color:var(--bs-danger); border-color:var(--bs-danger-border-subtle); }
+        .lx-btn-danger:hover { background:var(--bs-danger-bg-subtle); }
+        .lx-aic-actions { display:flex; align-items:center; gap:.4rem; }
+        .lx-aic-actions .lx-aic-header { flex:1; }
+        .lx-aic-editor { width:100%; min-height:380px; font-family:ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; font-size:.78rem; line-height:1.5; border:1px solid var(--bs-border-color); border-radius:8px; padding:.6rem; background:var(--bs-body-bg); color:var(--bs-body-color); resize:vertical; }
+        .lx-aic-hint { font-size:.72rem; color:var(--bs-secondary-color); }
         .lx-raw summary { cursor:pointer; font-size:.75rem; color:var(--bs-secondary-color); }
         .lx-raw pre { white-space:pre-wrap; font-size:.75rem; background:var(--bs-tertiary-bg); padding:.6rem; border-radius:8px; margin-top:.4rem; }
 </style>
@@ -4201,8 +4212,9 @@
 
                 {{-- Summary (one-screen overview of the lead) --}}
                 <div id="leadSummaryView" class="lx-view" style="display:none;">
-                    <div class="lx-head"><i class="fi fi-rr-document"></i><span>Lead Summary</span>
-                        <button type="button" class="lx-refresh" onclick="LeadExtraTabs.load('summary', true)" title="Refresh"><i class="fi fi-rr-refresh"></i></button></div>
+                    <div class="lx-head"><i class="fi fi-rr-document"></i><span>Lead Summary</span><span class="lx-sub" id="leadSummarySub"></span>
+                        <button type="button" class="lx-btn lx-btn-primary" style="margin-left:auto;" onclick="LeadExtraTabs.sumNew()" title="Write a summary"><i class="fi fi-rr-plus"></i> New</button>
+                        <button type="button" class="lx-refresh" style="margin-left:.25rem;" onclick="LeadExtraTabs.load('summary', true)" title="Refresh"><i class="fi fi-rr-refresh"></i></button></div>
                     <div class="lx-body" id="leadSummaryBody"></div>
                 </div>
 
@@ -4216,7 +4228,8 @@
                 {{-- AI Lead Card (the latest "[AI LEAD CARD]" note, kept out of the timeline) --}}
                 <div id="leadAiCardView" class="lx-view" style="display:none;">
                     <div class="lx-head"><i class="fi fi-rr-magic-wand"></i><span>Ai Lead Card</span><span class="lx-sub" id="leadAiCardSub"></span>
-                        <button type="button" class="lx-refresh" onclick="LeadExtraTabs.load('aicard', true)" title="Refresh"><i class="fi fi-rr-refresh"></i></button></div>
+                        <button type="button" class="lx-btn lx-btn-primary" style="margin-left:auto;" onclick="LeadExtraTabs.aiNew()" title="Write a new AI Lead Card"><i class="fi fi-rr-plus"></i> New</button>
+                        <button type="button" class="lx-refresh" style="margin-left:.25rem;" onclick="LeadExtraTabs.load('aicard', true)" title="Refresh"><i class="fi fi-rr-refresh"></i></button></div>
                     <div class="lx-body" id="leadAiCardBody"></div>
                 </div>
 
@@ -5784,7 +5797,8 @@
         var AI_CARD_PREFIX = '[AI LEAD CARD]';
         function isAiLeadCardLog(l) {
             return l && l.action === 'note_added' && typeof l.description === 'string' &&
-                l.description.replace(/^\s+/, '').indexOf(AI_CARD_PREFIX) === 0;
+                (l.description.replace(/^\s+/, '').indexOf(AI_CARD_PREFIX) === 0 ||
+                 l.description.replace(/^\s+/, '').indexOf('[LEAD SUMMARY]') === 0);
         }
         window.isAiLeadCardLog = isAiLeadCardLog;
 
@@ -5846,46 +5860,26 @@
             function renderSummary(res) {
                 var s = res.summary;
                 if (!s) return empty('fi-rr-document', 'No summary available.');
-                var L = s.lead, C = s.contact, h = '';
-                h += '<div class="lx-card lx-narrative"><i class="fi fi-rr-quote-right"></i><p>' + escapeHtml(s.narrative) + '</p></div>';
-
-                h += '<div class="lx-stats">' +
-                    stat('Calls', s.calls.total, s.calls.answered + ' answered · ' + s.calls.missed + ' missed') +
-                    stat('WhatsApp', s.whatsapp.received + s.whatsapp.sent, s.whatsapp.received + ' in · ' + s.whatsapp.sent + ' out') +
-                    stat('Follow-ups', s.followups.open, 'open · ' + s.followups.completed + ' done') +
-                    stat('Orders', s.orders.count, '₹' + Number(s.orders.total || 0).toLocaleString('en-IN')) +
-                    '</div>';
+                var h = '';
+                sumCurrent = s.manual || null;
+                var sub = document.getElementById('leadSummarySub');
+                if (sub) sub.textContent = s.manual ? 'Updated ' + fmtDate(s.manual.updated_at, true) : '';
+                if (s.manual) {
+                    h += '<div class="lx-card"><div class="lx-card-t"><i class="fi fi-rr-document"></i> Summary' +
+                        '<span style="margin-left:auto;display:flex;gap:.4rem;">' +
+                        '<button type="button" class="lx-btn" onclick="LeadExtraTabs.sumEdit()"><i class="fi fi-rr-pencil"></i> Edit</button>' +
+                        '<button type="button" class="lx-btn lx-btn-danger" onclick="LeadExtraTabs.sumDelete()"><i class="fi fi-rr-trash"></i> Delete</button></span></div>' +
+                        '<p class="lx-p">' + escapeHtml(s.manual.text) + '</p></div>';
+                } else {
+                    h += empty('fi-rr-document', 'No summary for this lead yet. Write one to keep the key points in one place.') +
+                        '<div style="text-align:center;"><button type="button" class="lx-btn lx-btn-primary" onclick="LeadExtraTabs.sumNew()"><i class="fi fi-rr-plus"></i> Create Summary</button></div>';
+                }
 
                 if (s.ai_judgement) {
                     h += '<div class="lx-card"><div class="lx-card-t"><i class="fi fi-rr-magic-wand"></i> AI judgement</div>';
                     Object.keys(s.ai_judgement).forEach(function(k) { h += row(k, s.ai_judgement[k]); });
                     h += '</div>';
                 }
-
-                h += '<div class="lx-card"><div class="lx-card-t">Lead</div>' +
-                    row('Pipeline › Stage', (L.pipeline || '-') + ' › ' + (L.stage || '-')) +
-                    row('In this stage since', fmtDate(L.in_stage_since, true)) +
-                    row('Status', title(L.status)) + row('Priority', title(L.priority)) +
-                    row('Value', L.value ? '₹' + Number(L.value).toLocaleString('en-IN') : '-') +
-                    row('Assigned to', L.assigned_to) + row('Source', L.source) + row('Tags', L.tags) +
-                    row('Created', fmtDate(L.created_at, true) + ' (' + L.age_days + ' day' + (L.age_days === 1 ? '' : 's') + ' ago)') +
-                    '</div>';
-
-                h += '<div class="lx-card"><div class="lx-card-t">Contact</div>' +
-                    row('Name', C.name) + row('Phone', C.phones) + row('Email', C.emails) + row('Location', C.location) + '</div>';
-
-                h += '<div class="lx-card"><div class="lx-card-t">Activity</div>' +
-                    row('Last call', fmtDate(s.calls.last_at, true)) +
-                    row('Last answered call', fmtDate(s.calls.last_answered_at, true)) +
-                    row('Total talk time', s.calls.talk_time) +
-                    row('Last WhatsApp', s.whatsapp.last ? (title(s.whatsapp.last.direction) + ' · ' + fmtDate(s.whatsapp.last.at, true) + ' — ' + s.whatsapp.last.text) : '-') +
-                    row('Next follow-up', s.followups.next ? (title(s.followups.next.type) + ' · ' + fmtDate(s.followups.next.date) + ' · ' + title(s.followups.next.priority)) : '-') +
-                    row('Missed follow-ups', s.followups.missed) +
-                    row('Open reminders', s.reminders.open + (s.reminders.next ? ' (next ' + fmtDate(s.reminders.next.at, true) + ')' : '')) +
-                    row('Last order', s.orders.last ? fmtDate(s.orders.last.date) + ' · ₹' + Number(s.orders.last.value).toLocaleString('en-IN') : '-') +
-                    row('Notes', s.notes.count) +
-                    row('Last activity', s.last_activity ? (fmtDate(s.last_activity.at, true) + ' — ' + s.last_activity.description) : '-') +
-                    '</div>';
 
                 if (s.calls.last_ai) {
                     h += '<div class="lx-card"><div class="lx-card-t"><i class="fi fi-rr-phone-call"></i> Last call — AI summary' +
@@ -5945,13 +5939,17 @@
             function renderAiCard(res) {
                 var c = res.card;
                 var sub = document.getElementById('leadAiCardSub');
+                aiCurrent = c || null;
                 if (!c) {
                     if (sub) sub.textContent = '';
-                    return empty('fi-rr-magic-wand', 'No AI Lead Card for this lead yet. It appears here when the AI assistant writes one.');
+                    return empty('fi-rr-magic-wand', 'No AI Lead Card for this lead yet. It appears here when the AI assistant writes one, or you can write one yourself.') +
+                        '<div style="text-align:center;"><button type="button" class="lx-btn lx-btn-primary" onclick="LeadExtraTabs.aiNew()"><i class="fi fi-rr-plus"></i> Create AI Lead Card</button></div>';
                 }
-                if (sub) sub.textContent = 'Updated ' + fmtDate(c.updated_at, true);
+                if (sub) sub.textContent = 'Updated ' + fmtDate(c.updated_at, true) + (c.versions > 1 ? ' · ' + c.versions + ' versions' : '');
                 var p = c.parsed || {}, h = '';
-                if (p.header) h += '<div class="lx-aic-header">' + escapeHtml(p.header) + '</div>';
+                h += '<div class="lx-aic-actions"><div class="lx-aic-header">' + escapeHtml(p.header || '') + '</div>' +
+                    '<button type="button" class="lx-btn" onclick="LeadExtraTabs.aiEdit()"><i class="fi fi-rr-pencil"></i> Edit</button>' +
+                    '<button type="button" class="lx-btn lx-btn-danger" onclick="LeadExtraTabs.aiDelete()"><i class="fi fi-rr-trash"></i> Delete</button></div>';
                 (p.sections || []).forEach(function(sec) {
                     h += '<div class="lx-card lx-aic-sec lx-aic-' + escapeHtml(sec.title.split(' ')[0].toLowerCase()) + '">' +
                         '<div class="lx-card-t">' + escapeHtml(title(sec.title.toLowerCase())) + '</div>';
@@ -5977,6 +5975,113 @@
                 return h;
             }
 
+            /* ── Ai Lead Card: create / edit / delete ── */
+            var aiCurrent = null;   // the card being shown (null = none)
+            var AI_CARD_TEMPLATE = AI_CARD_PREFIX + '\nFACTS\nStage: \nSource: \nProduct interest: \n\nCOMMUNICATION\n- \n\nJUDGEMENT\nWants: \nConcerns: \nNext step: \nTemperature: \nDiscussed: \n';
+
+            function aiUrl(noteId) {
+                return '{{ url('leads') }}/' + window._currentLeadId + '/ai-card' + (noteId ? '/' + noteId : '');
+            }
+            function aiRequest(method, noteId, text) {
+                return fetch(aiUrl(noteId), {
+                    method: method,
+                    headers: { 'Accept': 'application/json', 'Content-Type': 'application/json', 'X-CSRF-TOKEN': '{{ csrf_token() }}' },
+                    body: text === undefined ? undefined : JSON.stringify({ text: text })
+                }).then(function(r) {
+                    return r.json().catch(function() { return {}; }).then(function(j) {
+                        if (!r.ok || j.success === false) throw new Error(j.message || (r.status === 403 ? 'You do not have permission to do that.' : 'Request failed (' + r.status + ').'));
+                        return j;
+                    });
+                });
+            }
+            function aiOpenEditor(noteId, text) {
+                var el = document.getElementById('leadAiCardBody');
+                if (!el) return;
+                el.innerHTML =
+                    '<div class="lx-card">' +
+                    '<div class="lx-card-t"><i class="fi fi-rr-pencil"></i> ' + (noteId ? 'Edit AI Lead Card' : 'New AI Lead Card') + '</div>' +
+                    '<textarea class="lx-aic-editor" id="leadAiCardEditor" spellcheck="false"></textarea>' +
+                    '<div class="lx-aic-hint" style="margin:.4rem 0 .6rem;">Section titles in CAPITALS (FACTS, COMMUNICATION, JUDGEMENT). Use <b>Label: value</b> for fields and <b>- text</b> for list items.</div>' +
+                    '<div style="display:flex;gap:.4rem;">' +
+                    '<button type="button" class="lx-btn lx-btn-primary" id="leadAiCardSave"><i class="fi fi-rr-disk"></i> Save</button>' +
+                    '<button type="button" class="lx-btn" id="leadAiCardCancel">Cancel</button></div></div>';
+                var ta = document.getElementById('leadAiCardEditor');
+                ta.value = text;
+                ta.focus();
+                document.getElementById('leadAiCardCancel').onclick = function() { load('aicard', true); };
+                document.getElementById('leadAiCardSave').onclick = function() {
+                    var btn = this, val = ta.value.trim();
+                    if (!val || val === AI_CARD_PREFIX) { ta.focus(); return; }
+                    btn.disabled = true;
+                    aiRequest(noteId ? 'PUT' : 'POST', noteId, val)
+                        .then(function() { load('aicard', true); })
+                        .catch(function(e) { btn.disabled = false; alert(e.message); });
+                };
+            }
+            /* ── Summary: create / edit / delete (a "[LEAD SUMMARY]" note) ── */
+            var sumCurrent = null;
+            function sumUrl(noteId) {
+                return '{{ url('leads') }}/' + window._currentLeadId + '/summary-note' + (noteId ? '/' + noteId : '');
+            }
+            function sumRequest(method, noteId, text) {
+                return fetch(sumUrl(noteId), {
+                    method: method,
+                    headers: { 'Accept': 'application/json', 'Content-Type': 'application/json', 'X-CSRF-TOKEN': '{{ csrf_token() }}' },
+                    body: text === undefined ? undefined : JSON.stringify({ text: text })
+                }).then(function(r) {
+                    return r.json().catch(function() { return {}; }).then(function(j) {
+                        if (!r.ok || j.success === false) throw new Error(j.message || (r.status === 403 ? 'You do not have permission to do that.' : 'Request failed (' + r.status + ').'));
+                        return j;
+                    });
+                });
+            }
+            function sumOpenEditor(noteId, text) {
+                var el = document.getElementById('leadSummaryBody');
+                if (!el) return;
+                el.innerHTML =
+                    '<div class="lx-card"><div class="lx-card-t"><i class="fi fi-rr-pencil"></i> ' + (noteId ? 'Edit Summary' : 'New Summary') + '</div>' +
+                    '<textarea class="lx-aic-editor" id="leadSummaryEditor" style="min-height:220px;"></textarea>' +
+                    '<div style="display:flex;gap:.4rem;margin-top:.6rem;">' +
+                    '<button type="button" class="lx-btn lx-btn-primary" id="leadSummarySave"><i class="fi fi-rr-disk"></i> Save</button>' +
+                    '<button type="button" class="lx-btn" id="leadSummaryCancel">Cancel</button></div></div>';
+                var ta = document.getElementById('leadSummaryEditor');
+                ta.value = text;
+                ta.focus();
+                document.getElementById('leadSummaryCancel').onclick = function() { load('summary', true); };
+                document.getElementById('leadSummarySave').onclick = function() {
+                    var btn = this, val = ta.value.trim();
+                    if (!val) { ta.focus(); return; }
+                    btn.disabled = true;
+                    sumRequest(noteId ? 'PUT' : 'POST', noteId, val)
+                        .then(function() { load('summary', true); })
+                        .catch(function(e) { btn.disabled = false; alert(e.message); });
+                };
+            }
+            function sumNew() { if (window._currentLeadId) sumOpenEditor(null, ''); }
+            function sumEdit() { if (sumCurrent) sumOpenEditor(sumCurrent.id, sumCurrent.text); }
+            function sumDelete() {
+                if (!sumCurrent || !confirm('Delete this summary?')) return;
+                sumRequest('DELETE', sumCurrent.id)
+                    .then(function() { load('summary', true); })
+                    .catch(function(e) { alert(e.message); });
+            }
+
+            function aiNew() {
+                if (!window._currentLeadId) return;
+                aiOpenEditor(null, AI_CARD_TEMPLATE);
+            }
+            function aiEdit() {
+                if (aiCurrent) aiOpenEditor(aiCurrent.id, aiCurrent.text);
+            }
+            function aiDelete() {
+                if (!aiCurrent) return;
+                var older = aiCurrent.versions > 1;
+                if (!confirm('Delete this AI Lead Card?' + (older ? ' The previous version will be shown instead.' : ''))) return;
+                aiRequest('DELETE', aiCurrent.id)
+                    .then(function() { load('aicard', true); })
+                    .catch(function(e) { alert(e.message); });
+            }
+
             /* Call Record badge — the timeline's logs already hold every call. */
             function onLogs(logs) {
                 var badge = document.getElementById('callRecordsTabBadge');
@@ -5993,7 +6098,7 @@
                 });
             }
 
-            return { load: load, onLogs: onLogs };
+            return { load: load, onLogs: onLogs, aiNew: aiNew, aiEdit: aiEdit, aiDelete: aiDelete, sumNew: sumNew, sumEdit: sumEdit, sumDelete: sumDelete };
         })();
 
         window.startEditLog = function(logId) {
