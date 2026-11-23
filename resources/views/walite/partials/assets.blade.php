@@ -19,6 +19,22 @@
     .wl-older { align-self: center; }
     .wl-chatlist .list-group-item { cursor: pointer; border-left: 0; border-right: 0; }
     .wl-chatlist .list-group-item.active { background: var(--wl-out); color: inherit; border-color: var(--wl-border); }
+    /* Swipe-reply: the quoted earlier message, and the composer's "Replying to" bar */
+    .wl-msg { position: relative; }
+    .wl-quote { display: block; border-left: 3px solid #25d366; background: rgba(0,0,0,.05); border-radius: 6px; padding: 4px 8px; margin: 0 0 5px; font-size: 12px; line-height: 1.35; cursor: pointer; white-space: normal; text-decoration: none; color: inherit; }
+    .wl-msg.out .wl-quote { border-left-color: #128c7e; }
+    .wl-quote b { display: block; font-size: 11px; color: #128c7e; }
+    .wl-quote span { display: -webkit-box; -webkit-line-clamp: 3; -webkit-box-orient: vertical; overflow: hidden; color: var(--wl-muted); }
+    .wl-reply-btn { position: absolute; top: 4px; right: -26px; border: 0; background: var(--bs-body-bg); border-radius: 50%; width: 22px; height: 22px; font-size: 11px; color: var(--wl-muted); box-shadow: 0 1px 3px rgba(0,0,0,.15); opacity: 0; transition: opacity .15s; cursor: pointer; }
+    .wl-msg.out .wl-reply-btn { right: auto; left: -26px; }
+    .wl-msg:hover .wl-reply-btn, .wl-reply-btn:focus { opacity: 1; }
+    .wl-flash { animation: wlFlash 1.4s ease; }
+    @keyframes wlFlash { 0%, 60% { box-shadow: 0 0 0 3px rgba(37,211,102,.55); } 100% { box-shadow: none; } }
+    .wl-replybar { display: flex; align-items: center; gap: 8px; margin: 0 8px; padding: 6px 10px; border-left: 3px solid #25d366; background: var(--wl-in); border-radius: 6px 6px 0 0; font-size: 12px; }
+    .wl-replybar div { flex: 1; min-width: 0; }
+    .wl-replybar b { display: block; font-size: 11px; color: #128c7e; }
+    .wl-replybar span { display: block; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; color: var(--wl-muted); }
+    .wl-replybar button { border: 0; background: transparent; color: var(--wl-muted); font-size: 16px; line-height: 1; cursor: pointer; }
     .wl-preview { font-size: 12px; color: var(--wl-muted); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; max-width: 100%; }
 </style>
 <script>
@@ -68,6 +84,7 @@ window.WaLite = window.WaLite || (function () {
             root.innerHTML = `
                 <div class="wl-thread" data-thread><div class="wl-empty">Loading…</div></div>
                 <div class="wl-file-chip d-none" data-chip></div>
+                <div class="wl-replybar d-none" data-replybar></div>
                 <form class="wl-composer" data-form>
                     <label class="btn btn-light border mb-0" title="Attach file"><i class="fa-solid fa-paperclip"></i><input type="file" class="d-none" data-file></label>
                     <textarea class="form-control" rows="1" placeholder="Type a WhatsApp message…  (Enter to send, Shift+Enter for new line)" data-text></textarea>
@@ -78,6 +95,15 @@ window.WaLite = window.WaLite || (function () {
             this.text = root.querySelector('[data-text]');
             this.file = root.querySelector('[data-file]');
             this.chip = root.querySelector('[data-chip]');
+            this.replybar = root.querySelector('[data-replybar]');
+            this.replyTo = null;      // { id, sender, preview } while replying to a message
+            this.byId = new Map();    // message id -> message (for the Reply button)
+            this.thread.addEventListener('click', (e) => {
+                const r = e.target.closest('[data-reply]');
+                if (r) { e.preventDefault(); this.startReply(Number(r.dataset.reply)); return; }
+                const q = e.target.closest('[data-quote]');
+                if (q) { e.preventDefault(); this.jumpTo(Number(q.dataset.quote)); }
+            });
             this.form.addEventListener('submit', (e) => { e.preventDefault(); this.send(); });
             this.text.addEventListener('keydown', (e) => { if (e.key === 'Enter' && !e.shiftKey) { e.preventDefault(); this.send(); } });
             this.text.addEventListener('input', () => { this.text.style.height = 'auto'; this.text.style.height = Math.min(140, this.text.scrollHeight) + 'px'; });
@@ -160,7 +186,40 @@ window.WaLite = window.WaLite || (function () {
             } catch (e) { btn.disabled = false; alert(e.message); }
         }
 
+        /** The quoted message a swipe-reply answers. */
+        quoteHtml(r) {
+            if (!r) return '';
+            const who = r.sender || (r.from_me ? 'You' : 'Earlier message');
+            const text = r.preview || r.text || r.quoted_text || 'Earlier message';
+            return `<a class="wl-quote" href="#" ${r.message_id ? `data-quote="${r.message_id}"` : ''} title="Replied to this message"><b>↩ ${esc(who)}</b><span>${esc(text)}</span></a>`;
+        }
+
+        startReply(id) {
+            const m = this.byId.get(id);
+            if (!m) return;
+            const preview = m.body || (m.media_name ? '📄 ' + m.media_name : (m.type && m.type !== 'text' ? m.type : 'Message'));
+            this.replyTo = { id, sender: m.from_me ? 'You' : (m.sender || 'Customer'), preview };
+            this.replybar.innerHTML = `<div><b>Replying to ${esc(this.replyTo.sender)}</b><span>${esc(preview)}</span></div><button type="button" data-cancel-reply title="Cancel reply">×</button>`;
+            this.replybar.classList.remove('d-none');
+            this.replybar.querySelector('[data-cancel-reply]').addEventListener('click', () => this.cancelReply());
+            this.text.focus();
+        }
+
+        cancelReply() {
+            this.replyTo = null;
+            this.replybar.classList.add('d-none');
+            this.replybar.innerHTML = '';
+        }
+
+        jumpTo(id) {
+            const el = this.thread.querySelector(`.wl-msg[data-id="${id}"]`);
+            if (!el) return;
+            el.scrollIntoView({ behavior: 'smooth', block: 'center' });
+            el.classList.remove('wl-flash'); void el.offsetWidth; el.classList.add('wl-flash');
+        }
+
         bubble(m) {
+            this.byId.set(m.id, m);
             let media = '';
             if (m.media_url) {
                 if (m.type === 'image' || m.type === 'sticker') media = `<a href="${m.media_url}" target="_blank"><img class="wl-img" src="${m.media_url}" loading="lazy" alt=""></a>`;
@@ -175,7 +234,8 @@ window.WaLite = window.WaLite || (function () {
                 : (this.opts.showAccount && m.account ? `to ${esc(m.account)}` : '');
             const tick = m.from_me ? tickHtml(m.status) : '';
             const t = m.time ? timeLabel(new Date(m.time)) : '';
-            return `<div class="wl-msg ${m.from_me ? 'out' : 'in'}" data-id="${m.id}">${who ? `<div class="wl-who">${who}</div>` : ''}${media}${m.body ? linkify(m.body) : ''}<div class="wl-meta">${t}${tick}</div></div>`;
+            const replyBtn = m.deleted ? '' : `<button type="button" class="wl-reply-btn" data-reply="${m.id}" title="Reply to this message"><i class="fa-solid fa-reply"></i></button>`;
+            return `<div class="wl-msg ${m.from_me ? 'out' : 'in'}" data-id="${m.id}">${replyBtn}${who ? `<div class="wl-who">${who}</div>` : ''}${this.quoteHtml(m.reply_to)}${media}${m.body ? linkify(m.body) : ''}<div class="wl-meta">${t}${tick}</div></div>`;
         }
 
         append(messages) {
@@ -217,6 +277,7 @@ window.WaLite = window.WaLite || (function () {
             const fd = new FormData();
             if (text) fd.append('text', text);
             if (f) fd.append('file', f);
+            if (this.replyTo) fd.append('reply_to_id', this.replyTo.id);
             Object.entries(this.opts.sendExtra ? this.opts.sendExtra() : {}).forEach(([k, v]) => fd.append(k, v));
             this.busy = true;
             const btn = this.form.querySelector('[data-send]');
@@ -225,6 +286,7 @@ window.WaLite = window.WaLite || (function () {
                 const data = await api(this.opts.sendUrl, { method: 'POST', body: fd });
                 this.text.value = ''; this.text.style.height = '';
                 this.file.value = ''; this.chip.classList.add('d-none');
+                this.cancelReply();
                 this.append([data.message]); this.scrollBottom();
                 this.opts.onSent && this.opts.onSent(data.message);
             } catch (e) {

@@ -14,6 +14,9 @@
     .wl-lp-body { flex:1; display:flex; flex-direction:column; min-height:0; }
     .wl-lp-body > .wl-wrap { flex:1; display:flex; flex-direction:column; min-height:0; }
     .wl-lp-body .wl-thread { flex:1; }
+    .wl-tl-quote { border-left: 3px solid #25d366; background: rgba(0,0,0,.05); border-radius: 5px; padding: 3px 7px; margin-bottom: 4px; font-size: 11.5px; line-height: 1.3; }
+    .wl-tl-quote b { display: block; font-size: 10.5px; color: #128c7e; }
+    .wl-tl-quote span { display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; opacity: .8; }
 </style>
 <script>
 window.WaLiteLead = window.WaLiteLead || (function () {
@@ -212,7 +215,9 @@ window.WaLiteTimeline = window.WaLiteTimeline || (function () {
         else if (m.media_missing) media = `<i>📎 ${esc(m.media_name || m.type)}</i><br>`;
         const who = m.from_me ? `<div class="wl-tl-who">${esc(m.sender)}</div>` : '';
         const body = m.body ? WaLite.linkify(m.body) : '';
-        return `<div class="wl-tl-msg ${m.from_me ? 'out' : 'in'} ${hidden ? 'wl-tl-hidden' : ''}">${who}${media}${body}
+        const r = m.reply_to;
+        const quote = r ? `<div class="wl-tl-quote"><b>↩ Reply to ${esc(r.sender || (r.from_me ? 'You' : 'earlier message'))}</b><span>${esc(r.preview || r.text || r.quoted_text || 'Earlier message')}</span></div>` : '';
+        return `<div class="wl-tl-msg ${m.from_me ? 'out' : 'in'} ${hidden ? 'wl-tl-hidden' : ''}">${who}${quote}${media}${body}
             <div class="wl-tl-meta">${time(m.time)}${m.from_me ? WaLite.tickHtml(m.status) : ''}</div></div>`;
     }
 

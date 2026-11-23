@@ -122,6 +122,12 @@ class WhatsappReplyAutomationService
             // Queueing it lets the webhook return immediately and gives the model
             // as long as it needs.
             if ($automation->match_mode === 'ai') {
+                // AI switched off for this lead in the lead panel: no AI answer.
+                if (! \App\Services\LeadAi::enabled($inbound->lead_id ? (int) $inbound->lead_id : null)) {
+                    Log::info("ReplyAutomation: rule #{$automation->id} skipped — AI is off for lead #{$inbound->lead_id}.");
+                    $lastReason = 'ai_off_for_lead';
+                    continue;
+                }
                 $log = $this->log($inbound, $automation, null, 'ai', 'queued', null, null);
 
                 if (!$log) {

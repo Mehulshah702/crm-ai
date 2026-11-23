@@ -180,6 +180,9 @@ class ProController extends Controller
     {
         $d = $request->validate(['lead_id' => 'required|integer', 'goal' => 'nullable|string|max:300']);
         abort_unless(Pro::canSee($d['lead_id']), 403);
+        if (! \App\Services\LeadAi::enabled((int) $d['lead_id'])) {
+            return response()->json(['error' => 'AI is switched off for this lead (AI toggle in the lead panel).'], 422);
+        }
         if (! Ai::ready()) {
             return response()->json(['error' => Ai::whyNotReady()], 422);
         }

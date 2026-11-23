@@ -27,6 +27,22 @@ class LeadInsightController extends Controller
 {
     private const CALL_ACTIONS = ['call_answered', 'call_missed', 'incoming_missed'];
 
+    /** PATCH /leads/{lead}/ai — the lead panel's AI on/off toggle. */
+    public function setAi(\Illuminate\Http\Request $request, Lead $lead): JsonResponse
+    {
+        $this->authorizeLead($lead);
+        abort_unless(auth()->user()->can('lead.edit'), 403);
+        $data = $request->validate(['enabled' => 'required|boolean']);
+
+        \App\Services\LeadAi::set($lead, (bool) $data['enabled'], auth()->id());
+
+        return response()->json([
+            'success' => true,
+            'ai_enabled' => (bool) $lead->fresh()->ai_enabled,
+            'message' => $data['enabled'] ? 'AI switched on for this lead.' : 'AI switched off for this lead.',
+        ]);
+    }
+
     /** GET /leads/{lead}/ai-card — the newest AI Lead Card, parsed. */
     public function aiCard(Lead $lead): JsonResponse
     {

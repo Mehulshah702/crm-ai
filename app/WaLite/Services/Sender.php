@@ -21,7 +21,8 @@ class Sender
         $this->ingestor = $ingestor;
     }
 
-    public function send(WaLiteAccount $account, string $to, ?string $text, ?UploadedFile $file = null): WaLiteMessage
+    /** $replyTo: an earlier message of the same chat this one answers (sent as a WhatsApp reply). */
+    public function send(WaLiteAccount $account, string $to, ?string $text, ?UploadedFile $file = null, ?WaLiteMessage $replyTo = null): WaLiteMessage
     {
         if (! $account->is_active) {
             throw new RuntimeException('This WhatsApp account is switched off.');
@@ -44,12 +45,20 @@ class Sender
             $upload = ['type' => $type, 'path' => $path, 'mime' => $mime, 'name' => mb_substr($name, 0, 250), 'size' => strlen($bytes)];
         }
 
-        $sent = $this->gateway->send($account, $to, $text === '' ? null : $text, $media);
+        $quoted = $replyTo && $replyTo->wa_message_id ? [
+            'id' => $replyTo->wa_message_id,
+            'from_me' => (bool) $replyTo->from_me,
+            'type' => $replyTo->type,
+            'text' => $replyTo->body ?: $replyTo->media_name,
+        ] : null;
+
+        $sent = $this->gateway->send($account, $to, $text === '' ? null : $text, $media, $quoted);
         if (empty($sent['id']) || empty($sent['jid'])) {
             throw new RuntimeException('WhatsApp did not confirm the message.');
         }
 
-        $message = $this->ingestor->recordOutgoing($account, $sent, $text === '' ? null : $text, $upload, (int) auth()->id());
+        $message = $this->ingestor->recordOutgoing($account, $sent, $text === '' ? null : $text, $upload, (int) auth()->id(),
+            $replyTo ? QuotedReply::columnsFor($replyTo) : null);
         if (auth()->id()) {
             \App\WaLite\Automation\Engine::onHumanReply($message->chat);   // a person took over: bots step aside
         }

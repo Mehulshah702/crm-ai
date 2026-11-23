@@ -35,6 +35,8 @@ class Presenter
             'media_mime' => $m->media_mime,
             'media_missing' => in_array($m->type, ['image', 'video', 'audio', 'document', 'sticker'], true) && ! $m->media_path,
             'history' => (bool) $m->is_history,
+            // A swipe-reply: the earlier message this one answers.
+            'reply_to' => QuotedReply::forChat($m, $chat ? $chat->displayName() : null),
         ];
     }
 

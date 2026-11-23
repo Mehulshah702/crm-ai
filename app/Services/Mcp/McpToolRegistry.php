@@ -63,6 +63,8 @@ class McpToolRegistry
         WhatsappLiteLeadTools::class,
         WhatsappLiteAutomationTools::class,
         SetuGroupsTools::class,
+        // The per-lead AI switch
+        \App\Services\Mcp\Tools\LeadAiTools::class,
     ];
 
     /** @var array<string, array{description: string, schema: array, handler: \Closure}>|null */
@@ -898,6 +900,11 @@ class McpToolRegistry
                 ?? throw new McpToolException("No admin account with email {$args['admin_email']}. Use list_admins.");
         }
         unset($args['admin_email']);
+
+        // A lead whose AI switch is off is left to people: AI agents may read it but not message or change it.
+        if ($refusal = \App\Services\LeadAi::mcpRefusal($name, $args)) {
+            throw new McpToolException($refusal);
+        }
 
         return match ($name) {
             'list_pipelines'              => $this->catalog->listPipelines($admin),

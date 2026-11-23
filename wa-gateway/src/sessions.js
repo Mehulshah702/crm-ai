@@ -435,7 +435,7 @@ class Session {
     return result.jid;
   }
 
-  async send({ to, group_jid: groupJid, text, media }) {
+  async send({ to, group_jid: groupJid, text, media, quoted }) {
     this.requireConnected();
     let jid;
     if (groupJid) {
@@ -463,7 +463,22 @@ class Session {
     const messageId = generateMessageIDV2(this.sock.user?.id);
     this.apiSent.set(messageId, Date.now());
     for (const [id, at] of this.apiSent) if (Date.now() - at > 10 * 60 * 1000) this.apiSent.delete(id);
-    const sent = await this.sock.sendMessage(jid, content, { messageId });
+    const options = { messageId };
+    // A reply to an earlier message (swipe-reply): WhatsApp shows the quoted bubble.
+    // quoted = { id, from_me, participant (group sender jid), type, text }
+    if (quoted && /^[A-Za-z0-9_-]{6,100}$/.test(String(quoted.id || ''))) {
+      const qText = String(quoted.text || '').slice(0, 1000);
+      options.quoted = {
+        key: {
+          remoteJid: jid,
+          fromMe: !!quoted.from_me,
+          id: String(quoted.id),
+          participant: groupJid ? (quoted.from_me ? (this.sock.user?.id || undefined) : (quoted.participant || undefined)) : undefined,
+        },
+        message: { conversation: qText || (quoted.type ? `[${quoted.type}]` : '') },
+      };
+    }
+    const sent = await this.sock.sendMessage(jid, content, options);
     return { id: sent?.key?.id, jid, phone: groupJid ? null : digitsOnly(jidNormalizedUser(jid).split('@')[0]), timestamp: Math.floor(Date.now() / 1000) };
   }
 

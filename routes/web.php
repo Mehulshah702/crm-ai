@@ -186,6 +186,8 @@ Route::middleware(['auth', 'admin'])->name('admin.')->group(function () {
     Route::delete('/leads/{lead}/summary-note/{note}', [\App\Http\Controllers\Admin\LeadInsightController::class, 'destroySummaryNote'])->name('leads.summary_note.destroy');
     Route::get('/leads/{lead}/summary', [\App\Http\Controllers\Admin\LeadInsightController::class, 'summary'])->name('leads.summary');
     Route::get('/leads/{lead}/call-records', [\App\Http\Controllers\Admin\LeadInsightController::class, 'callRecords'])->name('leads.call_records');
+    // The lead panel's AI on/off switch.
+    Route::patch('/leads/{lead}/ai', [\App\Http\Controllers\Admin\LeadInsightController::class, 'setAi'])->name('leads.ai');
     // Move a lead to another pipeline (and a stage of it).
     Route::patch('/leads/{lead}/transfer', [LeadController::class, 'transferPipeline'])->name('leads.transfer');
 

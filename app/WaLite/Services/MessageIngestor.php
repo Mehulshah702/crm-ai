@@ -246,9 +246,9 @@ class MessageIngestor
     }
 
     /** Record a message the CRM just sent through the gateway. */
-    public function recordOutgoing(WaLiteAccount $account, array $sent, ?string $text, ?array $upload, int $userId): WaLiteMessage
+    public function recordOutgoing(WaLiteAccount $account, array $sent, ?string $text, ?array $upload, int $userId, ?array $quoted = null): WaLiteMessage
     {
-        return DB::transaction(function () use ($account, $sent, $text, $upload, $userId) {
+        return DB::transaction(function () use ($account, $sent, $text, $upload, $userId, $quoted) {
             $chat = $this->chatFor($account, $sent['jid'], $sent['phone'] ?? null, null, true);
             if (! $chat->lead_id && LeadSettings::shouldCreate($account, true, $chat->phone_key)) {
                 $this->linkLead($chat, $account, true, 'out');
@@ -271,6 +271,12 @@ class MessageIngestor
             if ($isNew) {
                 $message->body = $text;
                 $message->type = $upload['type'] ?? 'text';
+            }
+            // Sent as a reply: remember which message it answers (unless WhatsApp's echo already did).
+            if ($quoted && ! $message->quoted_wa_id) {
+                $message->quoted_wa_id = $quoted['quoted_wa_id'];
+                $message->quoted_type = $quoted['quoted_type'];
+                $message->quoted_text = $quoted['quoted_text'];
             }
             if ($upload) {
                 $message->media_path = $upload['path'];

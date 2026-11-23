@@ -161,6 +161,11 @@ class Calls
 
             return;
         }
+        if ($call->lead_id && ! \App\Services\LeadAi::enabled((int) $call->lead_id)) {
+            DB::table('setu_calls')->where('id', $callId)->update(['ai_status' => 'off', 'ai_error' => 'AI is switched off for this lead (lead panel → AI toggle).']);
+
+            return;
+        }
         try {
             $transcript = $call->transcript;
             if (! $transcript && $call->recording_path) {

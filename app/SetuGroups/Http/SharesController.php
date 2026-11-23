@@ -54,6 +54,7 @@ class SharesController extends Controller
             'who' => $m->from_me ? ($m->sent_by_user_id ? CrmBridge::userName($m->sent_by_user_id) : ($m->sender_name ?: 'Our number')) : ($m->sender_name ?: ($m->sender_phone ? '+'.$m->sender_phone : 'Member')),
             'text' => Groups::preview($m->type, $m->body, $m->media_name),
             'time' => $m->sent_at ? Carbon::parse($m->sent_at)->toIso8601String() : null,
+            'reply_to' => \App\WaLite\Services\QuotedReply::forGroup($m),
         ])->values()]);
     }
 

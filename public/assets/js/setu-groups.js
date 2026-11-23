@@ -145,7 +145,9 @@
         function render(m) {
             const tm = new Date(m.time).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
             return `<div class="sg-tl ${m.me ? 'is-me' : ''}"><div class="sg-tl-head"><span class="sg-tl-ic">${GROUP}</span><b>${esc(m.who)}</b><span>in</span>
-                ${m.can_open ? `<a href="${base}/walite/groups?group=${m.group_id}">${esc(m.group)}</a>` : `<span>${esc(m.group)}</span>`}<span>·</span><span>${tm}</span></div><div class="sg-tl-text">${esc(m.text)}</div></div>`;
+                ${m.can_open ? `<a href="${base}/walite/groups?group=${m.group_id}">${esc(m.group)}</a>` : `<span>${esc(m.group)}</span>`}<span>·</span><span>${tm}</span></div>`
+                + (m.reply_to ? `<div class="sg-tl-quote" style="border-left:3px solid #25d366;background:rgba(0,0,0,.05);border-radius:5px;padding:3px 7px;margin:3px 0;font-size:11.5px;"><b style="display:block;font-size:10.5px;color:#128c7e;">↩ Reply to ${esc(m.reply_to.sender || 'earlier message')}</b>${esc(m.reply_to.preview || m.reply_to.text || '')}</div>` : '')
+                + `<div class="sg-tl-text">${esc(m.text)}</div></div>`;
         }
         return { type: 'sg_group', load, items, render };
     })();
