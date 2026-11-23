@@ -151,6 +151,11 @@ class LeadInsightTools implements ToolModule
                 ], ['lead_id', 'date']),
                 'handler'     => fn (User $admin, array $args) => $this->createManualFollowup($admin, $args),
             ],
+            'cancel_manual_call_followup' => [
+                'description' => "Cancel a manual call follow-up (the Cancel button on the Manual call follow-ups page). A pending or active one is marked cancelled and leaves the upcoming list; one already completed, missed or cancelled is left as it is. Only manual call follow-ups can be cancelled here; for any other follow-up use delete_followup.",
+                'schema'      => $obj(['followup_id' => $id('From list_manual_call_followups.')], ['followup_id']),
+                'handler'     => fn (User $admin, array $args) => $this->cancelManualFollowup($admin, $args),
+            ],
         ];
     }
 
@@ -347,6 +352,32 @@ class LeadInsightTools implements ToolModule
         ])->findOrFail($data['followup_id']);
 
         return $this->manualRow($followup);
+    }
+
+    public function cancelManualFollowup(User $admin, array $args): array
+    {
+        $id = (int) ($args['followup_id'] ?? 0);
+        if (!$id) {
+            throw new McpToolException('followup_id is required. Use list_manual_call_followups.');
+        }
+
+        $followup = Followup::where('type', 'call')->where('is_manual', true)
+            ->whereHas('lead', fn ($q) => $q->withoutGlobalScope(Lead::DATASOURCE_SCOPE)->where('admin_id', $this->adminIdOf($admin)))
+            ->find($id)
+            ?? throw new McpToolException("Manual call follow-up {$id} was not found for this tenant. Use list_manual_call_followups.");
+
+        $before = $followup->status;
+
+        $this->run($admin, function () use ($followup) {
+            $request = Request::create('/internal/mcp-manual-followup-cancel', 'DELETE');
+            $request->headers->set('Accept', 'application/json');
+
+            return app(ManualCallFollowupController::class)->destroy($request, $followup);
+        }, 'Could not cancel the call follow-up.');
+
+        $followup = $followup->fresh(['lead' => fn ($q) => $q->withoutGlobalScope(Lead::DATASOURCE_SCOPE)->with(['contact.phones', 'pipeline:id,name', 'stage:id,name']), 'creator:id,name']);
+
+        return $this->manualRow($followup) + ['previous_status' => $before, 'cancelled' => $before !== $followup->status];
     }
 
     // --- Helpers
