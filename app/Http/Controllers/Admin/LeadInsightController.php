@@ -14,6 +14,7 @@ use App\Models\WhatsappMessage;
 use App\SetuGroups\Services\Shares;
 use App\Support\AiLeadCard;
 use Illuminate\Http\JsonResponse;
+use Illuminate\Http\Request;
 use Illuminate\Support\Carbon;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Schema;
@@ -47,6 +48,148 @@ class LeadInsightController extends Controller
                 'versions' => Notes::where('lead_id', $lead->id)->where('note', 'like', AiLeadCard::PREFIX.'%')->count(),
             ],
         ]);
+    }
+
+    /** POST /leads/{lead}/ai-card — write a new AI Lead Card by hand. */
+    public function storeAiCard(Request $request, Lead $lead): JsonResponse
+    {
+        $this->authorizeLead($lead, 'lead.edit');
+
+        $text = $this->cardText($request);
+
+        $note = Notes::create([
+            'lead_id' => $lead->id,
+            'pipeline_id' => $lead->pipeline_id,
+            'created_by' => auth()->id(),
+            'note' => $text,
+        ]);
+
+        // Same timeline row a note gets; the panel hides it because of the prefix.
+        LeadHistory::create([
+            'lead_id' => $lead->id,
+            'user_id' => auth()->id(),
+            'action' => 'note_added',
+            'description' => $text,
+            'meta' => ['note_id' => $note->id],
+        ]);
+
+        return response()->json(['success' => true, 'id' => $note->id]);
+    }
+
+    /** PUT /leads/{lead}/ai-card/{note} — edit a card. */
+    public function updateAiCard(Request $request, Lead $lead, Notes $note): JsonResponse
+    {
+        $this->authorizeLead($lead, 'lead.edit');
+        $this->assertCardOf($lead, $note);
+
+        $text = $this->cardText($request);
+        $note->update(['note' => $text]);
+
+        LeadHistory::where('lead_id', $lead->id)
+            ->where('action', 'note_added')
+            ->where('meta->note_id', $note->id)
+            ->update(['description' => $text]);
+
+        return response()->json(['success' => true]);
+    }
+
+    /** DELETE /leads/{lead}/ai-card/{note} — delete a card (the previous version, if any, shows again). */
+    public function destroyAiCard(Lead $lead, Notes $note): JsonResponse
+    {
+        $this->authorizeLead($lead, 'lead.edit');
+        $this->assertCardOf($lead, $note);
+
+        LeadHistory::where('lead_id', $lead->id)
+            ->where('action', 'note_added')
+            ->where('meta->note_id', $note->id)
+            ->delete();
+        $note->delete();
+
+        return response()->json(['success' => true]);
+    }
+
+    private const SUMMARY_PREFIX = '[LEAD SUMMARY]';
+
+    private function summaryNote(int $leadId): ?Notes
+    {
+        return Notes::where('lead_id', $leadId)->where('note', 'like', self::SUMMARY_PREFIX.'%')
+            ->orderByDesc('updated_at')->orderByDesc('id')->first();
+    }
+
+    /** POST /leads/{lead}/summary-note — write the lead's own summary. */
+    public function storeSummaryNote(Request $request, Lead $lead): JsonResponse
+    {
+        $this->authorizeLead($lead, 'lead.edit');
+        $text = $this->summaryText($request);
+
+        $note = Notes::create([
+            'lead_id' => $lead->id, 'pipeline_id' => $lead->pipeline_id,
+            'created_by' => auth()->id(), 'note' => $text,
+        ]);
+        LeadHistory::create([
+            'lead_id' => $lead->id, 'user_id' => auth()->id(), 'action' => 'note_added',
+            'description' => $text, 'meta' => ['note_id' => $note->id],
+        ]);
+
+        return response()->json(['success' => true, 'id' => $note->id]);
+    }
+
+    /** PUT /leads/{lead}/summary-note/{note} */
+    public function updateSummaryNote(Request $request, Lead $lead, Notes $note): JsonResponse
+    {
+        $this->authorizeLead($lead, 'lead.edit');
+        $this->assertSummaryOf($lead, $note);
+        $text = $this->summaryText($request);
+
+        $note->update(['note' => $text]);
+        LeadHistory::where('lead_id', $lead->id)->where('action', 'note_added')
+            ->where('meta->note_id', $note->id)->update(['description' => $text]);
+
+        return response()->json(['success' => true]);
+    }
+
+    /** DELETE /leads/{lead}/summary-note/{note} */
+    public function destroySummaryNote(Lead $lead, Notes $note): JsonResponse
+    {
+        $this->authorizeLead($lead, 'lead.edit');
+        $this->assertSummaryOf($lead, $note);
+
+        LeadHistory::where('lead_id', $lead->id)->where('action', 'note_added')
+            ->where('meta->note_id', $note->id)->delete();
+        $note->delete();
+
+        return response()->json(['success' => true]);
+    }
+
+    private function summaryText(Request $request): string
+    {
+        $request->validate(['text' => 'required|string|max:20000']);
+        $text = trim($request->input('text'));
+
+        return str_starts_with($text, self::SUMMARY_PREFIX) ? $text : self::SUMMARY_PREFIX."\n".$text;
+    }
+
+    private function assertSummaryOf(Lead $lead, Notes $note): void
+    {
+        abort_unless((int) $note->lead_id === (int) $lead->id && str_starts_with(ltrim($note->note), self::SUMMARY_PREFIX), 404);
+    }
+
+    /** Validated card text, always carrying the "[AI LEAD CARD]" prefix. */
+    private function cardText(Request $request): string
+    {
+        $request->validate(['text' => 'required|string|max:20000']);
+
+        $text = trim($request->input('text'));
+        if (! AiLeadCard::isCard($text)) {
+            $text = AiLeadCard::PREFIX."\n".$text;
+        }
+
+        return $text;
+    }
+
+    private function assertCardOf(Lead $lead, Notes $note): void
+    {
+        abort_unless((int) $note->lead_id === (int) $lead->id && AiLeadCard::isCard($note->note), 404);
     }
 
     /**
@@ -145,7 +288,7 @@ class LeadInsightController extends Controller
         }
 
         // Notes (the AI card is not a note for this purpose).
-        $notesQuery = Notes::where('lead_id', $lead->id)->where('note', 'not like', AiLeadCard::PREFIX.'%');
+        $notesQuery = Notes::where('lead_id', $lead->id)->where('note', 'not like', AiLeadCard::PREFIX.'%')->where('note', 'not like', self::SUMMARY_PREFIX.'%');
         $notesCount = (clone $notesQuery)->count();
         $lastNote = (clone $notesQuery)->latest('id')->first();
 
@@ -302,6 +445,11 @@ class LeadInsightController extends Controller
                     'at' => $iso($lastActivity->created_at),
                 ] : null,
                 'ai_judgement' => $judgement ?: null,
+                'manual' => ($m = $this->summaryNote($lead->id)) ? [
+                    'id' => $m->id,
+                    'text' => trim(substr(ltrim($m->note), strlen(self::SUMMARY_PREFIX))),
+                    'updated_at' => optional($m->updated_at)->toIso8601String(),
+                ] : null,
             ],
         ]);
     }
@@ -347,10 +495,10 @@ class LeadInsightController extends Controller
     }
 
     /** Same rule as the lead panel's other endpoints (LeadController::authorizeLeadAccess). */
-    private function authorizeLead(Lead $lead): void
+    private function authorizeLead(Lead $lead, string $permission = 'lead.view'): void
     {
         $user = auth()->user();
-        abort_unless($user && $user->can('lead.view'), 403);
+        abort_unless($user && $user->can($permission), 403);
 
         $adminId = $user->admin_id ?? $user->id;
         abort_unless((int) $lead->admin_id === (int) $adminId, 403);
