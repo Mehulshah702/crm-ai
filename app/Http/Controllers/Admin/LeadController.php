@@ -185,6 +185,19 @@ class LeadController extends Controller
             abort(403);
         }
 
+        // One lead per mobile number / email in a project (any pipeline).
+        {
+            $guardAdminId = auth()->user()->admin_id ?? auth()->id();
+            [$dup, $on] = \App\Services\LeadDuplicateGuard::find(
+                (int) $guardAdminId,
+                array_filter((array) $request->input('phones', [])),
+                array_filter((array) $request->input('emails', []))
+            );
+            if ($dup) {
+                return (new \App\Exceptions\DuplicateLeadException($dup, $on))->render($request);
+            }
+        }
+
         DB::beginTransaction();
         try {
             $currentUser = auth()->user();
@@ -335,6 +348,9 @@ class LeadController extends Controller
                 'lead' => $lead->load('contact', 'tags'),
                 'contact_matched' => $contactMatched,
             ]);
+        } catch (\App\Exceptions\DuplicateLeadException $e) {
+            DB::rollBack();
+            return $e->render($request);
         } catch (\Exception $e) {
             DB::rollBack();
             return response()->json([
@@ -424,6 +440,15 @@ class LeadController extends Controller
         }
         $this->authorizeLeadAccess($lead);
 
+        // Pipeline picker in the lead panel: moving the lead to another pipeline.
+        $transferStage = null;
+        if ($request->filled('transfer_pipeline_id') && (int) $request->transfer_pipeline_id !== (int) $lead->pipeline_id) {
+            $transferStage = $this->transferTargetStage((int) $request->transfer_pipeline_id, (int) $request->stage_id);
+            if (!$transferStage) {
+                return response()->json(['success' => false, 'message' => 'Choose a stage of a pipeline you have access to.'], 422);
+            }
+        }
+
         DB::beginTransaction();
         try {
             $currentUser = auth()->user();
@@ -432,13 +457,18 @@ class LeadController extends Controller
             $old = $lead->only(['title', 'stage_id', 'assigned_to', 'value', 'status', 'priority', 'pipeline_id']);
             $updateData = $request->only(['title', 'stage_id', 'assigned_to', 'value', 'status', 'priority']);
 
+            if ($transferStage) {
+                $updateData['pipeline_id'] = $transferStage->pipeline_id;
+                $updateData['stage_id'] = $transferStage->id;
+            }
+
             // If the responsible user is being changed, ensure the lead lives
             // in a pipeline where the new assignee is actually a responsible.
             // Leads should not appear in pipelines whose responsibles do not
             // include the assignee (master pipelines are unaffected).
             if (array_key_exists('assigned_to', $updateData) && $updateData['assigned_to']
                 && (int) $updateData['assigned_to'] !== (int) $lead->assigned_to) {
-                $targetPipelineId = $lead->pipeline_id;
+                $targetPipelineId = $updateData['pipeline_id'] ?? $lead->pipeline_id;
                 $targetStageId = $updateData['stage_id'] ?? $lead->stage_id;
 
                 [$resolvedPipelineId, $resolvedStageId] = $this->resolvePipelineForAssignee(
@@ -457,7 +487,14 @@ class LeadController extends Controller
             $lead->update($updateData);
             $lead->refresh();
 
-            if (isset($updateData['pipeline_id']) && $old['pipeline_id'] != $lead->pipeline_id) {
+            if ($transferStage && (int) $old['pipeline_id'] !== (int) $lead->pipeline_id) {
+                $this->log(
+                    $lead,
+                    'pipeline_changed',
+                    'Lead moved to pipeline: ' . ($lead->pipeline->name ?? $lead->pipeline_id),
+                    ['from' => $old['pipeline_id'], 'to' => $lead->pipeline_id]
+                );
+            } elseif (isset($updateData['pipeline_id']) && $old['pipeline_id'] != $lead->pipeline_id) {
                 $responsibleUser = \App\Models\User::find($lead->assigned_to);
                 $responsibleName = $responsibleUser->name ?? 'Unassigned';
                 $this->log(
@@ -1246,6 +1283,51 @@ class LeadController extends Controller
     }
 
     /**
+     * PATCH /leads/{lead}/transfer — move one lead to another pipeline, at the
+     * chosen stage of it (pipeline_id + stage_id). Fires the usual stage-change
+     * automation for the new stage.
+     */
+    public function transferPipeline(Request $request, Lead $lead)
+    {
+        if (!auth()->user()->can('lead.edit')) {
+            abort(403);
+        }
+        $this->authorizeLeadAccess($lead);
+
+        $request->validate([
+            'pipeline_id' => 'required|integer',
+            'stage_id'    => 'required|integer',
+        ]);
+
+        $stage = $this->transferTargetStage((int) $request->pipeline_id, (int) $request->stage_id);
+        if (!$stage) {
+            return response()->json(['success' => false, 'message' => 'Choose a stage of a pipeline you have access to.'], 422);
+        }
+
+        DB::transaction(fn () => $this->moveLeadToStage($lead, $stage, ''));
+
+        return response()->json([
+            'success'  => true,
+            'message'  => 'Lead moved to ' . ($stage->pipeline->name ?? 'pipeline') . ' › ' . $stage->name . '.',
+            'pipeline' => ['id' => $stage->pipeline_id, 'name' => $stage->pipeline->name ?? null],
+            'stage'    => ['id' => $stage->id, 'name' => $stage->name],
+        ]);
+    }
+
+    /** $stageId when it belongs to $pipelineId and the user can see that pipeline; else its first stage when $stageId is 0. */
+    private function transferTargetStage(int $pipelineId, int $stageId): ?PiplelineStages
+    {
+        $pipeline = Pipeline::visibleTo(auth()->user())->find($pipelineId);
+        if (!$pipeline) {
+            return null;
+        }
+
+        $query = PiplelineStages::with('pipeline')->where('pipeline_id', $pipeline->id);
+
+        return $stageId ? $query->find($stageId) : $query->orderBy('position')->first();
+    }
+
+    /**
      * The stage in $pipelineId that sits in the same master-board column as
      * $stage (linked through master_stage_id), or null if it has none.
      */
@@ -1267,7 +1349,7 @@ class LeadController extends Controller
      * Put a lead in $stage and in that stage's pipeline, so the two can never
      * disagree, then log it and fire the stage-change automation.
      */
-    private function moveLeadToStage(Lead $lead, PiplelineStages $stage): void
+    private function moveLeadToStage(Lead $lead, PiplelineStages $stage, string $suffix = ' (bulk action)'): void
     {
         $oldStageId    = (int) $lead->stage_id;
         $oldPipelineId = (int) $lead->pipeline_id;
@@ -1279,11 +1361,11 @@ class LeadController extends Controller
         $lead->update(['stage_id' => $stage->id, 'pipeline_id' => $stage->pipeline_id]);
 
         if ($oldPipelineId !== (int) $stage->pipeline_id) {
-            $this->log($lead, 'pipeline_changed', 'Lead moved to pipeline: ' . ($stage->pipeline->name ?? $stage->pipeline_id) . ' (bulk action)', ['from' => $oldPipelineId, 'to' => $stage->pipeline_id]);
+            $this->log($lead, 'pipeline_changed', 'Lead moved to pipeline: ' . ($stage->pipeline->name ?? $stage->pipeline_id) . $suffix, ['from' => $oldPipelineId, 'to' => $stage->pipeline_id]);
         }
 
         if ($oldStageId !== (int) $stage->id) {
-            $this->log($lead, 'stage_changed', 'Stage changed to: ' . $stage->name . ' (bulk action)', ['from' => $oldStageId, 'to' => $stage->id]);
+            $this->log($lead, 'stage_changed', 'Stage changed to: ' . $stage->name . $suffix, ['from' => $oldStageId, 'to' => $stage->id]);
             event(new LeadStageChanged($lead));
         }
     }

@@ -37,7 +37,7 @@ class Pro
 
     public static function canSee(int $leadId, ?User $u = null): bool
     {
-        return Lead::visibleTo($u ?: auth()->user())->where('id', $leadId)->exists();
+        return Lead::withoutGlobalScope(Lead::DATASOURCE_SCOPE)->visibleTo($u ?: auth()->user())->where('id', $leadId)->exists();
     }
 
     public static function userName($id): string

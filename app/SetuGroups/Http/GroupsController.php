@@ -229,6 +229,15 @@ class GroupsController extends Controller
         abort_unless($pipelineId && $stageId, 422, 'No pipeline to put the lead in.');
         $now = now();
         $name = $m->name ?: '+'.$m->phone;
+
+        // One lead per number in a project: link the member to the existing lead.
+        [$dup] = \App\Services\LeadDuplicateGuard::find((int) $g->admin_id, ['+'.$m->phone]);
+        if ($dup) {
+            DB::table('walite_group_members')->where('id', $m->id)->update(['lead_id' => $dup->id, 'updated_at' => $now]);
+
+            return response()->json(['lead_id' => $dup->id, 'message' => $name.' is already lead #'.$dup->id.' ('.$dup->title.'); linked to it.']);
+        }
+
         $leadId = DB::transaction(function () use ($g, $m, $name, $pipelineId, $stageId, $now) {
             $contactId = DB::table('contacts')->insertGetId(['name' => $name, 'created_by' => auth()->id(), 'responsible_to' => auth()->id(), 'admin_id' => $g->admin_id, 'created_at' => $now, 'updated_at' => $now]);
             DB::table('contact_company_phones')->insert(['contact_id' => $contactId, 'phone' => '+'.$m->phone, 'type' => 'Personal', 'created_at' => $now, 'updated_at' => $now]);

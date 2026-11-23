@@ -84,7 +84,10 @@ class DataSourceController extends Controller
         $tags       = \App\Models\Tag::where('admin_id', $adminId)->orderBy('name')->get();
         $lastImport = ContactImportBatch::lastRevertable($adminId, $dsStageIds);
 
-        return view('admin.sources.index', compact(
+        // The full lead panel opens Data Source contacts as leads (DataSourceLeads).
+        $panel = $this->leadPanelData($activeDsPipeline, $adminId);
+
+        return view('admin.sources.index', $panel + compact(
             'sources',
             'pipelines',
             'dsPipelines',
@@ -112,6 +115,11 @@ class DataSourceController extends Controller
             'datasource_stage_id' => $request->stage_id
         ]);
 
+        // Its Data Source lead (if it was opened) follows the card.
+        if ($dsLead = \App\Services\DataSourceLeads::existingLead($contact)) {
+            \App\Services\DataSourceLeads::placeAtContactStage($dsLead, $contact->fresh());
+        }
+
         event(new ContactDatasourceStageChanged($contact->fresh()));
 
         return response()->json(['success' => true]);
@@ -133,7 +141,14 @@ class DataSourceController extends Controller
         ]);
 
         $pipeline = Pipeline::find($request->pipeline_id);
+        abort_unless($pipeline && (int) $pipeline->admin_id === (int) $adminId, 403);
         $responsibleId = $pipeline->responsibleUsers()->first()?->id ?? $pipeline->admin_id;
+
+        // Opened before? Its Data Source lead moves to the pipeline, history and all.
+        $converted = \App\Services\DataSourceLeads::convert($contact, (int) $request->pipeline_id, (int) $request->stage_id, $request->title, $responsibleId);
+        if ($converted) {
+            return response()->json(['success' => true, 'lead_id' => $converted->id]);
+        }
 
         $lead = Lead::create([
             'contact_id' => $contact->id,
@@ -185,9 +200,22 @@ class DataSourceController extends Controller
                 ->where('admin_id', $adminId)
                 ->get();
 
+            $skipped = 0;
             foreach ($contacts as $contact) {
                 // Check if already a lead to avoid duplicates
                 if ($contact->leads()->exists()) continue;
+
+                // Opened before? Its Data Source lead moves, history and all.
+                if (\App\Services\DataSourceLeads::convert($contact, (int) $request->pipeline_id, (int) $request->stage_id, null, $responsibleId)) {
+                    continue;
+                }
+
+                // Same mobile number / email is already a lead in this project.
+                [$dup] = \App\Services\LeadDuplicateGuard::findForContact((int) $adminId, (int) $contact->id);
+                if ($dup) {
+                    $skipped++;
+                    continue;
+                }
 
                 $lead = Lead::create([
                     'contact_id' => $contact->id,
@@ -211,7 +239,8 @@ class DataSourceController extends Controller
             }
 
             DB::commit();
-            return response()->json(['success' => true, 'message' => 'Contacts converted successfully']);
+            return response()->json(['success' => true, 'message' => 'Contacts converted successfully'
+                . ($skipped ? '. ' . $skipped . ' skipped: their mobile number or email is already a lead in this project.' : '')]);
         } catch (\Exception $e) {
             DB::rollBack();
             return response()->json(['success' => false, 'message' => $e->getMessage()], 500);
@@ -239,6 +268,14 @@ class DataSourceController extends Controller
 
         try {
             DB::beginTransaction();
+
+            // Their Data Source leads (opened in the lead panel) go with them.
+            Lead::withoutGlobalScope(Lead::DATASOURCE_SCOPE)
+                ->where('admin_id', $adminId)
+                ->whereIn('contact_id', $request->contact_ids)
+                ->whereIn('pipeline_id', \App\Services\DataSourceLeads::mirrorPipelineIds((int) $adminId))
+                ->get()
+                ->each->delete();
 
             $deletedCount = Contact::whereIn('id', $request->contact_ids)
                 ->where('admin_id', $adminId)
@@ -438,6 +475,63 @@ class DataSourceController extends Controller
                 'meta_detail_key',
             ])
         ]);
+    }
+
+    /**
+     * POST /datasource/contacts/{contact}/lead — the lead to open in the lead
+     * panel for a Data Source contact (created on first open, in the hidden
+     * Data Source mirror pipeline). If the contact's mobile number or email is
+     * already a lead elsewhere in the project, that lead is returned instead.
+     */
+    public function openAsLead(Contact $contact)
+    {
+        if (!auth()->user()->can('datasource.view')) {
+            return response()->json(['success' => false, 'message' => 'Unauthorized'], 403);
+        }
+        $adminId = auth()->user()->hasRole('Admin') ? auth()->id() : auth()->user()->admin_id;
+        if ((int) $contact->admin_id !== (int) $adminId) abort(403);
+
+        [$lead, $elsewhere] = DB::transaction(fn () => \App\Services\DataSourceLeads::leadFor($contact, auth()->id()));
+        $pipeline = $lead->pipeline;
+        $stage = $lead->stage;
+
+        return response()->json([
+            'success'       => true,
+            'lead_id'       => $lead->id,
+            'pipeline_id'   => $lead->pipeline_id,
+            'stage_id'      => $lead->stage_id,
+            'stage_name'    => $stage->name ?? '',
+            'is_datasource' => (bool) ($pipeline && $pipeline->datasource_pipeline_id),
+            'elsewhere'     => $elsewhere,
+            'notice'        => $elsewhere
+                ? 'This mobile number / email is already a lead in ' . ($pipeline->name ?? 'another pipeline') . ' › ' . ($stage->name ?? '-') . '. Showing that lead.'
+                : null,
+            'pipeline_url'  => $elsewhere ? route('admin.pipelines.index', ['pipeline_id' => $lead->pipeline_id, 'lead_id' => $lead->id, 'open_tab' => 'timeline']) : null,
+        ]);
+    }
+
+    /** Everything resources/views/admin/pipeline/partials/lead_panel.blade.php needs. */
+    private function leadPanelData(DataSourcePipeline $dsPipeline, int $adminId): array
+    {
+        $user = auth()->user();
+        $mirror = \App\Services\DataSourceLeads::mirror($dsPipeline);
+        $mirror->load('responsibleUsers');
+
+        // Pipeline picker: the Data Source itself plus every sales pipeline the
+        // user can see — picking a sales pipeline + stage converts the lead.
+        $panelPipelines = collect([$mirror])->concat(Pipeline::visibleTo($user)->with('stages')->get());
+
+        return [
+            'pipeline'         => $mirror,
+            'panelPipelines'   => $panelPipelines,
+            'users'            => \App\Models\User::where(fn ($q) => $q->where('id', $adminId)->orWhere('admin_id', $adminId))->get(),
+            'isAdmin'          => (int) $user->id === (int) $adminId,
+            'contact_types'    => \App\Models\ContactType::where('admin_id', $adminId)->orderBy('name')->get(),
+            'hiddenFormFields' => \App\Models\PipelineFormSetting::hiddenFieldsForAdmin($adminId),
+            'callOutcomeTypes' => \App\Models\CallOutcomeType::where('admin_id', $adminId)->orderBy('name')->get(),
+            'followupTypes'    => \App\Models\CallFollowupType::where('admin_id', $adminId)->orderBy('name')->get(),
+            'priorities'       => \App\Models\CallFollowupTemplateItem::PRIORITIES,
+        ];
     }
 
     public function showContact(Contact $contact)

@@ -10,6 +10,14 @@ class LeadHistory extends Model
 
     protected $casts = ['meta' => 'array'];
 
+    protected static function booted(): void
+    {
+        // A connected call closes today's call follow-up card for the lead.
+        static::saved(function (LeadHistory $history) {
+            \App\Services\CallFollowupAutoCloser::fromHistory($history);
+        });
+    }
+
     public function lead()
     {
         return $this->belongsTo(Lead::class);

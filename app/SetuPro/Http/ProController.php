@@ -390,7 +390,7 @@ class ProController extends Controller
         $adminId = Pro::adminId();
         $manager = Perm::allows('telecaller.manage');
         $users = DB::table('users')->where(fn ($q) => $q->where('admin_id', $adminId)->orWhere('id', $adminId))->orderBy('name')->get(['id', 'name']);
-        $pipelines = DB::table('pipelines')->where('admin_id', $adminId)->orderBy('id')->get(['id', 'name']);
+        $pipelines = DB::table('pipelines')->whereNull('datasource_pipeline_id')->where('admin_id', $adminId)->orderBy('id')->get(['id', 'name']);
         $stages = DB::table('pipleline_stages')->whereIn('pipeline_id', $pipelines->pluck('id'))->orderBy('position')->get(['id', 'name', 'pipeline_id'])->groupBy('pipeline_id');
         $routes = [];
         foreach ($users as $u) {

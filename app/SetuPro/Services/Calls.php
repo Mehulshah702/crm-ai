@@ -52,6 +52,9 @@ class Calls
         }
 
         if ($leadId) {
+            if ($status === 'answered' && $row['duration_sec'] > 0 && ! $test) {
+                \App\Services\CallFollowupAutoCloser::callConnected((int) $leadId, $started, 'Setu Pro app', (int) $user->id);
+            }
             Activity::touch($leadId, $started);
             Duplicates::touched($leadId, (int) $user->id, 'call');
             if ($status === 'missed' && $direction === 'in') {
@@ -85,7 +88,7 @@ class Calls
             return [(int) $r->pipeline_id, (int) $r->stage_id];
         }
         $pipelineId = DB::table('pipeline_responsibles')->where('responsible_id', $user->id)->orderBy('id')->value('pipeline_id')
-            ?: DB::table('pipelines')->where('admin_id', $adminId)->orderBy('id')->value('id');
+            ?: DB::table('pipelines')->whereNull('datasource_pipeline_id')->where('admin_id', $adminId)->orderBy('id')->value('id');
         if (! $pipelineId) {
             return null;
         }
@@ -105,6 +108,12 @@ class Calls
         $adminId = Pro::adminId($user);
         $d = Pro::digits($phone);
         $intl = '+'.(strlen($d) === 10 ? '91'.$d : ltrim($d, '0'));
+
+        // One lead per number in a project: the call joins the existing lead.
+        [$dup] = \App\Services\LeadDuplicateGuard::find((int) $adminId, [$intl]);
+        if ($dup) {
+            return (int) $dup->id;
+        }
         $label = trim((string) $name) ?: $intl;
         $now = now();
         $sourceId = DB::table('sources')->where('admin_id', $adminId)->whereRaw('LOWER(name) = ?', ['phone call'])->value('id')

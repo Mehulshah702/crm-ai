@@ -647,7 +647,8 @@ class ContactImportService
     /** One Lead per newly-imported contact, in the pipeline/stage the mapping step chose — same shape as the Add Contact form's own "Lead Information" block. */
     private function createLeadForImport(Contact $contact, int $pipelineId, int $stageId, int $adminId, int $userId): void
     {
-        $lead = Lead::create([
+        // Same mobile number / email already a lead in this project: no second lead.
+        [$lead, $created] = \App\Services\LeadDuplicateGuard::createOrExisting([
             'contact_id' => $contact->id,
             'title' => $contact->name.' Lead',
             'pipeline_id' => $pipelineId,
@@ -656,6 +657,9 @@ class ContactImportService
             'priority' => 'medium',
             'admin_id' => $adminId,
         ]);
+        if (! $created) {
+            return;
+        }
 
         LeadHistory::create([
             'lead_id' => $lead->id,

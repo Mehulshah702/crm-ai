@@ -27,6 +27,10 @@ class LeadMaker
         $name = trim((string) ($p['name'] ?? '')) ?: ($email ?: ($phone ?: 'New lead'));
 
         $existing = self::findLead($adminId, $phone, $email, (int) $account->setting('pipeline_id'));
+        // One lead per mobile number / email in a project (any pipeline, Data Source included).
+        if (! $existing && ($dup = \App\Services\LeadDuplicateGuard::find($adminId, array_filter([$phone]), array_filter([$email]))[0])) {
+            $existing = DB::table('leads')->where('id', $dup->id)->first();
+        }
         if ($existing) {
             self::history((int) $existing->id, self::owner($account), 'social_lead', $origin.' — matched this existing lead.'.self::answersText($p));
             self::tag((int) $existing->id, $adminId, $tags, self::owner($account));

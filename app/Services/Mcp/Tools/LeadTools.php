@@ -43,6 +43,13 @@ class LeadTools
         $phone = trim((string) ($args['phone'] ?? ''));
         $email = trim((string) ($args['email'] ?? ''));
 
+        // One lead per mobile number / email in a project (any pipeline).
+        [$dup, $dupOn] = \App\Services\LeadDuplicateGuard::find((int) $adminId, array_filter([$phone]), array_filter([$email]));
+        if ($dup) {
+            throw new McpToolException((new \App\Exceptions\DuplicateLeadException($dup, $dupOn))->getMessage()
+                . ' Use update_lead / change_leads_pipeline on lead_id ' . $dup->id . ' instead.');
+        }
+
         $contact = null;
         if ($phone !== '') {
             $contact = Contact::where('admin_id', $adminId)

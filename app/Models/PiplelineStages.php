@@ -10,6 +10,7 @@ class PiplelineStages extends Model
     protected $fillable = [
         'pipeline_id',
         'master_stage_id',
+        'datasource_stage_id',
         'name',
         'position',
     ];
@@ -26,7 +27,7 @@ class PiplelineStages extends Model
 
     public function pipeline()
     {
-        return $this->belongsTo(Pipeline::class, 'pipeline_id');
+        return $this->belongsTo(Pipeline::class, 'pipeline_id')->withoutGlobalScope(Pipeline::DATASOURCE_SCOPE);
     }
 
     public function leads()

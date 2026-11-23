@@ -176,6 +176,12 @@ Route::middleware(['auth', 'admin'])->name('admin.')->group(function () {
     Route::get('/leads/{lead}/orders', [LeadController::class, 'getOrders'])->name('leads.orders.index');
     Route::post('/leads/{lead}/orders', [LeadController::class, 'storeOrder'])->name('leads.orders.store');
     Route::delete('/leads/{lead}/orders/{order}', [LeadController::class, 'destroyOrder'])->name('leads.orders.destroy');
+    // Extra lead-panel tabs: AI Lead Card, Summary, Call Record.
+    Route::get('/leads/{lead}/ai-card', [\App\Http\Controllers\Admin\LeadInsightController::class, 'aiCard'])->name('leads.ai_card');
+    Route::get('/leads/{lead}/summary', [\App\Http\Controllers\Admin\LeadInsightController::class, 'summary'])->name('leads.summary');
+    Route::get('/leads/{lead}/call-records', [\App\Http\Controllers\Admin\LeadInsightController::class, 'callRecords'])->name('leads.call_records');
+    // Move a lead to another pipeline (and a stage of it).
+    Route::patch('/leads/{lead}/transfer', [LeadController::class, 'transferPipeline'])->name('leads.transfer');
 
     // Profile
     Route::get('/profile', [ProfileController::class, 'index'])->name('profile.index');
@@ -242,6 +248,8 @@ Route::middleware(['auth', 'admin'])->name('admin.')->group(function () {
     Route::post('/datasource/contacts/bulk-convert', [DataSourceController::class, 'bulkConvertToLead'])->name('datasource.bulk_convert_to_lead');
     Route::post('/datasource/contacts/{contact}/convert', [DataSourceController::class, 'convertToLead'])->name('datasource.convert_to_lead');
     Route::get('/datasource/contacts/{contact}', [DataSourceController::class, 'showContact'])->name('datasource.show_contact');
+    // Open a Data Source contact as a full lead (timeline, notes, WhatsApp, …).
+    Route::post('/datasource/contacts/{contact}/lead', [DataSourceController::class, 'openAsLead'])->name('datasource.open_as_lead');
     Route::get('/datasource/pipelines/{pipeline}', [DataSourceController::class, 'getPipeline'])->name('datasource.get_pipeline');
     Route::post('/datasource/pipelines/{pipeline}/update', [DataSourceController::class, 'updatePipeline'])->name('datasource.update_pipeline');
     Route::get('/datasource/stages/{stage}/connection', [DataSourceController::class, 'getConnection'])->name('datasource.get_connection');
@@ -270,6 +278,11 @@ Route::middleware(['auth', 'admin'])->name('admin.')->group(function () {
     Route::post('/followup-type/{type}/update', [FollowUpController::class, 'type_update'])->name('followup.type.update');
     Route::delete('/followup-type/{type}/delete', [FollowUpController::class, 'type_destroy'])->name('followup.type.destroy');
     Route::get('/followup-scheduled/data', [FollowUpController::class, 'getScheduledData'])->name('followup.scheduled.data');
+    // Manual call follow-ups (scheduled by hand, on top of the stage schedule).
+    Route::get('/followup-manual', [\App\Http\Controllers\Admin\ManualCallFollowupController::class, 'index'])->name('followup.manual.index');
+    Route::get('/followup-manual/leads', [\App\Http\Controllers\Admin\ManualCallFollowupController::class, 'searchLeads'])->name('followup.manual.leads');
+    Route::post('/followup-manual', [\App\Http\Controllers\Admin\ManualCallFollowupController::class, 'store'])->name('followup.manual.store');
+    Route::delete('/followup-manual/{followup}', [\App\Http\Controllers\Admin\ManualCallFollowupController::class, 'destroy'])->name('followup.manual.destroy');
     Route::get('/followup-setup', [FollowUpController::class, 'setup'])->name('followup.setup');
     Route::get('/followup-setup/create', [FollowUpController::class, 'setup_create'])->name('followup.setup.create');
     Route::post('/followup-setup/store', [FollowUpController::class, 'setup_store'])->name('followup.setup.store');

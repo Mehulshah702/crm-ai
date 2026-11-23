@@ -40,7 +40,7 @@ class IntegrationsController extends Controller
         $events = SocialLeadEvent::where('admin_id', $adminId)->latest('id')->limit(25)->get();
         $wa = class_exists(\App\WaLite\Models\WaLiteAccount::class) ? \App\WaLite\Models\WaLiteAccount::where('admin_id', $adminId)->count() : 0;
         $mail = DB::getSchemaBuilder()->hasTable('lead_mail_accounts') ? DB::table('lead_mail_accounts')->where('admin_id', $adminId)->count() : 0;
-        $pipelines = DB::table('pipelines')->where('admin_id', $adminId)->orderBy('id')->pluck('name', 'id');
+        $pipelines = DB::table('pipelines')->whereNull('datasource_pipeline_id')->where('admin_id', $adminId)->orderBy('id')->pluck('name', 'id');
         $stages = DB::table('pipleline_stages')->whereIn('pipeline_id', $pipelines->keys())->orderBy('position')->get(['id', 'name', 'pipeline_id'])->groupBy('pipeline_id');
         $users = DB::table('users')->where(fn ($q) => $q->where('id', $adminId)->orWhere('admin_id', $adminId))->orderBy('name')->pluck('name', 'id');
 
@@ -207,7 +207,7 @@ class IntegrationsController extends Controller
         SocialAccount::create(['admin_id' => $this->adminId(), 'provider' => 'indiamart', 'name' => $d['name'],
             'external_id' => 'im-'.substr(hash('sha256', $key !== '' ? $key : Str::random(40)), 0, 16),
             'access_token' => $key !== '' ? $key : null, 'status' => 'connected', 'created_by' => auth()->id(), 'last_sync_at' => now()->subDay(),
-            'settings' => ['push_token' => Str::random(48), 'pipeline_id' => DB::table('pipelines')->where('admin_id', $this->adminId())->orderBy('id')->value('id'), 'create_leads' => true]]);
+            'settings' => ['push_token' => Str::random(48), 'pipeline_id' => DB::table('pipelines')->whereNull('datasource_pipeline_id')->where('admin_id', $this->adminId())->orderBy('id')->value('id'), 'create_leads' => true]]);
 
         return response()->json(['ok' => true]);
     }
@@ -229,7 +229,7 @@ class IntegrationsController extends Controller
         abort_unless($this->isAdmin() && (int) $account->admin_id === $this->adminId(), 403);
         $d = $request->validate(['pipeline_id' => 'nullable|integer', 'stage_id' => 'nullable|integer', 'user_id' => 'nullable|integer',
             'create_leads' => 'nullable|boolean', 'form_ids' => 'nullable|string|max:1000', 'name' => 'nullable|string|max:120']);
-        $pipelineOk = ! $d['pipeline_id'] || DB::table('pipelines')->where('admin_id', $this->adminId())->where('id', $d['pipeline_id'])->exists();
+        $pipelineOk = ! $d['pipeline_id'] || DB::table('pipelines')->whereNull('datasource_pipeline_id')->where('admin_id', $this->adminId())->where('id', $d['pipeline_id'])->exists();
         abort_unless($pipelineOk, 422, 'Unknown pipeline');
         $account->settings = array_merge((array) $account->settings, [
             'pipeline_id' => $d['pipeline_id'] ?: null, 'stage_id' => $d['stage_id'] ?: null, 'user_id' => $d['user_id'] ?: null,
@@ -279,7 +279,7 @@ class IntegrationsController extends Controller
         $p = $request->validate(['provider' => 'required|in:'.implode(',', array_keys(SocialAccount::PROVIDERS))])['provider'];
         $a = SocialAccount::create(['admin_id' => $this->adminId(), 'provider' => $p, 'name' => 'Test '.SocialAccount::PROVIDERS[$p],
             'external_id' => 'sandbox-'.Str::random(10), 'status' => 'test', 'created_by' => auth()->id(),
-            'settings' => ['pipeline_id' => DB::table('pipelines')->where('admin_id', $this->adminId())->orderBy('id')->value('id'), 'create_leads' => true]]);
+            'settings' => ['pipeline_id' => DB::table('pipelines')->whereNull('datasource_pipeline_id')->where('admin_id', $this->adminId())->orderBy('id')->value('id'), 'create_leads' => true]]);
 
         return response()->json(['ok' => true, 'id' => $a->id]);
     }

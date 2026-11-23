@@ -2409,5 +2409,6 @@ meta_detail: {"zip_code": "400001", "campaign": "summer_sale"}</pre>
 @endpush
 
 @include('admin.sources.partials.contact_panel')
+@include('admin.sources.partials.ds_lead_panel')
 
 @endsection
