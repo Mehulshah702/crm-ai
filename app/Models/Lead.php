@@ -16,6 +16,54 @@ class Lead extends Model
 
     public const PRIORITIES = ['urgent_high', 'very_high', 'high', 'medium', 'low', 'very_low'];
 
+    /** Global scope that hides Data Source leads (leads in a mirror pipeline). */
+    public const DATASOURCE_SCOPE = 'datasource';
+
+    protected static function booted(): void
+    {
+        // Data Source leads live in hidden mirror pipelines and only show on
+        // the Data Source page. Use withoutGlobalScope(Lead::DATASOURCE_SCOPE)
+        // to include them.
+        static::addGlobalScope(self::DATASOURCE_SCOPE, function (Builder $query) {
+            $table = $query->getModel()->getTable();
+            $query->whereNotIn($table . '.pipeline_id', function ($q) {
+                $q->select('id')->from('pipelines')->whereNotNull('datasource_pipeline_id');
+            });
+        });
+
+        // One lead per person per project: refuse a lead whose mobile number or
+        // email already belongs to a lead in any pipeline of the project.
+        static::creating(function (Lead $lead) {
+            \App\Services\LeadDuplicateGuard::assertUnique($lead);
+        });
+
+        // A Data Source lead moved to another Data Source stage from the lead
+        // panel: keep the contact's Data Source stage in step.
+        static::updated(function (Lead $lead) {
+            if ($lead->wasChanged('stage_id')) {
+                \App\Services\DataSourceLeads::syncContactStage($lead);
+            }
+        });
+    }
+
+    /** Route-model binding finds Data Source leads too, so every /leads/{lead}/… endpoint works for them. */
+    public function resolveRouteBinding($value, $field = null)
+    {
+        return $this->newQuery()
+            ->withoutGlobalScope(self::DATASOURCE_SCOPE)
+            ->where($field ?? $this->getRouteKeyName(), $value)
+            ->first();
+    }
+
+    /** True when the lead sits in a Data Source mirror pipeline. */
+    public function isDatasource(): bool
+    {
+        return (bool) Pipeline::withoutGlobalScope(Pipeline::DATASOURCE_SCOPE)
+            ->whereKey($this->pipeline_id)
+            ->whereNotNull('datasource_pipeline_id')
+            ->exists();
+    }
+
     protected $fillable = [
         'contact_id',
         'source_id',
@@ -36,7 +84,7 @@ class Lead extends Model
 
     public function pipeline()
     {
-        return $this->belongsTo(Pipeline::class);
+        return $this->belongsTo(Pipeline::class)->withoutGlobalScope(Pipeline::DATASOURCE_SCOPE);
     }
 
     public function stage()

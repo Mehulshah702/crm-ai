@@ -13,6 +13,7 @@ class Pipeline extends Model
         'name',
         'is_master',
         'is_paused',
+        'datasource_pipeline_id',
         'created_by',
         'admin_id',
     ];
@@ -22,8 +23,15 @@ class Pipeline extends Model
         'is_paused' => 'boolean',
     ];
 
+    /** Global scope that hides Data Source mirror pipelines from every pipeline list. */
+    public const DATASOURCE_SCOPE = 'datasource';
+
     protected static function booted(): void
     {
+        static::addGlobalScope(self::DATASOURCE_SCOPE, function (Builder $query) {
+            $query->whereNull($query->getModel()->getTable() . '.datasource_pipeline_id');
+        });
+
         static::deleting(function (Pipeline $pipeline) {
             if ($pipeline->is_master) {
                 throw new \RuntimeException('The master pipeline cannot be deleted.');

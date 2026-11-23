@@ -18,7 +18,7 @@
         'home' => $is('admin.dashboard', 'admin.team-notes.*', 'admin.followup.scheduled*', 'pro.insights', 'pro.lookup'),
         'pipeline' => $is('admin.pipelines.*', 'admin.datasource.*'),
         'contacts' => $is('admin.contact.*', 'admin.product.*', 'admin.category.*'),
-        'automation' => $is('admin.automation-overview.*', 'admin.stage-change-rules.*', 'admin.formula-rules.*', 'admin.followup.setup*', 'admin.followup.type*',
+        'automation' => $is('admin.automation-overview.*', 'admin.stage-change-rules.*', 'admin.formula-rules.*', 'admin.followup.setup*', 'admin.followup.type*', 'admin.followup.manual*',
             'admin.bulk-action.*', 'admin.sms-template.*', 'leadmail.templates.*'),
         'settings' => $is('admin.users.*', 'admin.roles.*', 'admin.tags.*', 'admin.sources.*', 'admin.contact-types.*', 'admin.transports.*', 'admin.brandings.*',
             'admin.call-outcome-types.*', 'admin.connect-websites.*', 'admin.website-integrations.*', 'admin.webhooks.*', 'leadmail.accounts.*', 'social.integrations', 'social.meta.*',
@@ -255,8 +255,13 @@
                         <li class="menu-item" data-menu-item="automation.formula"><a class="menu-link {{ $is('admin.formula-rules.*') ? 'active' : '' }}" href="{{ route('admin.formula-rules.index') }}"><i class="fi fi-rr-calculator"></i><span class="menu-label">Submission rules</span></a></li>
                         @endcan
                         @endcanany
-                        @canany(['role.view', 'user.view'])
+                        @canany(['role.view', 'user.view', 'lead.view'])
                         <li class="menu-heading mt-1"><span class="menu-label">Call follow-ups</span></li>
+                        @endcanany
+                        @can('lead.view')
+                        <li class="menu-item" data-menu-item="automation.manualcalls"><a class="menu-link {{ $is('admin.followup.manual*') ? 'active' : '' }}" href="{{ route('admin.followup.manual.index') }}"><i class="fi fi-rr-phone-plus"></i><span class="menu-label">Manual call follow-ups</span></a></li>
+                        @endcan
+                        @canany(['role.view', 'user.view'])
                         <li class="menu-item" data-menu-item="automation.callsetup"><a class="menu-link {{ $is('admin.followup.setup*') ? 'active' : '' }}" href="{{ route('admin.followup.setup') }}"><i class="fi fi-rr-settings-sliders"></i><span class="menu-label">Default follow-ups</span></a></li>
                         <li class="menu-item" data-menu-item="automation.reporttypes"><a class="menu-link {{ $is('admin.followup.type*') ? 'active' : '' }}" href="{{ route('admin.followup.type') }}"><i class="fi fi-rr-list-check"></i><span class="menu-label">Call report types</span></a></li>
                         @endcanany

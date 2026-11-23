@@ -272,7 +272,7 @@ class CrmBridge
                     $candidates[] = [(int) $own, null, 'employee'];
                 }
             }
-            $main = DB::table(self::cfg('pipelines_table'))->where(self::tenant(), $adminId)
+            $main = DB::table(self::cfg('pipelines_table'))->whereNull('datasource_pipeline_id')->where(self::tenant(), $adminId)
                 ->orderByDesc('is_master')->orderBy('id')->first();
             if ($main) {
                 $candidates[] = [(int) $main->id, null, ! empty($main->is_master) ? 'master' : 'first'];
@@ -361,6 +361,14 @@ class CrmBridge
 
         try {
             return DB::transaction(function () use ($account, $adminId, $phone, $key, $name, $title, $now, $owner, $assignee, $route, $direction, $sourceId) {
+                // One lead per number in a project: if the number is already a lead
+                // (any pipeline, Data Source included), the chat joins that lead.
+                if (\App\Services\LeadDuplicateGuard::active()) {
+                    [$dup] = \App\Services\LeadDuplicateGuard::find((int) $adminId, ['+'.$phone]);
+                    if ($dup) {
+                        return DB::table(self::cfg('leads_table'))->where('id', $dup->id)->first();
+                    }
+                }
                 // A contact that already has this number (but no lead) gets the lead; no duplicate contact.
                 $contactId = self::contactIdsForPhone($key, $adminId)[0] ?? null;
                 if (! $contactId) {
@@ -475,7 +483,7 @@ class CrmBridge
 
     public static function pipelines(int $adminId): array
     {
-        return DB::table(self::cfg('pipelines_table'))->where(self::tenant(), $adminId)
+        return DB::table(self::cfg('pipelines_table'))->whereNull('datasource_pipeline_id')->where(self::tenant(), $adminId)
             ->orderBy('id')->pluck(self::cfg('pipeline_name_column'), 'id')->all();
     }
 

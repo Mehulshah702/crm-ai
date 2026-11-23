@@ -45,7 +45,7 @@ class ChatsController extends Controller
 
         return view('social.chats', [
             'hasWa' => $hasWa, 'numbers' => $numbers, 'isAdmin' => $this->isAdmin(),
-            'pipelines' => $this->isAdmin() ? DB::table('pipelines')->where('admin_id', $this->adminId())->orderBy('id')->pluck('name', 'id') : collect(),
+            'pipelines' => $this->isAdmin() ? DB::table('pipelines')->whereNull('datasource_pipeline_id')->where('admin_id', $this->adminId())->orderBy('id')->pluck('name', 'id') : collect(),
             'channels' => SocialAccount::where('admin_id', $this->adminId())->whereIn('provider', ['instagram', 'facebook'])->count(),
         ]);
     }

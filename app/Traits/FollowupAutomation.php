@@ -63,7 +63,9 @@ trait FollowupAutomation
     public function cancelPendingFollowups(Lead $lead, string $type = null)
     {
         $query = Followup::where('lead_id', $lead->id)
-            ->whereIn('status', ['pending', 'in_progress', 'missed']);
+            ->whereIn('status', ['pending', 'in_progress', 'missed'])
+            // A call scheduled by hand stays booked whatever stage the lead is in.
+            ->where('is_manual', false);
 
         if ($type) {
             $query->where('type', $type);

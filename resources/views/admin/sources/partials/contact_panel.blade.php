@@ -327,7 +327,9 @@
 
             var contactId = $(this).data('contact-id');
             if (contactId) {
-                openContactPanel(contactId);
+                // Full lead panel (timeline, notes, WhatsApp…); the read-only
+                // contact panel stays as a fallback.
+                if (window.openDsLead) window.openDsLead(contactId); else openContactPanel(contactId);
             }
         });
 
@@ -335,7 +337,7 @@
         $(document).on('click', '.src-name-cell', function(e) {
             var contactId = $(this).closest('tr').data('id');
             if (contactId) {
-                openContactPanel(contactId);
+                if (window.openDsLead) window.openDsLead(contactId); else openContactPanel(contactId);
             }
         });
 

@@ -596,11 +596,14 @@ class Receiver
             $contactId = $contact->id;
         }
 
-        $lead = Lead::create([
+        [$lead, $created] = \App\Services\LeadDuplicateGuard::createOrExisting([
             'contact_id' => $contactId, 'source_id' => $sourceId, 'title' => mb_substr($label, 0, 250),
             'pipeline_id' => $pipeline->id, 'stage_id' => $stageId, 'assigned_to' => $assignee,
             'admin_id' => $this->admin->id, 'status' => 'open', 'priority' => 'medium',
         ]);
+        if (! $created) {
+            return $lead;   // the number / email is already a lead in this project
+        }
         $this->history($lead, 'created', 'Lead created from Telecaller ('.$from.')', ['source' => 'telecaller'], $owner);
 
         return $lead;

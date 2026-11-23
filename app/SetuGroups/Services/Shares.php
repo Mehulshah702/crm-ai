@@ -118,7 +118,7 @@ class Shares
                 $pipelineId = null;
             }
         }
-        $pipelineId = $pipelineId ?: DB::table('pipelines')->where('admin_id', $adminId)->orderBy('id')->value('id');
+        $pipelineId = $pipelineId ?: DB::table('pipelines')->whereNull('datasource_pipeline_id')->where('admin_id', $adminId)->orderBy('id')->value('id');
         if (! $pipelineId) {
             return [null, null];
         }
@@ -196,8 +196,8 @@ class Shares
         if (! $pipelineId && $owner && ($u = \App\Models\User::find($owner))) {
             [$pipelineId] = self::destination($u);
         }
-        $pipelineId = $pipelineId ?: DB::table('pipelines')->where('admin_id', $adminId)->where('is_master', false)->orderBy('id')->value('id')
-            ?: DB::table('pipelines')->where('admin_id', $adminId)->orderBy('id')->value('id');
+        $pipelineId = $pipelineId ?: DB::table('pipelines')->whereNull('datasource_pipeline_id')->where('admin_id', $adminId)->where('is_master', false)->orderBy('id')->value('id')
+            ?: DB::table('pipelines')->whereNull('datasource_pipeline_id')->where('admin_id', $adminId)->orderBy('id')->value('id');
         if (! $pipelineId) {
             return null;
         }

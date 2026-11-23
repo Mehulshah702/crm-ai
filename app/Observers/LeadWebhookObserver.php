@@ -9,6 +9,11 @@ class LeadWebhookObserver extends WebhookObserver
 {
     public function created(Lead $lead): void
     {
+        // A Data Source contact opened as a lead is not a sales lead yet; its
+        // conversion to a pipeline is reported as lead.stage_changed.
+        if ($lead->isDatasource()) {
+            return;
+        }
         $this->webhooks->dispatch((int) $lead->admin_id, 'lead.created', $lead);
     }
 

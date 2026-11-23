@@ -20,6 +20,7 @@ class Followup extends Model
         'link',
         'priority',
         'status',
+        'is_manual',
         'parent_followup_id',
         'completed_at',
         'created_by',
@@ -27,6 +28,7 @@ class Followup extends Model
 
     protected $casts = [
         'followup_date' => 'datetime',
+        'is_manual' => 'boolean',
     ];
 
     public function lead()

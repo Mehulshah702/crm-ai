@@ -150,8 +150,9 @@ class FollowUpController extends Controller
             $query->whereNotIn('status', ['cancelled', 'completed']);
         }
 
+        // Data Source leads (opened from the Data Source page) are called too.
         $followups = $query->whereHas('lead', function ($q) use ($user) {
-            $q->visibleTo($user);
+            $q->withoutGlobalScope(\App\Models\Lead::DATASOURCE_SCOPE)->visibleTo($user);
         })
             ->orderBy('followup_date', 'asc')
             ->get()
@@ -172,6 +173,10 @@ class FollowUpController extends Controller
             'id' => $f->id,
             'lead_id' => $f->lead_id,
             'pipeline_id' => $lead && $lead->pipeline ? $lead->pipeline->id : null,
+            // Data Source leads open on the Data Source page, not a pipeline board.
+            'url' => $lead && $lead->pipeline && $lead->pipeline->datasource_pipeline_id
+                ? route('admin.datasource.index', ['ds_pipeline_id' => $lead->pipeline->datasource_pipeline_id, 'lead_id' => $lead->id])
+                : null,
             'pipeline_name' => $lead && $lead->pipeline ? $lead->pipeline->name : null,
             'stage_name' => $f->stage->name ?? null,
             'contact_name' => $contactName,

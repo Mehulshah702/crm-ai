@@ -22,7 +22,7 @@ class PipelineToolsController extends Controller
     {
         $user = auth()->user();
         $adminId = (int) ($user->admin_id ?? $user->id);
-        $lead = Lead::visibleTo($user)->findOrFail($lead);
+        $lead = Lead::withoutGlobalScope(Lead::DATASOURCE_SCOPE)->visibleTo($user)->findOrFail($lead);
         abort_unless($user->can('pipeline.view'), 403);
 
         $names = collect((array) $request->input('tags', []))

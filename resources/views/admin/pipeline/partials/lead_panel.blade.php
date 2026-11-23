@@ -3597,7 +3597,47 @@
         }
 
         [data-bs-theme="dark"] .wa-media-missing { border-color: rgba(255, 255, 255, 0.22); }
-    </style>
+    
+        /* ── Extra tabs: Summary / Call Record / Ai Lead Card ── */
+        .lx-view { flex: 1; overflow: hidden; }
+        .lx-head { display:flex; align-items:center; gap:.5rem; padding:.65rem 1rem; border-bottom:1px solid var(--bs-border-color); font-weight:600; font-size:.85rem; }
+        .lx-head .lx-sub { font-weight:400; color:var(--bs-secondary-color); font-size:.75rem; }
+        .lx-refresh { margin-left:auto; border:0; background:transparent; color:var(--bs-secondary-color); cursor:pointer; padding:.2rem .4rem; border-radius:6px; }
+        .lx-refresh:hover { background:var(--bs-tertiary-bg); color:var(--bs-body-color); }
+        .lx-body { flex:1; overflow-y:auto; padding:1rem; display:flex; flex-direction:column; gap:.75rem; }
+        .lx-state { text-align:center; padding:2.5rem 1rem; color:var(--bs-secondary-color); }
+        .lx-state i { font-size:2rem; opacity:.3; }
+        .lx-state p { margin-top:.5rem; font-size:.85rem; }
+        .lx-card { border:1px solid var(--bs-border-color); border-radius:10px; padding:.75rem .9rem; background:var(--bs-body-bg); }
+        .lx-card-t { font-size:.72rem; font-weight:700; text-transform:uppercase; letter-spacing:.04em; color:var(--bs-secondary-color); margin-bottom:.45rem; display:flex; align-items:center; gap:.35rem; }
+        .lx-narrative { display:flex; gap:.6rem; background:var(--bs-primary-bg-subtle); border-color:transparent; }
+        .lx-narrative i { color:var(--bs-primary); margin-top:2px; }
+        .lx-narrative p, .lx-p { margin:0; font-size:.83rem; line-height:1.5; white-space:pre-wrap; }
+        .lx-stats { display:grid; grid-template-columns:repeat(4, minmax(0,1fr)); gap:.5rem; }
+        @media (max-width: 640px) { .lx-stats { grid-template-columns:repeat(2, minmax(0,1fr)); } }
+        .lx-stat { border:1px solid var(--bs-border-color); border-radius:10px; padding:.6rem .7rem; }
+        .lx-stat-v { font-size:1.15rem; font-weight:700; line-height:1.1; }
+        .lx-stat-l { font-size:.72rem; font-weight:600; color:var(--bs-secondary-color); text-transform:uppercase; letter-spacing:.03em; margin-top:.15rem; }
+        .lx-stat-s { font-size:.7rem; color:var(--bs-secondary-color); margin-top:.1rem; }
+        .lx-row { display:flex; gap:.75rem; font-size:.82rem; padding:.22rem 0; border-bottom:1px dashed var(--bs-border-color-translucent); }
+        .lx-row:last-child { border-bottom:0; }
+        .lx-row-l { flex:0 0 38%; color:var(--bs-secondary-color); }
+        .lx-row-v { flex:1; min-width:0; word-break:break-word; }
+        .lx-dim { color:var(--bs-secondary-color); opacity:.7; }
+        .lx-muted { font-size:.75rem; color:var(--bs-secondary-color); margin-top:.35rem; }
+        .lx-call { margin-bottom:.25rem; }
+        .lx-call-extra { margin:-.25rem 0 .75rem 2.6rem; }
+        .lx-transcript { border:1px solid var(--bs-border-color); border-radius:8px; padding:.4rem .6rem; margin-top:.35rem; font-size:.8rem; }
+        .lx-transcript summary { cursor:pointer; font-weight:600; }
+        .lx-transcript-text { white-space:pre-wrap; max-height:320px; overflow-y:auto; margin-top:.4rem; line-height:1.5; }
+        .lx-aic-header { font-size:.75rem; color:var(--bs-secondary-color); }
+        #leadPipelineRow.lx-pipeline-changed .select2-selection { border-color: var(--bs-warning) !important; box-shadow: 0 0 0 .15rem rgba(255,193,7,.25); }
+        .lx-aic-sub { font-size:.75rem; font-weight:700; margin:.35rem 0 .15rem; }
+        .lx-aic-list { margin:.2rem 0 .3rem 1rem; padding:0; font-size:.82rem; }
+        .lx-aic-judgement { border-color:var(--bs-primary-border-subtle); background:var(--bs-primary-bg-subtle); }
+        .lx-raw summary { cursor:pointer; font-size:.75rem; color:var(--bs-secondary-color); }
+        .lx-raw pre { white-space:pre-wrap; font-size:.75rem; background:var(--bs-tertiary-bg); padding:.6rem; border-radius:8px; margin-top:.4rem; }
+</style>
 @endpush
 
 {{--  HTML  --}}
@@ -3695,6 +3735,26 @@
                     @endif
 
                     @if(!in_array('pipeline_stage', $hiddenFormFields))
+                    @php
+                        // Pipelines this user may move a lead into (same list as the
+                        // bulk "Change Pipeline" picker), each with its stages.
+                        $transferPipelines = ($panelPipelines ?? ((isset($pipelines) && $pipelines) ? $pipelines : \App\Models\Pipeline::visibleTo(auth()->user())->with('stages')->get()))
+                            ->map(fn ($tp) => [
+                                'id' => $tp->id,
+                                'name' => $tp->name,
+                                'stages' => $tp->stages->sortBy('position')->map(fn ($st) => ['id' => $st->id, 'name' => $st->name])->values(),
+                            ])->values();
+                    @endphp
+                    <div class="lf-row" id="leadPipelineRow">
+                        <span class="lf-label">Pipeline</span>
+                        <span class="lf-value">
+                            <select id="leadPipelineSelect" class="form-control select2-simple">
+                                @foreach ($transferPipelines as $tp)
+                                    <option value="{{ $tp['id'] }}" @selected(isset($pipeline) && $pipeline && $pipeline->id == $tp['id'])>{{ $tp['name'] }}</option>
+                                @endforeach
+                            </select>
+                        </span>
+                    </div>
                     <div class="lf-row">
                         <span class="lf-label">Pipeline Stage</span>
                         <span class="lf-value">
@@ -4060,6 +4120,7 @@
                     <button type="button" class="lr-tab-arrow" id="lrTabArrowLeft" onclick="scrollLeadTabs(-1)" aria-label="Scroll tabs left"><i class="fas fa-chevron-left"></i></button>
                     <div class="lead-right-tabs" id="leadRightTabs">
                         <div class="lr-tab is-active" id="tabTimeline" onclick="switchRightTab('timeline')"><i class="fi fi-rr-time-past" style="margin-right:3px;"></i>Timeline</div>
+                        <div class="lr-tab" id="tabSummary" onclick="switchRightTab('summary')"><i class="fi fi-rr-document" style="margin-right:3px;"></i>Summary</div>
                         <div class="lr-tab" id="tabNotes" onclick="switchRightTab('notes')">Notes</div>
                         <div class="lr-tab" id="tabOrder" onclick="switchRightTab('order')">Order</div>
                         <div class="lr-tab" id="tabReminders" onclick="switchRightTab('reminders')">Reminder <span id="reminderTabBadge" style="display:none;background:var(--bs-primary);color:#fff;font-size:0.65rem;font-weight:700;border-radius:999px;padding:1px 6px;margin-left:3px;vertical-align:middle;"></span></div>
@@ -4067,6 +4128,8 @@
                         <div class="lr-tab" id="tabWaLite" onclick="switchRightTab('walite')"><i class="fab fa-whatsapp" style="color:#25d366;margin-right:3px;"></i>WA Lite</div>
                         <div class="lr-tab" id="tabUpcoming" onclick="switchRightTab('upcoming')"><i class="fi fi-rr-calendar" style="margin-right:3px;"></i>Followups <span id="upcomingTabBadge" style="display:none;background:var(--bs-primary);color:#fff;font-size:0.65rem;font-weight:700;border-radius:999px;padding:1px 6px;margin-left:3px;vertical-align:middle;"></span></div>
                         <div class="lr-tab" id="tabReports" onclick="switchRightTab('reports')"><i class="fi fi-rr-clipboard-list" style="margin-right:3px;"></i>Reports <span id="reportsTabBadge" style="display:none;background:var(--bs-primary);color:#fff;font-size:0.65rem;font-weight:700;border-radius:999px;padding:1px 6px;margin-left:3px;vertical-align:middle;"></span></div>
+                        <div class="lr-tab" id="tabCallRecords" onclick="switchRightTab('callrecords')"><i class="fi fi-rr-phone-call" style="margin-right:3px;"></i>Call Record <span id="callRecordsTabBadge" style="display:none;background:var(--bs-primary);color:#fff;font-size:0.65rem;font-weight:700;border-radius:999px;padding:1px 6px;margin-left:3px;vertical-align:middle;"></span></div>
+                        <div class="lr-tab" id="tabAiCard" onclick="switchRightTab('aicard')"><i class="fi fi-rr-magic-wand" style="margin-right:3px;"></i>Ai Lead Card</div>
                     </div>
                     <button type="button" class="lr-tab-arrow" id="lrTabArrowRight" onclick="scrollLeadTabs(1)" aria-label="Scroll tabs right"><i class="fas fa-chevron-right"></i></button>
                     {{-- Shown once an existing lead has loaded; see lead.share_link --}}
@@ -4134,6 +4197,27 @@
                             <p style="margin-top:0.5rem; font-size:0.85rem;">No reminders set for this lead.</p>
                         </div>
                     </div>
+                </div>
+
+                {{-- Summary (one-screen overview of the lead) --}}
+                <div id="leadSummaryView" class="lx-view" style="display:none;">
+                    <div class="lx-head"><i class="fi fi-rr-document"></i><span>Lead Summary</span>
+                        <button type="button" class="lx-refresh" onclick="LeadExtraTabs.load('summary', true)" title="Refresh"><i class="fi fi-rr-refresh"></i></button></div>
+                    <div class="lx-body" id="leadSummaryBody"></div>
+                </div>
+
+                {{-- Call Record (every call with recording, transcript and AI summary) --}}
+                <div id="leadCallRecordsView" class="lx-view" style="display:none;">
+                    <div class="lx-head"><i class="fi fi-rr-phone-call"></i><span>Call Record</span><span class="lx-sub" id="leadCallRecordsSub"></span>
+                        <button type="button" class="lx-refresh" onclick="LeadExtraTabs.load('callrecords', true)" title="Refresh"><i class="fi fi-rr-refresh"></i></button></div>
+                    <div class="lx-body" id="leadCallRecordsBody"></div>
+                </div>
+
+                {{-- AI Lead Card (the latest "[AI LEAD CARD]" note, kept out of the timeline) --}}
+                <div id="leadAiCardView" class="lx-view" style="display:none;">
+                    <div class="lx-head"><i class="fi fi-rr-magic-wand"></i><span>Ai Lead Card</span><span class="lx-sub" id="leadAiCardSub"></span>
+                        <button type="button" class="lx-refresh" onclick="LeadExtraTabs.load('aicard', true)" title="Refresh"><i class="fi fi-rr-refresh"></i></button></div>
+                    <div class="lx-body" id="leadAiCardBody"></div>
                 </div>
 
                 {{-- WhatsApp Lite (linked employee WhatsApp) --}}
@@ -4743,7 +4827,11 @@
                 }
             }
 
-            // Set Stage Select
+            // Set Stage Select (and the Pipeline picker back to this page's pipeline)
+            if (window.syncLeadPipelinePicker && window._currentPipelineId) {
+                window.syncLeadPipelinePicker(window._currentPipelineId, stageId);
+            }
+            jQuery('#leadPipelineRow').removeClass('lx-pipeline-changed');
             var stageSelect = document.getElementById('leadStageSelect');
             if (stageSelect && stageId) {
                 jQuery(stageSelect).val(stageId).trigger('change');
@@ -4820,7 +4908,12 @@
                                 // Admin view: use select2
                                 jQuery('#leadUserSelect').val(lead.assigned_to).trigger('change');
                             }
-                            jQuery('#leadStageSelect').val(lead.stage_id).trigger('change');
+                            if (window.syncLeadPipelinePicker) {
+                                window.syncLeadPipelinePicker(lead.pipeline_id, lead.stage_id);
+                            } else {
+                                jQuery('#leadStageSelect').val(lead.stage_id).trigger('change');
+                            }
+                            jQuery('#leadPipelineRow').removeClass('lx-pipeline-changed');
 
                             if (lead.tags && lead.tags.length) {
                                 var tagNames = lead.tags.map(function(t) {
@@ -5092,6 +5185,60 @@
         window._currentPipelineId = null;
         window._currentContactId = null;
 
+        /* ── Pipeline transfer ───────────────────────────────────────────
+           The Pipeline picker defaults to the lead's own pipeline. Picking
+           another one refills the Stage picker with that pipeline's stages and
+           pops it open; Save then moves the lead (pipeline + stage together). */
+        window._transferPipelines = @json($transferPipelines ?? []);
+        window._currentLeadPipelineId = null;
+
+        function fillStageOptions(pipelineId, selectedStageId) {
+            var sel = jQuery('#leadStageSelect');
+            if (!sel.length) return;
+            var p = (window._transferPipelines || []).find(function(x) { return String(x.id) === String(pipelineId); });
+            if (!p) return;   // unknown pipeline: keep whatever is rendered
+            sel.empty();
+            p.stages.forEach(function(st) { sel.append(new Option(st.name, st.id, false, false)); });
+            sel.val(selectedStageId && p.stages.some(function(st) { return String(st.id) === String(selectedStageId); })
+                ? String(selectedStageId) : (p.stages[0] ? String(p.stages[0].id) : null)).trigger('change');
+        }
+        window.fillStageOptions = fillStageOptions;
+
+        // Called when a lead is shown: picker back to the lead's pipeline.
+        window.syncLeadPipelinePicker = function(pipelineId, stageId) {
+            window._currentLeadPipelineId = pipelineId ? String(pipelineId) : null;
+            var pSel = jQuery('#leadPipelineSelect');
+            if (pSel.length && pipelineId) {
+                if (!pSel.find('option[value="' + pipelineId + '"]').length) {
+                    // e.g. a pipeline the user can see the lead in but not pick
+                    pSel.append(new Option('Current pipeline', pipelineId, false, false));
+                }
+                pSel.data('lxSilent', true).val(String(pipelineId)).trigger('change');
+                pSel.data('lxSilent', false);
+            }
+            fillStageOptions(pipelineId, stageId);
+        };
+
+        // This script runs before jQuery is loaded (it sits in the page body),
+        // so the handler is bound once the document is ready.
+        document.addEventListener('DOMContentLoaded', function() {
+        jQuery(document).on('change', '#leadPipelineSelect', function() {
+            var sel = jQuery(this);
+            if (sel.data('lxSilent')) return;
+            var pid = sel.val();
+            var same = String(pid) === String(window._currentLeadPipelineId);
+            fillStageOptions(pid, null);
+            jQuery('#leadPipelineRow').toggleClass('lx-pipeline-changed', !same);
+            if (!same) {
+                // Pop the stage picker so the user chooses where in the new pipeline it lands.
+                setTimeout(function() {
+                    var st = jQuery('#leadStageSelect');
+                    if (st.data('select2')) st.select2('open'); else st.trigger('focus');
+                }, 50);
+            }
+        });
+        });
+
         window.saveLead = function() {
             var title = document.getElementById('leadTitleInput').value;
             var stageId = jQuery('#leadStageSelect').val();
@@ -5168,8 +5315,11 @@
             var data = {
                 _token: '{{ csrf_token() }}',
                 title: title,
-                pipeline_id: window._currentPipelineId,
+                // A new lead goes into the pipeline picked (default: this page's).
+                pipeline_id: window._currentLeadId ? window._currentPipelineId : (jQuery('#leadPipelineSelect').val() || window._currentPipelineId),
                 stage_id: stageId,
+                // Pipeline picker: a different pipeline than the lead's moves it there.
+                transfer_pipeline_id: jQuery('#leadPipelineSelect').val() || '',
                 assigned_to: assignedTo,
                 value: value,
                 contact_name: contactName,
@@ -5247,11 +5397,17 @@
                             errMsg = xhr.responseJSON.message;
                         }
                     }
+                    var dupUrl = xhr.responseJSON && xhr.responseJSON.duplicate_lead_url;
                     if (typeof Swal !== 'undefined') {
                         Swal.fire({
-                            icon: 'error',
-                            title: 'Error',
-                            text: errMsg
+                            icon: dupUrl ? 'warning' : 'error',
+                            title: dupUrl ? 'Lead already exists' : 'Error',
+                            text: errMsg,
+                            showCancelButton: !!dupUrl,
+                            confirmButtonText: dupUrl ? 'Open existing lead' : 'OK',
+                            cancelButtonText: 'Close'
+                        }).then(function(r) {
+                            if (dupUrl && r.isConfirmed) window.location.href = dupUrl;
                         });
                     } else {
                         alert(errMsg);
@@ -5619,6 +5775,227 @@
                 .catch(function() { box.textContent = 'Could not load the transcript.'; });
         };
 
+
+        /* ── Extra tabs: Summary, Call Record, Ai Lead Card ─────────────────
+           Each loads on demand from its own endpoint. The AI Lead Card is an
+           ordinary lead note starting with "[AI LEAD CARD]" (written by the AI
+           assistant through the MCP tools); it is hidden from the timeline and
+           shown here instead, newest version only. */
+        var AI_CARD_PREFIX = '[AI LEAD CARD]';
+        function isAiLeadCardLog(l) {
+            return l && l.action === 'note_added' && typeof l.description === 'string' &&
+                l.description.replace(/^\s+/, '').indexOf(AI_CARD_PREFIX) === 0;
+        }
+        window.isAiLeadCardLog = isAiLeadCardLog;
+
+        window.LeadExtraTabs = (function() {
+            var loadedFor = {};   // tab -> lead id it was last rendered for
+            var token = 0;
+
+            var cfg = {
+                summary:     { url: '/summary',      body: 'leadSummaryBody',     render: renderSummary },
+                callrecords: { url: '/call-records', body: 'leadCallRecordsBody', render: renderCallRecords },
+                aicard:      { url: '/ai-card',      body: 'leadAiCardBody',      render: renderAiCard }
+            };
+
+            function loading(el) {
+                el.innerHTML = '<div class="lx-state"><span class="spinner-border spinner-border-sm text-primary"></span></div>';
+            }
+            function empty(icon, text) {
+                return '<div class="lx-state"><i class="fi ' + icon + '"></i><p>' + escapeHtml(text) + '</p></div>';
+            }
+            function fmtDate(iso, withTime) {
+                if (!iso) return '-';
+                var d = new Date(iso);
+                if (isNaN(d)) return '-';
+                var s = d.toLocaleDateString('en-GB', { day: '2-digit', month: 'short', year: 'numeric' });
+                if (withTime) s += ', ' + d.toLocaleTimeString('en-US', { hour: '2-digit', minute: '2-digit', hour12: true });
+                return s;
+            }
+            function title(s) { return String(s || '').replace(/_/g, ' ').replace(/\b\w/g, function(c) { return c.toUpperCase(); }); }
+
+            function load(tab, force) {
+                var c = cfg[tab];
+                var leadId = window._currentLeadId;
+                var el = document.getElementById(c && c.body);
+                if (!c || !el) return;
+                if (!leadId) { el.innerHTML = empty('fi-rr-info', 'Save the lead first.'); return; }
+                if (!force && loadedFor[tab] === leadId) return;
+                var my = ++token;
+                loading(el);
+                fetch('{{ url('leads') }}/' + leadId + c.url, { headers: { 'Accept': 'application/json' } })
+                    .then(function(r) { if (!r.ok) throw new Error(r.status); return r.json(); })
+                    .then(function(res) {
+                        if (my !== token || leadId !== window._currentLeadId) return;
+                        loadedFor[tab] = leadId;
+                        el.innerHTML = c.render(res);
+                    })
+                    .catch(function() { if (my === token) el.innerHTML = empty('fi-rr-exclamation', 'Could not load. Try refresh.'); });
+            }
+
+            /* ── Summary ── */
+            function stat(label, value, sub) {
+                return '<div class="lx-stat"><div class="lx-stat-v">' + escapeHtml(String(value)) + '</div>' +
+                    '<div class="lx-stat-l">' + escapeHtml(label) + '</div>' + (sub ? '<div class="lx-stat-s">' + escapeHtml(sub) + '</div>' : '') + '</div>';
+            }
+            function row(label, value) {
+                if (value === null || value === undefined || value === '' || (Array.isArray(value) && !value.length)) value = '-';
+                if (Array.isArray(value)) value = value.join(', ');
+                return '<div class="lx-row"><span class="lx-row-l">' + escapeHtml(label) + '</span><span class="lx-row-v">' + escapeHtml(String(value)) + '</span></div>';
+            }
+            function renderSummary(res) {
+                var s = res.summary;
+                if (!s) return empty('fi-rr-document', 'No summary available.');
+                var L = s.lead, C = s.contact, h = '';
+                h += '<div class="lx-card lx-narrative"><i class="fi fi-rr-quote-right"></i><p>' + escapeHtml(s.narrative) + '</p></div>';
+
+                h += '<div class="lx-stats">' +
+                    stat('Calls', s.calls.total, s.calls.answered + ' answered · ' + s.calls.missed + ' missed') +
+                    stat('WhatsApp', s.whatsapp.received + s.whatsapp.sent, s.whatsapp.received + ' in · ' + s.whatsapp.sent + ' out') +
+                    stat('Follow-ups', s.followups.open, 'open · ' + s.followups.completed + ' done') +
+                    stat('Orders', s.orders.count, '₹' + Number(s.orders.total || 0).toLocaleString('en-IN')) +
+                    '</div>';
+
+                if (s.ai_judgement) {
+                    h += '<div class="lx-card"><div class="lx-card-t"><i class="fi fi-rr-magic-wand"></i> AI judgement</div>';
+                    Object.keys(s.ai_judgement).forEach(function(k) { h += row(k, s.ai_judgement[k]); });
+                    h += '</div>';
+                }
+
+                h += '<div class="lx-card"><div class="lx-card-t">Lead</div>' +
+                    row('Pipeline › Stage', (L.pipeline || '-') + ' › ' + (L.stage || '-')) +
+                    row('In this stage since', fmtDate(L.in_stage_since, true)) +
+                    row('Status', title(L.status)) + row('Priority', title(L.priority)) +
+                    row('Value', L.value ? '₹' + Number(L.value).toLocaleString('en-IN') : '-') +
+                    row('Assigned to', L.assigned_to) + row('Source', L.source) + row('Tags', L.tags) +
+                    row('Created', fmtDate(L.created_at, true) + ' (' + L.age_days + ' day' + (L.age_days === 1 ? '' : 's') + ' ago)') +
+                    '</div>';
+
+                h += '<div class="lx-card"><div class="lx-card-t">Contact</div>' +
+                    row('Name', C.name) + row('Phone', C.phones) + row('Email', C.emails) + row('Location', C.location) + '</div>';
+
+                h += '<div class="lx-card"><div class="lx-card-t">Activity</div>' +
+                    row('Last call', fmtDate(s.calls.last_at, true)) +
+                    row('Last answered call', fmtDate(s.calls.last_answered_at, true)) +
+                    row('Total talk time', s.calls.talk_time) +
+                    row('Last WhatsApp', s.whatsapp.last ? (title(s.whatsapp.last.direction) + ' · ' + fmtDate(s.whatsapp.last.at, true) + ' — ' + s.whatsapp.last.text) : '-') +
+                    row('Next follow-up', s.followups.next ? (title(s.followups.next.type) + ' · ' + fmtDate(s.followups.next.date) + ' · ' + title(s.followups.next.priority)) : '-') +
+                    row('Missed follow-ups', s.followups.missed) +
+                    row('Open reminders', s.reminders.open + (s.reminders.next ? ' (next ' + fmtDate(s.reminders.next.at, true) + ')' : '')) +
+                    row('Last order', s.orders.last ? fmtDate(s.orders.last.date) + ' · ₹' + Number(s.orders.last.value).toLocaleString('en-IN') : '-') +
+                    row('Notes', s.notes.count) +
+                    row('Last activity', s.last_activity ? (fmtDate(s.last_activity.at, true) + ' — ' + s.last_activity.description) : '-') +
+                    '</div>';
+
+                if (s.calls.last_ai) {
+                    h += '<div class="lx-card"><div class="lx-card-t"><i class="fi fi-rr-phone-call"></i> Last call — AI summary' +
+                        (s.calls.last_ai.sentiment ? ' <span class="clc-sent ' + escapeHtml(s.calls.last_ai.sentiment) + '">' + escapeHtml(s.calls.last_ai.sentiment) + '</span>' : '') +
+                        '</div><p class="lx-p">' + escapeHtml(s.calls.last_ai.overview) + '</p></div>';
+                }
+                if (s.notes.last) {
+                    h += '<div class="lx-card"><div class="lx-card-t"><i class="fi fi-rr-comment-alt"></i> Latest note · ' + escapeHtml(fmtDate(s.notes.last.at, true)) + '</div>' +
+                        '<p class="lx-p">' + escapeHtml(s.notes.last.text) + '</p></div>';
+                }
+                return h;
+            }
+
+            /* ── Call Record ── reuses the timeline's call card, transcript open. */
+            function renderCallRecords(res) {
+                var recs = res.records || [];
+                var sub = document.getElementById('leadCallRecordsSub');
+                if (sub) sub.textContent = res.counts ? (res.counts.total + ' calls · ' + res.counts.answered + ' answered · ' + res.counts.missed + ' missed') : '';
+                var pro = [];
+                (window.SetuTimelineSources || []).forEach(function(src) {
+                    if (src.type === 'pro_call') src.items().forEach(function(it) { pro.push({ src: src, it: it }); });
+                });
+                if (!recs.length && !pro.length) return empty('fi-rr-phone-call', 'No call records for this lead yet.');
+
+                var items = recs.map(function(r) { return { date: new Date(r.created_at_full), html: callRecordHtml(r) }; });
+                pro.forEach(function(p) { items.push({ date: p.it.date, html: p.src.render(p.it.data) }); });
+                items.sort(function(a, b) { return b.date - a.date; });
+
+                var h = '', last = null;
+                items.forEach(function(i) {
+                    var lbl = formatLogDate(i.date);
+                    if (lbl !== last) { h += '<div class="activity-date-group"><span class="activity-date-label">' + escapeHtml(lbl) + '</span></div>'; last = lbl; }
+                    h += i.html;
+                });
+                return h;
+            }
+            function callRecordHtml(r) {
+                var meta = r.meta || {};
+                // The card shows the transcript itself, so drop the toggle button.
+                var card = buildLogLine(Object.assign({}, r, { meta: Object.assign({}, meta, { has_transcript: false }) }));
+                var extra = '';
+                if (r.transcript) {
+                    extra += '<details class="lx-transcript" open><summary><i class="fi fi-rr-document"></i> Transcript' +
+                        (r.language ? ' <span class="lx-sub">(' + escapeHtml(r.language) + ')</span>' : '') + '</summary>' +
+                        '<div class="lx-transcript-text">' + escapeHtml(r.transcript) + '</div></details>';
+                }
+                if (r.summary_text && !(meta.summary && meta.summary.status === 'done')) {
+                    extra += '<div class="clc-ai"><div class="clc-ai-head"><i class="fi fi-rr-magic-wand"></i> AI call summary</div><p>' + escapeHtml(r.summary_text) + '</p></div>';
+                }
+                if (!meta.recording_url && !meta.audio_url) {
+                    extra += '<div class="lx-muted"><i class="fi fi-rr-microphone-slash"></i> No recording received for this call.</div>';
+                }
+                return '<div class="lx-call">' + card + (extra ? '<div class="lx-call-extra">' + extra + '</div>' : '') + '</div>';
+            }
+
+            /* ── Ai Lead Card ── */
+            function renderAiCard(res) {
+                var c = res.card;
+                var sub = document.getElementById('leadAiCardSub');
+                if (!c) {
+                    if (sub) sub.textContent = '';
+                    return empty('fi-rr-magic-wand', 'No AI Lead Card for this lead yet. It appears here when the AI assistant writes one.');
+                }
+                if (sub) sub.textContent = 'Updated ' + fmtDate(c.updated_at, true);
+                var p = c.parsed || {}, h = '';
+                if (p.header) h += '<div class="lx-aic-header">' + escapeHtml(p.header) + '</div>';
+                (p.sections || []).forEach(function(sec) {
+                    h += '<div class="lx-card lx-aic-sec lx-aic-' + escapeHtml(sec.title.split(' ')[0].toLowerCase()) + '">' +
+                        '<div class="lx-card-t">' + escapeHtml(title(sec.title.toLowerCase())) + '</div>';
+                    var list = '';
+                    sec.lines.forEach(function(ln) {
+                        if (ln.type === 'item') { list += '<li>' + escapeHtml(ln.text) + '</li>'; return; }
+                        if (list) { h += '<ul class="lx-aic-list">' + list + '</ul>'; list = ''; }
+                        if (ln.type === 'sub') {
+                            h += '<div class="lx-aic-sub">' + escapeHtml(ln.text) + '</div>';
+                        } else if (ln.type === 'field') {
+                            var v = ln.value;
+                            var muted = !v || v === '-' || /^none$/i.test(v);
+                            h += '<div class="lx-row"><span class="lx-row-l">' + escapeHtml(ln.label) + '</span>' +
+                                '<span class="lx-row-v' + (muted ? ' lx-dim' : '') + '">' + escapeHtml(v || '-').replace(/ \| /g, ' · ') + '</span></div>';
+                        } else {
+                            h += '<div class="lx-p">' + escapeHtml(ln.text) + '</div>';
+                        }
+                    });
+                    if (list) h += '<ul class="lx-aic-list">' + list + '</ul>';
+                    h += '</div>';
+                });
+                h += '<details class="lx-raw"><summary>Raw card text</summary><pre>' + escapeHtml(c.text) + '</pre></details>';
+                return h;
+            }
+
+            /* Call Record badge — the timeline's logs already hold every call. */
+            function onLogs(logs) {
+                var badge = document.getElementById('callRecordsTabBadge');
+                if (!badge) return;
+                var n = (logs || []).filter(function(l) {
+                    return l.action === 'call_answered' || l.action === 'call_missed' || l.action === 'incoming_missed';
+                }).length;
+                badge.textContent = n;
+                badge.style.display = n ? '' : 'none';
+                // A lead switch while one of these tabs is open: refresh it.
+                ['summary', 'callrecords', 'aicard'].forEach(function(t) {
+                    var tabEl = document.getElementById(cfg[t] && ({summary:'tabSummary',callrecords:'tabCallRecords',aicard:'tabAiCard'})[t]);
+                    if (tabEl && tabEl.classList.contains('is-active') && loadedFor[t] !== window._currentLeadId) load(t, true);
+                });
+            }
+
+            return { load: load, onLogs: onLogs };
+        })();
+
         window.startEditLog = function(logId) {
             var display = document.getElementById('logDisplay-' + logId);
             var area = document.getElementById('logEditArea-' + logId);
@@ -5781,6 +6158,7 @@
                 success: function(res) {
                     _currentLogs = res.logs || [];
                     renderUnifiedTimeline();
+                    if (window.LeadExtraTabs) LeadExtraTabs.onLogs(_currentLogs);
                     if (window.WaLiteTimeline) WaLiteTimeline.load(leadId, renderUnifiedTimeline);
                     if (window.LeadMailTimeline) LeadMailTimeline.load(leadId, renderUnifiedTimeline);
                     (window.SetuTimelineSources || []).forEach(function(s) { s.load(leadId, renderUnifiedTimeline); });
@@ -5870,6 +6248,8 @@
 
             var allItems = [];
             _currentLogs.forEach(function(l) {
+                // The AI Lead Card has its own tab; it never shows in the feed.
+                if (isAiLeadCardLog(l)) return;
                 allItems.push({
                     type: 'log',
                     date: new Date(l.created_at_full),
@@ -7153,7 +7533,10 @@
             whatsapp: { tab: 'tabWhatsapp', view: 'leadWhatsappView' },
             walite:   { tab: 'tabWaLite',   view: 'leadWaLiteView' },
             upcoming: { tab: 'tabUpcoming', view: 'leadUpcomingView' },
-            reports:  { tab: 'tabReports',  view: 'leadReportsView' }
+            reports:  { tab: 'tabReports',  view: 'leadReportsView' },
+            summary:  { tab: 'tabSummary',  view: 'leadSummaryView' },
+            callrecords: { tab: 'tabCallRecords', view: 'leadCallRecordsView' },
+            aicard:   { tab: 'tabAiCard',   view: 'leadAiCardView' }
         };
 
         window.switchRightTab = function(tab) {
@@ -7215,6 +7598,8 @@
                 renderUpcomingFollowups();
             } else if (tab === 'reports') {
                 if (window._currentLeadId) loadLeadReports(window._currentLeadId);
+            } else if (tab === 'summary' || tab === 'callrecords' || tab === 'aicard') {
+                LeadExtraTabs.load(tab, true);
             }
 
             if (typeof window.updateLeadTabArrows === 'function') window.updateLeadTabArrows();

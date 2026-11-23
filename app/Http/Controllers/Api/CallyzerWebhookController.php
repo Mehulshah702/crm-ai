@@ -246,7 +246,8 @@ class CallyzerWebhookController extends Controller
             ? PiplelineStages::where('pipeline_id', $pipeline->id)->orderBy('position')->first()
             : null;
         //PiplelineStages::where('pipeline_id', $pipeline->id)->orderBy('position')->skip(1)->first()
-        $lead = Lead::create([
+        // The number may already be a lead (on another contact record): use that one.
+        [$lead, $created] = \App\Services\LeadDuplicateGuard::createOrExisting([
             'contact_id'  => $contact->id,
             'title'       => $contact->name,
             'pipeline_id' => $pipeline?->id,
@@ -255,6 +256,9 @@ class CallyzerWebhookController extends Controller
             'admin_id'    => $adminId,
             'status'      => 'open',
         ]);
+        if (!$created) {
+            return $lead;
+        }
 
         Log::info('Callyzer: auto-created lead', [
             'lead_id'     => $lead->id,

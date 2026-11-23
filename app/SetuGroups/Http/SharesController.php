@@ -18,7 +18,7 @@ class SharesController extends Controller
 {
     private function lead(int $id): Lead
     {
-        return Lead::visibleTo(auth()->user())->where('leads.id', $id)->firstOrFail();
+        return Lead::withoutGlobalScope(Lead::DATASOURCE_SCOPE)->visibleTo(auth()->user())->where('leads.id', $id)->firstOrFail();
     }
 
     public function info(int $lead)

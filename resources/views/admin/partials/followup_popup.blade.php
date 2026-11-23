@@ -444,7 +444,7 @@
             var params = [];
             if (f.pipeline_id) params.push('pipeline_id=' + encodeURIComponent(f.pipeline_id));
             if (f.lead_id)     params.push('lead_id='     + encodeURIComponent(f.lead_id));
-            var href = FUP_PIPELINE_URL + (params.length ? '?' + params.join('&') : '');
+            var href = f.url || (FUP_PIPELINE_URL + (params.length ? '?' + params.join('&') : ''));
 
             var priorityColor = PRIORITY_COLORS[f.priority] || '#8a8fa3';
             var priorityLabel = f.priority ? f.priority.replace(/_/g, ' ') : '';

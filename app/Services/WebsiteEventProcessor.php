@@ -459,7 +459,7 @@ class WebsiteEventProcessor
 
         $sequence = $previous ? ' #' . ($contact->leads()->count() + 1) : '';
 
-        $lead = Lead::create([
+        $attributes = [
             'contact_id'  => $contact->id,
             'source_id'   => $this->integration->source_id,
             'title'       => $contact->name . ' — ' . $this->integration->name . $sequence,
@@ -469,7 +469,18 @@ class WebsiteEventProcessor
             'status'      => 'open',
             'priority'    => 'medium',
             'admin_id'    => $this->integration->admin_id,
-        ]);
+        ];
+
+        if ($previous) {
+            // Deliberate repeat-business journey after a closed lead (see startNextJourney).
+            $lead = \App\Services\LeadDuplicateGuard::without(fn () => Lead::create($attributes));
+        } else {
+            // The number / email may already be a lead under another contact record: use it.
+            [$lead, $created] = \App\Services\LeadDuplicateGuard::createOrExisting($attributes);
+            if (!$created) {
+                return $lead;
+            }
+        }
 
         LeadHistory::create([
             'lead_id'     => $lead->id,
