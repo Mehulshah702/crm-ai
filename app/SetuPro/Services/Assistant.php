@@ -22,6 +22,7 @@ class Assistant
         if ($leadId && ! Pro::canSee($leadId, $user)) {
             $leadId = null;
         }
+        abort_if($leadId && ! \App\Services\LeadAi::enabled($leadId), 422, 'AI is switched off for this lead. Switch it on with the AI toggle in the lead panel.');
         $context = self::context($user, $question, $leadId);
         $history = DB::table('setu_ai_messages')->where('user_id', $user->id)->where('lead_id', $leadId)
             ->where('created_at', '>=', now()->subHours(6))->orderByDesc('id')->limit(8)->get()->reverse();
@@ -148,6 +149,8 @@ TXT;
         }
         $ids = array_values(array_unique(array_filter($ids, fn ($i) => $i !== $exclude)));
         $ids = Lead::visibleTo($user)->whereIn('id', $ids)->pluck('id')->all();
+        // Leads with AI switched off are never sent to the model.
+        $ids = array_values(array_diff($ids, \App\Services\LeadAi::disabledAmong($ids)));
 
         return array_slice($ids, 0, 3);
     }
@@ -200,6 +203,7 @@ TXT;
         $a = self::cleanActions([$a], $user)[0] ?? null;
         abort_unless($a, 422, 'This action is not possible for this lead.');
         $leadId = $a['lead_id'];
+        abort_unless(\App\Services\LeadAi::enabled((int) $leadId), 422, 'AI is switched off for this lead, so AI suggestions are not applied.');
         switch ($a['type']) {
             case 'create_task':
                 DB::table('lead_reminders')->insert(['lead_id' => $leadId, 'pipeline_id' => DB::table('leads')->where('id', $leadId)->value('pipeline_id'),

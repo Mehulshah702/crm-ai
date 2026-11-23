@@ -78,6 +78,12 @@ class SendWhatsappReplyJob implements ShouldQueue
             return;
         }
 
+        // An AI reply queued before someone switched AI off for the lead is dropped.
+        if ($log->matched_by === 'ai' && !\App\Services\LeadAi::enabled($log->lead_id ? (int) $log->lead_id : null)) {
+            $this->skip($log, 'ai_off_for_lead');
+            return;
+        }
+
         $account = WhatsAppAccount::where('admin_id', $log->admin_id)
             ->where('is_active', true)
             ->first();

@@ -58,6 +58,23 @@
 </div>
 
 @include('social.partials.wa-style')
+<style>
+    /* WhatsApp swipe-reply: quoted message, hover Reply button, "Replying to" bar */
+    #chMsgs .wa-msg { position: relative; }
+    .ch-quote { display: block; border-left: 3px solid #25d366; background: rgba(0,0,0,.06); border-radius: 6px; padding: 4px 8px; margin: 2px 0 5px; font-size: 12px; line-height: 1.35; cursor: pointer; text-decoration: none; color: inherit; }
+    .ch-quote b { display: block; font-size: 11px; color: #128c7e; }
+    .ch-quote span { display: -webkit-box; -webkit-line-clamp: 3; -webkit-box-orient: vertical; overflow: hidden; opacity: .8; }
+    .ch-reply-btn { position: absolute; top: 4px; right: -26px; border: 0; background: var(--bs-body-bg, #fff); border-radius: 50%; width: 22px; height: 22px; font-size: 11px; box-shadow: 0 1px 3px rgba(0,0,0,.15); opacity: 0; transition: opacity .15s; cursor: pointer; }
+    #chMsgs .wa-msg.me .ch-reply-btn { right: auto; left: -26px; }
+    #chMsgs .wa-msg:hover .ch-reply-btn, .ch-reply-btn:focus { opacity: 1; }
+    .ch-flash { animation: chFlash 1.4s ease; }
+    @keyframes chFlash { 0%, 60% { box-shadow: 0 0 0 3px rgba(37,211,102,.55); } 100% { box-shadow: none; } }
+    .ch-replybar { display: flex; align-items: center; gap: 8px; margin: 0 10px; padding: 6px 10px; border-left: 3px solid #25d366; background: rgba(0,0,0,.05); border-radius: 6px 6px 0 0; font-size: 12px; }
+    .ch-replybar div { flex: 1; min-width: 0; }
+    .ch-replybar b { display: block; font-size: 11px; color: #128c7e; }
+    .ch-replybar span { display: block; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; opacity: .8; }
+    .ch-replybar button { border: 0; background: transparent; font-size: 16px; line-height: 1; cursor: pointer; }
+</style>
 <script>
 document.addEventListener('DOMContentLoaded', function () {
     const csrf = document.querySelector('meta[name="csrf-token"]').content;
@@ -79,6 +96,43 @@ document.addEventListener('DOMContentLoaded', function () {
     const tick = (s) => s === 'read' || s === 'played' ? '<span class="wa-tick read">✓✓</span>' : s === 'delivered' ? '<span class="wa-tick">✓✓</span>' : s === 'failed' ? '<span class="wa-tick" style="color:#E5484D">!</span>' : s ? '<span class="wa-tick">✓</span>' : '';
     const initial = (n) => esc(((n || '?').replace(/[^\p{L}\p{N}]/gu, '').charAt(0) || '#').toUpperCase());
     let channel = 'all', unread = false, items = [], current = null, lastId = 0, lastFrom = null, file = null, account = '', pipeline = '';
+    const msgById = new Map();   // WhatsApp message id -> message, for the Reply button
+    let replyTo = null;          // { id, who, preview } while replying
+    function quoteHtml(r) {
+        if (!r) return '';
+        const who = r.sender || (r.from_me ? 'You' : 'Earlier message');
+        return `<a class="ch-quote" href="#" ${r.message_id ? `data-quote="${r.message_id}"` : ''} title="Replied to this message"><b>↩ ${esc(who)}</b><span>${esc(r.preview || r.text || r.quoted_text || 'Earlier message')}</span></a>`;
+    }
+    function startReply(id) {
+        const m = msgById.get(id);
+        const foot = document.getElementById('chFoot');
+        if (!m || !foot || !document.getElementById('chText')) return;
+        const preview = m.body || (m.media_name ? '📄 ' + m.media_name : (m.type && m.type !== 'text' ? m.type : 'Message'));
+        replyTo = { id, who: m.from_me ? 'You' : (current && current.name) || 'Customer', preview };
+        let bar = document.getElementById('chReplyBar');
+        if (!bar) { foot.insertAdjacentHTML('afterbegin', '<div class="ch-replybar" id="chReplyBar"></div>'); bar = document.getElementById('chReplyBar'); }
+        bar.hidden = false;
+        bar.innerHTML = `<div><b>Replying to ${esc(replyTo.who)}</b><span>${esc(preview)}</span></div><button type="button" aria-label="Cancel reply" title="Cancel reply">×</button>`;
+        bar.querySelector('button').addEventListener('click', cancelReply);
+        document.getElementById('chText').focus();
+    }
+    function cancelReply() {
+        replyTo = null;
+        const bar = document.getElementById('chReplyBar');
+        if (bar) { bar.hidden = true; bar.innerHTML = ''; }
+    }
+    document.addEventListener('click', (e) => {
+        const box = document.getElementById('chMsgs');
+        if (!box || !box.contains(e.target)) return;
+        const r = e.target.closest('[data-reply]');
+        if (r) { e.preventDefault(); startReply(Number(r.dataset.reply)); return; }
+        const q = e.target.closest('[data-quote]');
+        if (q) {
+            e.preventDefault();
+            const t = box.querySelector('.wa-msg[data-id="' + q.dataset.quote + '"]');
+            if (t) { t.scrollIntoView({ behavior: 'smooth', block: 'center' }); t.classList.remove('ch-flash'); void t.offsetWidth; t.classList.add('ch-flash'); }
+        }
+    });
     const $wa = document.getElementById('ch'), $items = document.getElementById('chItems'), $thread = document.getElementById('chThread'), $info = document.getElementById('waInfo');
 
     async function load() {
@@ -103,7 +157,14 @@ document.addEventListener('DOMContentLoaded', function () {
         const first = lastFrom !== (m.from_me ? 'me' : 'them');
         lastFrom = m.from_me ? 'me' : 'them';
         const who = m.from_me && first && m.sender ? `<span class="wa-who">${esc(m.sender)}</span>` : '';
-        return `<div class="wa-msg ${m.from_me ? 'me' : ''} ${first ? 'first' : ''}" data-id="${m.id}">${who}${media}${att}${linkify(m.body || '')}<span class="wa-meta" data-s="${esc(m.status || '')}">${m.time ? hm(new Date(m.time)) : ''}${m.from_me ? tick(m.status) : ''}</span></div>`;
+        // WhatsApp Lite chats: swipe-reply quote + Reply button.
+        let quote = '', replyBtn = '';
+        if (ch === 'whatsapp') {
+            msgById.set(m.id, m);
+            quote = quoteHtml(m.reply_to);
+            if (!m.deleted) replyBtn = `<button type="button" class="ch-reply-btn" data-reply="${m.id}" title="Reply to this message" aria-label="Reply"><i class="fa-solid fa-reply"></i></button>`;
+        }
+        return `<div class="wa-msg ${m.from_me ? 'me' : ''} ${first ? 'first' : ''}" data-id="${m.id}">${replyBtn}${who}${quote}${media}${att}${linkify(m.body || '')}<span class="wa-meta" data-s="${esc(m.status || '')}">${m.time ? hm(new Date(m.time)) : ''}${m.from_me ? tick(m.status) : ''}</span></div>`;
     }
     /** Move ✓ → ✓✓ → blue ✓✓ on bubbles already on screen. statuses: { messageId: status } */
     function applyStatuses(box, statuses) {
@@ -124,7 +185,7 @@ document.addEventListener('DOMContentLoaded', function () {
     }
     async function open(key) {
         const i = items.find((x) => x.key === key); if (!i) return;
-        current = i; lastId = 0; lastFrom = null; file = null;
+        current = i; lastId = 0; lastFrom = null; file = null; replyTo = null; msgById.clear();
         $wa.classList.add('has-thread');
         $items.querySelectorAll('.wa-item').forEach((b) => b.classList.toggle('is-on', b.dataset.key === key));
         $thread.innerHTML = `<div class="wa-top">
@@ -199,11 +260,13 @@ document.addEventListener('DOMContentLoaded', function () {
         if (!current || (!text && !file)) return;
         const btn = document.getElementById('chSend'); btn.disabled = true;
         const fd = new FormData(); if (text) fd.append('text', text); if (file) fd.append('file', file);
+        if (replyTo && current.channel === 'whatsapp') fd.append('reply_to_id', replyTo.id);
         const r = await fetch(urls(current).send, { method: 'POST', credentials: 'same-origin', headers: { 'X-CSRF-TOKEN': csrf, Accept: 'application/json' }, body: fd });
         const d = await r.json().catch(() => ({}));
         btn.disabled = false;
         if (!r.ok) { Swal.fire({ icon: 'error', title: 'Not sent', text: d.error || d.message || 'Try again' }); return; }
         t.value = ''; t.style.height = ''; file = null; const f = document.getElementById('chFile'); if (f) { f.hidden = true; f.textContent = ''; }
+        cancelReply();
         fetchMsgs(false); load();
     }
     async function showInfo() {

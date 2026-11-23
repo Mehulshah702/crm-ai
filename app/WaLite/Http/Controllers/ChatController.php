@@ -82,10 +82,12 @@ class ChatController extends Controller
     public function send(Request $request, WaLiteChat $chat, Sender $sender)
     {
         Access::abortUnlessChat($chat);
-        $request->validate(['text' => 'nullable|string|max:4096', 'file' => $this->fileRule()]);
+        $request->validate(['text' => 'nullable|string|max:4096', 'file' => $this->fileRule(), 'reply_to_id' => 'nullable|integer']);
         $to = $chat->phone ?: explode('@', $chat->jid)[0];
+        // Swipe-reply: only to a message of this same chat.
+        $replyTo = $request->integer('reply_to_id') ? WaLiteMessage::where('chat_id', $chat->id)->find($request->integer('reply_to_id')) : null;
         try {
-            $message = $sender->send($chat->account, $to, $request->input('text'), $request->file('file'));
+            $message = $sender->send($chat->account, $to, $request->input('text'), $request->file('file'), $replyTo);
         } catch (\Throwable $e) {
             return response()->json(['error' => $e->getMessage()], 422);
         }
@@ -171,11 +173,26 @@ class ChatController extends Controller
     public function leadSend(Request $request, $leadId, Sender $sender, MessageIngestor $ingestor)
     {
         abort_unless(CrmBridge::lead($leadId, Access::adminId()), 404, 'Lead not found');
-        $request->validate(['account_id' => 'required|integer', 'text' => 'nullable|string|max:4096', 'file' => $this->fileRule()]);
+        $request->validate(['account_id' => 'required|integer', 'text' => 'nullable|string|max:4096', 'file' => $this->fileRule(), 'reply_to_id' => 'nullable|integer']);
         $account = Access::accounts()->findOrFail((int) $request->account_id);
+        $leadChats = $this->leadChats($leadId, $ingestor);
+
+        // Swipe-reply to one of this lead's messages: it must go out in that message's own chat,
+        // so it is sent from that chat's number.
+        $replyTo = $request->integer('reply_to_id')
+            ? WaLiteMessage::whereIn('chat_id', $leadChats->pluck('id'))->find($request->integer('reply_to_id')) : null;
+        if ($replyTo && (int) $replyTo->account_id !== (int) $account->id) {
+            $replyAccount = Access::accounts()->find($replyTo->account_id);
+            if ($replyAccount && $replyAccount->is_active) {
+                $account = $replyAccount;
+            } else {
+                $replyTo = null;   // that number is not usable here: send as a normal message
+            }
+        }
 
         // Reply on the existing conversation with this account if there is one, otherwise the lead's number.
-        $chat = $this->leadChats($leadId, $ingestor)->where('account_id', $account->id)->sortByDesc('last_message_at')->first();
+        $chat = $replyTo ? $leadChats->firstWhere('id', $replyTo->chat_id)
+            : $leadChats->where('account_id', $account->id)->sortByDesc('last_message_at')->first();
         $to = $chat ? ($chat->phone ?: explode('@', $chat->jid)[0]) : CrmBridge::primaryPhoneForLead($leadId);
         if (! $to) {
             return response()->json(['error' => 'This lead has no phone number saved.'], 422);
@@ -188,7 +205,7 @@ class ChatController extends Controller
                 $message = \App\WaLite\Automation\Outbox::send($account, $to, $request->input('text'), $tpl->media(), 'template:'.$tpl->id, (int) $leadId, (int) auth()->id());
                 \App\WaLite\Automation\Engine::onHumanReply($message->chat);
             } else {
-                $message = $sender->send($account, $to, $request->input('text'), $request->file('file'));
+                $message = $sender->send($account, $to, $request->input('text'), $request->file('file'), $replyTo);
             }
             if ($tpl) {
                 $tpl->increment('used_count');

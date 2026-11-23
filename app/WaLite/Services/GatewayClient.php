@@ -84,12 +84,14 @@ class GatewayClient
      * @param  array|null  $media  ['base64' => ..., 'mimetype' => ..., 'filename' => ...]
      * @return array{id: string, jid: string, phone: string, timestamp: int}
      */
-    public function send(WaLiteAccount $account, string $to, ?string $text, ?array $media = null): array
+    /** $quoted: reply to an earlier message — ['id' => wa id, 'from_me' => bool, 'participant' => ?jid, 'type' => ?, 'text' => ?] */
+    public function send(WaLiteAccount $account, string $to, ?string $text, ?array $media = null, ?array $quoted = null): array
     {
         return $this->call('post', "/sessions/{$account->session_key}/send", array_filter([
             'to' => $to,
             'text' => $text,
             'media' => $media,
+            'quoted' => $quoted,
         ], fn ($v) => $v !== null && $v !== ''));
     }
 
@@ -118,12 +120,13 @@ class GatewayClient
     }
 
     /** Send to a WhatsApp group this number is a member of. */
-    public function sendGroup(WaLiteAccount $account, string $groupJid, ?string $text, ?array $media = null): array
+    public function sendGroup(WaLiteAccount $account, string $groupJid, ?string $text, ?array $media = null, ?array $quoted = null): array
     {
         return $this->call('post', "/sessions/{$account->session_key}/send", array_filter([
             'group_jid' => $groupJid,
             'text' => $text,
             'media' => $media,
+            'quoted' => $quoted,
         ], fn ($v) => $v !== null && $v !== ''));
     }
 

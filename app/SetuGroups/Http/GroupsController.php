@@ -125,13 +125,18 @@ class GroupsController extends Controller
             'media' => ($m->media_path || $m->media_pending) ? ['url' => route('groups.media', $m->id), 'mime' => $m->media_mime, 'name' => $m->media_name, 'pending' => (bool) $m->media_pending] : null,
             'status' => $m->status,
             'time' => $m->sent_at ? Carbon::parse($m->sent_at)->toIso8601String() : null,
+            // A swipe-reply: the earlier group message this one answers.
+            'reply_to' => \App\WaLite\Services\QuotedReply::forGroup($m),
         ];
     }
 
     public function send(Request $request, int $group, GatewayClient $gateway)
     {
         $g = Groups::find($group);
-        $data = $request->validate(['text' => 'nullable|string|max:4000', 'file' => 'nullable|file|max:'.(1024 * (int) config('walite.max_upload_mb', 16))]);
+        $data = $request->validate(['text' => 'nullable|string|max:4000', 'file' => 'nullable|file|max:'.(1024 * (int) config('walite.max_upload_mb', 16)), 'reply_to_id' => 'nullable|integer']);
+        // Swipe-reply: only to a message of this same group.
+        $replyTo = $request->integer('reply_to_id')
+            ? DB::table('walite_group_messages')->where('group_id', $g->id)->where('id', $request->integer('reply_to_id'))->first() : null;
         $text = trim((string) ($data['text'] ?? ''));
         abort_if($text === '' && ! $request->hasFile('file'), 422, 'Type a message or attach a file.');
         $acc = Groups::postingAccount($g);
@@ -153,7 +158,14 @@ class GroupsController extends Controller
                 'type' => str_starts_with($mime, 'image/') ? 'image' : (str_starts_with($mime, 'video/') ? 'video' : (str_starts_with($mime, 'audio/') ? 'audio' : 'document'))];
         }
         try {
-            $sent = $gateway->sendGroup($acc, $g->jid, $sendText !== '' ? $sendText : null, $media);
+            $quoted = $replyTo && $replyTo->wa_message_id && ! str_starts_with((string) $replyTo->wa_message_id, 'crm-') ? [
+                'id' => $replyTo->wa_message_id,
+                'from_me' => (bool) $replyTo->from_me,
+                'participant' => $replyTo->sender_jid ?? null,
+                'type' => $replyTo->type,
+                'text' => $replyTo->body ?: $replyTo->media_name,
+            ] : null;
+            $sent = $gateway->sendGroup($acc, $g->jid, $sendText !== '' ? $sendText : null, $media, $quoted);
         } catch (\Throwable $e) {
             return response()->json(['message' => $e->getMessage()], 502);
         }
@@ -164,7 +176,7 @@ class GroupsController extends Controller
             'type' => $upload['type'] ?? 'text', 'body' => $text !== '' ? $text : null,
             'media_mime' => $upload['mime'] ?? null, 'media_name' => $upload['name'] ?? null, 'media_size' => $upload['size'] ?? null, 'media_path' => $upload['path'] ?? null,
             'status' => 'sent', 'sent_at' => isset($sent['timestamp']) ? Carbon::createFromTimestamp((int) $sent['timestamp']) : $now, 'created_at' => $now, 'updated_at' => $now,
-        ]);
+        ] + ($replyTo ? \App\WaLite\Services\QuotedReply::columnsFor($replyTo) : []));
         \App\Services\Webhooks\WaLiteWebhooks::groupMessage($id);
         DB::table('walite_groups')->where('id', $g->id)->update(['last_message_at' => $now, 'last_preview' => mb_substr('You: '.Groups::preview($upload['type'] ?? 'text', $text, $upload['name'] ?? null), 0, 255), 'updated_at' => $now]);
         if ($g->lead_id && class_exists(\App\SetuPro\Services\Activity::class)) {

@@ -149,6 +149,24 @@
 </div>
 
 @include('social.partials.wa-style')
+<style>
+    /* Swipe-reply in groups: the quoted message, the hover Reply button and the "Replying to" bar */
+    #sgMsgs .wa-msg { position: relative; }
+    .sg-quote { display: block; border-left: 3px solid #25d366; background: rgba(0,0,0,.06); border-radius: 6px; padding: 4px 8px; margin: 2px 0 5px; font-size: 12px; line-height: 1.35; cursor: pointer; text-decoration: none; color: inherit; }
+    .sg-quote b { display: block; font-size: 11px; color: #128c7e; }
+    .sg-quote span { display: -webkit-box; -webkit-line-clamp: 3; -webkit-box-orient: vertical; overflow: hidden; opacity: .8; }
+    .sg-reply-btn { position: absolute; top: 4px; right: -26px; border: 0; background: var(--bs-body-bg, #fff); border-radius: 50%; width: 22px; height: 22px; font-size: 11px; box-shadow: 0 1px 3px rgba(0,0,0,.15); opacity: 0; transition: opacity .15s; cursor: pointer; }
+    #sgMsgs .wa-msg.me .sg-reply-btn { right: auto; left: -26px; }
+    #sgMsgs .wa-msg:hover .sg-reply-btn, .sg-reply-btn:focus { opacity: 1; }
+    #sgMsgs.sg-readonly .sg-reply-btn { display: none; }
+    .sg-flash { animation: sgFlash 1.4s ease; }
+    @keyframes sgFlash { 0%, 60% { box-shadow: 0 0 0 3px rgba(37,211,102,.55); } 100% { box-shadow: none; } }
+    .sg-replybar { display: flex; align-items: center; gap: 8px; margin: 0 10px; padding: 6px 10px; border-left: 3px solid #25d366; background: rgba(0,0,0,.05); border-radius: 6px 6px 0 0; font-size: 12px; }
+    .sg-replybar div { flex: 1; min-width: 0; }
+    .sg-replybar b { display: block; font-size: 11px; color: #128c7e; }
+    .sg-replybar span { display: block; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; opacity: .8; }
+    .sg-replybar button { border: 0; background: transparent; font-size: 16px; line-height: 1; cursor: pointer; }
+</style>
 
 <script>
 (function () {
@@ -190,6 +208,8 @@
 
     const el = { root: document.getElementById('sg'), items: document.getElementById('sgItems'), thread: document.getElementById('sgThread'), info: document.getElementById('sgInfo'), q: document.getElementById('sgQ') };
     let groups = [], filter = 'all', current = null, lastId = 0, poll = null;
+    const msgById = new Map();   // group message id -> message, for the Reply button
+    let replyTo = null;          // { id, who, preview } while replying
 
     /* ---------------- list ---------------- */
     async function loadList() {
@@ -220,7 +240,38 @@
 
     /* ---------------- thread ---------------- */
     const tickHtml = (m) => m.me ? `<span class="wa-tick ${m.status === 'read' || m.status === 'played' ? 'read' : ''}" data-s="${esc(m.status || '')}">${m.status === 'sent' || !m.status ? '✓' : '✓✓'}</span>` : '';
+    function quoteHtml(r) {
+        if (!r) return '';
+        const who = r.sender || (r.from_me ? 'You' : 'Earlier message');
+        return `<a class="sg-quote" href="#" ${r.message_id ? `data-quote="${r.message_id}"` : ''} title="Replied to this message"><b>↩ ${esc(who)}</b><span>${esc(r.preview || r.text || r.quoted_text || 'Earlier message')}</span></a>`;
+    }
+    function startReply(id) {
+        const m = msgById.get(id);
+        const f = document.getElementById('sgForm');
+        if (!m || !f) return;
+        const preview = m.text || (m.media && m.media.name ? '📄 ' + m.media.name : (m.type && m.type !== 'text' ? m.type : 'Message'));
+        replyTo = { id, who: m.me ? 'You' : m.who, preview };
+        let bar = document.getElementById('sgReplyBar');
+        if (!bar) { f.insertAdjacentHTML('beforebegin', '<div class="sg-replybar" id="sgReplyBar"></div>'); bar = document.getElementById('sgReplyBar'); }
+        bar.hidden = false;
+        bar.innerHTML = `<div><b>Replying to ${esc(replyTo.who)}</b><span>${esc(preview)}</span></div><button type="button" aria-label="Cancel reply" title="Cancel reply">×</button>`;
+        bar.querySelector('button').addEventListener('click', cancelReply);
+        f.querySelector('textarea').focus();
+    }
+    function cancelReply() {
+        replyTo = null;
+        const bar = document.getElementById('sgReplyBar');
+        if (bar) { bar.hidden = true; bar.innerHTML = ''; }
+    }
+    function jumpTo(id) {
+        const box = document.getElementById('sgMsgs');
+        const target = box && box.querySelector('.wa-msg[data-m="' + id + '"]');
+        if (!target) return;
+        target.scrollIntoView({ behavior: 'smooth', block: 'center' });
+        target.classList.remove('sg-flash'); void target.offsetWidth; target.classList.add('sg-flash');
+    }
     function bubble(m, prev) {
+        msgById.set(m.id, m);
         const first = !prev || prev.me !== m.me || prev.who !== m.who || dayKey(prev.time) !== dayKey(m.time);
         const color = `hsl(${hue(m.phone || m.who)} 65% 38%)`;
         let media = '';
@@ -233,7 +284,7 @@
         const tick = tickHtml(m);
         const who = first ? (m.me ? `<span class="wa-who" style="color:var(--wa-sub)">${esc(m.who)}${m.via ? ' · ' + esc(m.via) : ''}</span>` : `<span class="wa-who" style="color:${color}">${esc(m.who)}${m.phone && !String(m.who).startsWith('+') ? ` <small class="sg-phone">+${esc(m.phone)}</small>` : ''}</span>`) : '';
         return (first && (!prev || dayKey(prev.time) !== dayKey(m.time)) ? `<div class="wa-day">${esc(dayLabel(m.time))}</div>` : '')
-            + `<div class="wa-msg ${m.me ? 'me' : ''} ${first ? 'first' : ''}" data-m="${m.id}">${who}${media}${m.text ? linkify(esc(m.text)) : ''}<span class="wa-meta">${tick}${timeShort(m.time).includes(':') ? timeShort(m.time) : new Date(m.time).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}</span></div>`;
+            + `<div class="wa-msg ${m.me ? 'me' : ''} ${first ? 'first' : ''}" data-m="${m.id}">${m.deleted ? '' : `<button type="button" class="sg-reply-btn" data-reply="${m.id}" title="Reply to this message" aria-label="Reply"><i class="fa-solid fa-reply"></i></button>`}${who}${quoteHtml(m.reply_to)}${media}${m.text ? linkify(esc(m.text)) : ''}<span class="wa-meta">${tick}${timeShort(m.time).includes(':') ? timeShort(m.time) : new Date(m.time).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}</span></div>`;
     }
     const dayKey = (iso) => iso ? new Date(iso).toDateString() : '';
     const dayLabel = (iso) => { const d = new Date(iso), t = new Date(); if (d.toDateString() === t.toDateString()) return 'Today'; return d.toLocaleDateString([], { weekday: 'long', day: 'numeric', month: 'short' }); };
@@ -260,6 +311,14 @@
                 <button class="wa-send" type="submit" aria-label="Send"><i class="fi fi-rr-paper-plane"></i></button></form><div class="wa-file" id="sgFile" hidden></div>`
                 : `<div class="wa-note">${esc(d.read_only_reason)}</div>`}`;
         const box = document.getElementById('sgMsgs');
+        cancelReply(); msgById.clear();
+        box.addEventListener('click', (e) => {
+            const r = e.target.closest('[data-reply]');
+            if (r) { e.preventDefault(); if (document.getElementById('sgForm')) startReply(Number(r.dataset.reply)); return; }
+            const q = e.target.closest('[data-quote]');
+            if (q) { e.preventDefault(); jumpTo(Number(q.dataset.quote)); }
+        });
+        if (!d.can_post) box.classList.add('sg-readonly');
         box.insertAdjacentHTML('beforeend', d.messages.map((m, i) => bubble(m, d.messages[i - 1])).join(''));
         box.scrollTop = box.scrollHeight;
         box._last = d.messages[d.messages.length - 1] || null;
@@ -304,6 +363,7 @@
         const f = e.target, btn = f.querySelector('.wa-send');
         const fd = new FormData(f);
         if (!String(fd.get('text') || '').trim() && !(fd.get('file') && fd.get('file').size)) return;
+        if (replyTo) fd.append('reply_to_id', replyTo.id);
         btn.disabled = true;
         try {
             const d = await req(R.g(current, 'send'), { method: 'POST', body: fd });
@@ -312,6 +372,7 @@
             box._last = d.message; lastId = Math.max(lastId, d.message.id);
             box.scrollTop = box.scrollHeight;
             f.reset(); f.querySelector('textarea').style.height = 'auto';
+            cancelReply();
             const fl = document.getElementById('sgFile'); if (fl) fl.hidden = true;
             loadList();
         } catch (err) { toast(err.message, 'error'); }

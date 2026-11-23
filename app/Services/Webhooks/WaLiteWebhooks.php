@@ -88,6 +88,9 @@ class WaLiteWebhooks
                 'status' => $message->status,
                 'sent_at' => optional($message->sent_at)->toIso8601String(),
                 'sent_by' => self::user($message->sent_by_user_id),
+                // Swipe-reply: the earlier message this one answers (null for a normal message).
+                'is_reply' => (bool) $message->quoted_wa_id,
+                'reply_to' => \App\WaLite\Services\QuotedReply::forChat($message, $chat?->displayName()),
             ],
             'chat' => $chat ? [
                 'id' => $chat->id,
@@ -121,6 +124,9 @@ class WaLiteWebhooks
                     'jid' => $row->sender_jid,
                 ],
                 'sent_by' => self::user($row->sent_by_user_id),
+                // Swipe-reply: the earlier group message this one answers (null for a normal message).
+                'is_reply' => ! empty($row->quoted_wa_id),
+                'reply_to' => \App\WaLite\Services\QuotedReply::forGroup($row),
             ],
             'group' => [
                 'id' => (int) $group->id,

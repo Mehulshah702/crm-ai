@@ -500,6 +500,8 @@ class LeadTools
             'title'       => $l->title,
             'status'      => $l->status,
             'priority'    => $l->priority,
+            // false: a person switched AI off for this lead — do not message or change it.
+            'ai_enabled'  => (bool) ($l->ai_enabled ?? true),
             'value'       => $l->value,
             'pipeline'    => ['id' => $l->pipeline_id, 'name' => $l->pipeline?->name],
             'stage'       => ['id' => $l->stage_id, 'name' => $l->stage?->name],

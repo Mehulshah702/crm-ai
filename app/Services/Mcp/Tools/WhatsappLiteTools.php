@@ -88,6 +88,7 @@ class WhatsappLiteTools implements ToolModule
                     'file_url'   => $str('Optional public http(s) link to an image, video, audio or document to send.'),
                     'file_name'  => $str('Optional file name shown to the recipient.'),
                     'account_id' => $account,
+                    'reply_to_message_id' => $int('Optional: send as a WhatsApp reply (swipe-reply) to this earlier message of the same chat (message_id from walite_list_messages). The recipient sees the quoted message.'),
                 ]),
                 'handler'     => fn (User $admin, array $args) => $this->sendMessage($admin, $args),
             ],
@@ -171,6 +172,7 @@ class WhatsappLiteTools implements ToolModule
                     'file_url'   => $str('Optional public http(s) link to an image, video, audio or document.'),
                     'file_name'  => $str('Optional file name.'),
                     'account_id' => $int('Which of our numbers posts; must be a member of the group. Default: the group\'s posting number, else a connected member number.'),
+                    'reply_to_message_id' => $int('Optional: post as a WhatsApp reply to this earlier message of the group (message_id from walite_list_group_messages).'),
                 ], ['group_id']),
                 'handler'     => fn (User $admin, array $args) => $this->sendGroupMessage($admin, $args),
             ],
@@ -339,9 +341,17 @@ class WhatsappLiteTools implements ToolModule
             $account = $this->account($admin, $args['account_id'] ?? null);
         }
 
+        $replyTo = null;
+        if (! empty($args['reply_to_message_id'])) {
+            $replyTo = WaLiteMessage::find((int) $args['reply_to_message_id']);
+            if (! $replyTo || ! $chat || (int) $replyTo->chat_id !== (int) $chat->id) {
+                throw new McpToolException('reply_to_message_id must be a message of the same chat; pass chat_id too.');
+            }
+        }
+
         $file = $fileUrl !== '' ? $this->fetchAsUpload($fileUrl, 'file_url', self::MAX_FILE_KB, $args['file_name'] ?? null) : null;
         try {
-            $message = $this->actingAs($admin, fn () => app(Sender::class)->send($account, $to, $text !== '' ? $text : null, $file));
+            $message = $this->actingAs($admin, fn () => app(Sender::class)->send($account, $to, $text !== '' ? $text : null, $file, $replyTo));
         } catch (\Throwable $e) {
             throw new McpToolException($e->getMessage());
         } finally {
@@ -697,22 +707,16 @@ class WhatsappLiteTools implements ToolModule
      */
     private function replyTo(string $table, string $scope, int $scopeId, object $m): ?array
     {
-        if (empty($m->quoted_wa_id ?? null)) {
+        $r = $table === 'walite_group_messages'
+            ? \App\WaLite\Services\QuotedReply::forGroup($m)
+            : \App\WaLite\Services\QuotedReply::forChat($m);
+        if (! $r) {
             return null;
         }
-        $q = DB::table($table)->where($scope, $scopeId)->where('wa_message_id', $m->quoted_wa_id)->first();
+        // Same keys as before (message_id = our id, for walite_get_media), plus sender / preview.
+        unset($r['found'], $r['wa_message_id']);
 
-        return array_filter([
-            'message_id' => $q ? (int) $q->id : null,
-            'from_me'    => $q ? (bool) $q->from_me : null,
-            'sender_phone' => $q->sender_phone ?? null,
-            'type'       => $q->type ?? ($m->quoted_type ?? null),
-            'text'       => $q ? (($q->revoked_at ?? null) ? null : $q->body) : ($m->quoted_text ?? null),
-            'quoted_text' => $m->quoted_text ?? null,
-            'has_media'  => $q ? (bool) (($q->media_path ?? null) || ($q->media_pending ?? false)) : null,
-            'file_name'  => $q->media_name ?? null,
-            'sent_at'    => ($q && $q->sent_at) ? Carbon::parse($q->sent_at)->toIso8601String() : null,
-        ], fn ($v) => $v !== null) ?: null;
+        return $r ?: null;
     }
 
     /* ---------------- Groups ---------------- */
@@ -817,7 +821,16 @@ class WhatsappLiteTools implements ToolModule
             }
         }
 
-        $sent = $this->gateway(fn (GatewayClient $gw) => $gw->sendGroup($acc, $g->jid, $text !== '' ? $text : null, $media));
+        $replyTo = ! empty($args['reply_to_message_id'])
+            ? DB::table('walite_group_messages')->where('group_id', $g->id)->where('id', (int) $args['reply_to_message_id'])->first() : null;
+        if (! empty($args['reply_to_message_id']) && ! $replyTo) {
+            throw new McpToolException('reply_to_message_id must be a message of this group (walite_list_group_messages).');
+        }
+        $quoted = $replyTo ? [
+            'id' => $replyTo->wa_message_id, 'from_me' => (bool) $replyTo->from_me, 'participant' => $replyTo->sender_jid ?? null,
+            'type' => $replyTo->type, 'text' => $replyTo->body ?: $replyTo->media_name,
+        ] : null;
+        $sent = $this->gateway(fn (GatewayClient $gw) => $gw->sendGroup($acc, $g->jid, $text !== '' ? $text : null, $media, $quoted));
         if (empty($sent['id'])) {
             throw new McpToolException('WhatsApp did not confirm the message.');
         }
@@ -829,7 +842,7 @@ class WhatsappLiteTools implements ToolModule
             'type' => $upload['type'] ?? 'text', 'body' => $text !== '' ? $text : null,
             'media_mime' => $upload['mime'] ?? null, 'media_name' => $upload['name'] ?? null, 'media_size' => $upload['size'] ?? null, 'media_path' => $upload['path'] ?? null,
             'status' => 'sent', 'sent_at' => isset($sent['timestamp']) ? Carbon::createFromTimestamp((int) $sent['timestamp']) : $now, 'created_at' => $now, 'updated_at' => $now,
-        ]);
+        ] + ($replyTo ? \App\WaLite\Services\QuotedReply::columnsFor($replyTo) : []));
         \App\Services\Webhooks\WaLiteWebhooks::groupMessage($id);
         DB::table('walite_groups')->where('id', $g->id)->update([
             'last_message_at' => $now, 'last_preview' => mb_substr('You: '.Groups::preview($upload['type'] ?? 'text', $text, $upload['name'] ?? null), 0, 255), 'updated_at' => $now,

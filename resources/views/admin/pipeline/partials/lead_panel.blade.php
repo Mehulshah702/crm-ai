@@ -3631,6 +3631,16 @@
         .lx-transcript summary { cursor:pointer; font-weight:600; }
         .lx-transcript-text { white-space:pre-wrap; max-height:320px; overflow-y:auto; margin-top:.4rem; line-height:1.5; }
         .lx-aic-header { font-size:.75rem; color:var(--bs-secondary-color); }
+        .lead-ai-toggle { display:inline-flex; align-items:center; gap:.35rem; border:1px solid rgba(255,255,255,.35); background:rgba(255,255,255,.12);
+            color:#fff; border-radius:999px; padding:.2rem .5rem .2rem .6rem; font-size:.72rem; font-weight:700; cursor:pointer; margin:0 .4rem 0 .5rem; line-height:1.4; flex-shrink:0; white-space:nowrap; }
+        .lead-ai-toggle:hover { background:rgba(255,255,255,.2); }
+        .lead-ai-toggle .lead-ai-switch { width:26px; height:14px; border-radius:999px; background:rgba(255,255,255,.35); position:relative; transition:background .2s; }
+        .lead-ai-toggle .lead-ai-switch span { position:absolute; top:2px; left:2px; width:10px; height:10px; border-radius:50%; background:#fff; transition:left .2s; }
+        .lead-ai-toggle.is-on .lead-ai-switch { background:#22c55e; }
+        .lead-ai-toggle.is-on .lead-ai-switch span { left:14px; }
+        .lead-ai-toggle:not(.is-on) { opacity:.85; }
+        .lead-ai-toggle:not(.is-on) .lead-ai-label { text-decoration:line-through; }
+        .lead-ai-toggle[disabled] { opacity:.5; cursor:wait; }
         #leadPipelineRow.lx-pipeline-changed .select2-selection { border-color: var(--bs-warning) !important; box-shadow: 0 0 0 .15rem rgba(255,193,7,.25); }
         .lx-aic-sub { font-size:.75rem; font-weight:700; margin:.35rem 0 .15rem; }
         .lx-aic-list { margin:.2rem 0 .3rem 1rem; padding:0; font-size:.82rem; }
@@ -4132,6 +4142,11 @@
                         <div class="lr-tab" id="tabAiCard" onclick="switchRightTab('aicard')"><i class="fi fi-rr-magic-wand" style="margin-right:3px;"></i>Ai Lead Card</div>
                     </div>
                     <button type="button" class="lr-tab-arrow" id="lrTabArrowRight" onclick="scrollLeadTabs(1)" aria-label="Scroll tabs right"><i class="fas fa-chevron-right"></i></button>
+                    {{-- Per-lead AI switch: off = no AI auto-replies, Setu AI or AI agents act on this lead. --}}
+                    <button type="button" class="lead-ai-toggle" id="leadAiToggle" role="switch" aria-checked="true"
+                        title="AI is ON for this lead — click to switch it off" style="display:none;" onclick="toggleLeadAi()">
+                        <i class="fi fi-rr-magic-wand"></i><span class="lead-ai-label">AI</span><span class="lead-ai-switch"><span></span></span>
+                    </button>
                     {{-- Shown once an existing lead has loaded; see lead.share_link --}}
                     <button type="button" class="lr-tracking-link-btn" id="leadCopyLinkBtn" title="Copy this lead's tracking link" style="display:none;"><i class="fi fi-rr-link"></i>Tracking Link</button>
                 </div>
@@ -4827,6 +4842,9 @@
                 }
             }
 
+            // The AI switch shows once an existing lead has loaded.
+            if (window.renderLeadAi) window.renderLeadAi(true, false);
+
             // Set Stage Select (and the Pipeline picker back to this page's pipeline)
             if (window.syncLeadPipelinePicker && window._currentPipelineId) {
                 window.syncLeadPipelinePicker(window._currentPipelineId, stageId);
@@ -4914,6 +4932,7 @@
                                 jQuery('#leadStageSelect').val(lead.stage_id).trigger('change');
                             }
                             jQuery('#leadPipelineRow').removeClass('lx-pipeline-changed');
+                            renderLeadAi(lead.ai_enabled === undefined || lead.ai_enabled === null ? true : !!lead.ai_enabled, true);
 
                             if (lead.tags && lead.tags.length) {
                                 var tagNames = lead.tags.map(function(t) {
@@ -5189,6 +5208,41 @@
            The Pipeline picker defaults to the lead's own pipeline. Picking
            another one refills the Stage picker with that pipeline's stages and
            pops it open; Save then moves the lead (pipeline + stage together). */
+        /* ── Per-lead AI switch ─────────────────────────────────────────── */
+        function renderLeadAi(on, visible) {
+            var b = document.getElementById('leadAiToggle');
+            if (!b) return;
+            b.style.display = visible ? '' : 'none';
+            b.classList.toggle('is-on', !!on);
+            b.setAttribute('aria-checked', on ? 'true' : 'false');
+            b.title = on ? 'AI is ON for this lead — click to switch it off'
+                         : 'AI is OFF for this lead (no AI replies, Setu AI or AI agents) — click to switch it on';
+        }
+        window.renderLeadAi = renderLeadAi;
+
+        window.toggleLeadAi = function() {
+            var b = document.getElementById('leadAiToggle');
+            var leadId = window._currentLeadId;
+            if (!b || !leadId || b.disabled) return;
+            var next = !b.classList.contains('is-on');
+            b.disabled = true;
+            jQuery.ajax({
+                url: '{{ url('leads') }}/' + leadId + '/ai',
+                type: 'PATCH',
+                data: { _token: '{{ csrf_token() }}', enabled: next ? 1 : 0 },
+                success: function(res) {
+                    renderLeadAi(res.ai_enabled, true);
+                    if (typeof Swal !== 'undefined') Swal.fire({ icon: 'success', title: res.message, timer: 1200, showConfirmButton: false });
+                    if (typeof loadActivityFeed === 'function') loadActivityFeed(leadId);
+                },
+                error: function(xhr) {
+                    var msg = (xhr.responseJSON && xhr.responseJSON.message) || 'Could not change the AI switch.';
+                    if (typeof Swal !== 'undefined') Swal.fire({ icon: 'error', title: msg }); else alert(msg);
+                },
+                complete: function() { b.disabled = false; }
+            });
+        };
+
         window._transferPipelines = @json($transferPipelines ?? []);
         window._currentLeadPipelineId = null;
 

@@ -77,6 +77,11 @@ class Lead extends Model
         'admin_id',
     ];
 
+    protected $casts = [
+        'ai_enabled' => 'boolean',
+        'ai_changed_at' => 'datetime',
+    ];
+
     public function source()
     {
         return $this->belongsTo(Source::class);
