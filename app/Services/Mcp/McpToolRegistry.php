@@ -12,6 +12,7 @@ use App\Services\Mcp\Tools\CatalogTools;
 use App\Services\Mcp\Tools\ContactAdminTools;
 use App\Services\Mcp\Tools\DataSourceTools;
 use App\Services\Mcp\Tools\LeadExtraTools;
+use App\Services\Mcp\Tools\LeadInsightTools;
 use App\Services\Mcp\Tools\LookupTools;
 use App\Services\Mcp\Tools\MessagingTools;
 use App\Services\Mcp\Tools\PipelineAdminTools;
@@ -49,6 +50,7 @@ class McpToolRegistry
         ContactAdminTools::class,
         DataSourceTools::class,
         LeadExtraTools::class,
+        LeadInsightTools::class,
         PipelineAdminTools::class,
         AutomationTools::class,
         AccountTools::class,
