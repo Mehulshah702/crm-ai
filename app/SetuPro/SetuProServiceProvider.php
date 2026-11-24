@@ -77,7 +77,11 @@ class SetuProServiceProvider extends ServiceProvider
     private function activityHooks(): void
     {
         $touch = fn ($m) => Activity::touch($m->lead_id ?? null);
-        foreach ([\App\Models\LeadHistory::class, \App\Models\Notes::class, \App\Models\LeadReminder::class, \App\Models\Followup::class] as $cls) {
+        // Every kind of timeline entry: history rows, notes, reminders, follow-ups and their reports,
+        // call reports, orders, WhatsApp (Cloud API) messages and emails.
+        foreach ([\App\Models\LeadHistory::class, \App\Models\Notes::class, \App\Models\LeadReminder::class, \App\Models\Followup::class,
+            \App\Models\FollowupReport::class, \App\Models\CallReport::class, \App\Models\LeadOrder::class, \App\Models\WhatsappMessage::class,
+            \App\LeadMail\Models\LeadEmail::class] as $cls) {
             if (class_exists($cls)) {
                 $cls::created($touch);
             }

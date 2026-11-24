@@ -134,6 +134,8 @@ Route::middleware(['auth', 'admin'])->name('admin.')->group(function () {
     Route::get('/pipelines/{pipeline}/board-leads', [PipelineController::class, 'boardLeads'])->name('pipelines.board_leads');
     Route::get('/pipelines/{pipeline}/list-leads', [PipelineController::class, 'listLeads'])->name('pipelines.list_leads');
     Route::get('/pipelines/{pipeline}/lead-ids', [PipelineController::class, 'leadIds'])->name('pipelines.lead_ids');
+    // Leads with new activity since the board was drawn: their cards move to the top of their stage.
+    Route::get('/pipelines/{pipeline}/recent-activity', [PipelineController::class, 'recentActivity'])->name('pipelines.recent_activity');
     Route::get('/automation-overview', [PipelineController::class, 'automationOverview'])->name('automation-overview.index');
     Route::post('/pipelines', [PipelineController::class, 'store'])->name('pipelines.store');
     Route::put('/pipelines/{pipeline}', [PipelineController::class, 'update'])->name('pipelines.update');

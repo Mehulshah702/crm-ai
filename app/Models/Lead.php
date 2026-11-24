@@ -55,6 +55,18 @@ class Lead extends Model
             ->first();
     }
 
+    /**
+     * Data Source leads are the company's shared raw data: everyone who may open the
+     * Data Source page (datasource.view) may open them, whoever opened them first.
+     */
+    public function openableAsDatasourceBy(?User $user): bool
+    {
+        return $user
+            && (int) $this->admin_id === (int) ($user->admin_id ?? $user->id)
+            && $user->can('datasource.view')
+            && $this->isDatasource();
+    }
+
     /** True when the lead sits in a Data Source mirror pipeline. */
     public function isDatasource(): bool
     {
@@ -207,6 +219,13 @@ class Lead extends Model
                 });
             if ($shared) {
                 $q->orWhereIn($q->getModel()->getTable().'.id', $shared);
+            }
+            // Data Source leads: open to everyone with the Data Source permission (see openableAsDatasourceBy).
+            if (method_exists($user, 'can') && $user->can('datasource.view')) {
+                $adminId = $user->admin_id ?? $user->id;
+                $q->orWhereIn($q->getModel()->getTable().'.pipeline_id', function ($s) use ($adminId) {
+                    $s->select('id')->from('pipelines')->where('admin_id', $adminId)->whereNotNull('datasource_pipeline_id');
+                });
             }
         });
     }

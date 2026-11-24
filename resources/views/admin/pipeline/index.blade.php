@@ -4,6 +4,10 @@
 
 @push('css')
     <style>
+        /* A card that just moved to the top of its stage because of new activity */
+        .lead-mini-card.lmc-activity-flash { animation: lmcActivityFlash 2.4s ease; }
+        @keyframes lmcActivityFlash { 0%, 50% { box-shadow: 0 0 0 2px var(--bs-primary), 0 4px 14px rgba(0,0,0,.12); } 100% { box-shadow: none; } }
+
         /* ================================================
                            PIPELINE PAGE
                         ================================================ */
@@ -2897,7 +2901,7 @@
                     { data: 'address' },
                     { data: 'responsible' }
                 ],
-                order: [[5, 'desc']], // Default order by Created date
+                order: [], // Default: latest activity first (same as the board); click a header to sort by it
                 columnDefs: [
                     // Only the columns the server can order on stay sortable —
                     // the rest would need joins that clash with the visibility
@@ -3075,6 +3079,48 @@
                 });
                 return xhr;
             }
+
+            /* ── Latest activity on top ──────────────────────────────────
+               Any update on a lead (WhatsApp in or out, call, email, note,
+               report, stage move — anything that lands in its timeline) moves
+               its card to the top of its stage. The board is drawn in that
+               order; this keeps it true while the board stays open. */
+            var URL_ACTIVITY  = '{{ url('pipelines') }}/' + PIPELINE_ID + '/recent-activity';
+            var activitySince = @json(now()->toIso8601String());
+            var activityBusy  = false;
+
+            function pollLeadActivity() {
+                if (activityBusy || document.hidden || !PIPELINE_ID) return;
+                if (!$('.kanban-col-body[data-stage-id]').length) return;
+                if (document.querySelector('.sortable-chosen, .sortable-drag')) return;   // a card is being dragged
+                activityBusy = true;
+                $.ajax({ url: URL_ACTIVITY, type: 'GET', data: $.extend({ since: activitySince }, leadQueryParams()) })
+                    .done(function(res) {
+                        if (!res || !res.success) return;
+                        activitySince = res.server_time || activitySince;
+                        // Oldest first, so the newest activity ends up on top.
+                        (res.leads || []).forEach(function(l) {
+                            var $body = $('.kanban-col-body[data-stage-id="' + l.column_id + '"]');
+                            if (!$body.length) return;
+                            var $old = $('.lead-mini-card[data-lead-id="' + l.id + '"]');
+                            var fromCol = $old.length ? String($old.closest('.kanban-col-body').attr('data-stage-id')) : null;
+                            $old.remove();
+                            $body.prepend(l.html);
+                            var $card = $body.children('.lead-mini-card[data-lead-id="' + l.id + '"]').first();
+                            $card.addClass('lmc-activity-flash');
+                            setTimeout(function() { $card.removeClass('lmc-activity-flash'); }, 2500);
+                            // Moved to another stage elsewhere: keep both column counts right.
+                            if (fromCol && fromCol !== String(l.column_id)) {
+                                setStageTotal(fromCol, Math.max(0, (boardTotals[fromCol] || 0) - 1));
+                                setStageTotal(l.column_id, (boardTotals[l.column_id] || 0) + 1);
+                            }
+                        });
+                        if ((res.leads || []).length && window.syncWhatsappHighlights) window.syncWhatsappHighlights();
+                    })
+                    .always(function() { activityBusy = false; });
+            }
+            setInterval(pollLeadActivity, 15000);
+            document.addEventListener('visibilitychange', function() { if (!document.hidden) pollLeadActivity(); });
 
             $(document).on('click', '.kanban-load-more-btn', function() {
                 var stageId = $(this).data('stage-id');
