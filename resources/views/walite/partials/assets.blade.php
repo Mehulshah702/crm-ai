@@ -35,6 +35,8 @@
     .wl-replybar b { display: block; font-size: 11px; color: #128c7e; }
     .wl-replybar span { display: block; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; color: var(--wl-muted); }
     .wl-replybar button { border: 0; background: transparent; color: var(--wl-muted); font-size: 16px; line-height: 1; cursor: pointer; }
+    .wl-edited { font-style: italic; cursor: help; }
+    .wl-msg.wl-deleted { font-style: italic; color: var(--wl-muted); }
     .wl-preview { font-size: 12px; color: var(--wl-muted); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; max-width: 100%; }
 </style>
 <script>
@@ -145,6 +147,7 @@ window.WaLite = window.WaLite || (function () {
             if (document.hidden || this.busy || !this.root.isConnected) { if (!this.root.isConnected) clearInterval(this.timer); return; }
             try {
                 const data = await api(this.url({ after_id: this.lastId, mark_read: 1 }));
+                this.applyChanged(data.changed);
                 const fresh = (data.messages || []).filter((m) => !this.ids.has(m.id));
                 if (fresh.length) {
                     const atBottom = this.thread.scrollHeight - this.thread.scrollTop - this.thread.clientHeight < 80;
@@ -235,7 +238,11 @@ window.WaLite = window.WaLite || (function () {
             const tick = m.from_me ? tickHtml(m.status) : '';
             const t = m.time ? timeLabel(new Date(m.time)) : '';
             const replyBtn = m.deleted ? '' : `<button type="button" class="wl-reply-btn" data-reply="${m.id}" title="Reply to this message"><i class="fa-solid fa-reply"></i></button>`;
-            return `<div class="wl-msg ${m.from_me ? 'out' : 'in'}" data-id="${m.id}">${replyBtn}${who ? `<div class="wl-who">${who}</div>` : ''}${this.quoteHtml(m.reply_to)}${media}${m.body ? linkify(m.body) : ''}<div class="wl-meta">${t}${tick}</div></div>`;
+            // Edited on WhatsApp (or from the CRM): label it; hovering shows the first text.
+            const edited = m.edited && !m.deleted
+                ? `<span class="wl-edited" title="${esc(m.original_body ? 'Original: ' + m.original_body : 'This message was edited')}">Edited</span>` : '';
+            const body = m.deleted ? `🚫 ${esc(m.body || 'This message was deleted')}` : (m.body ? linkify(m.body) : '');
+            return `<div class="wl-msg ${m.from_me ? 'out' : 'in'} ${m.deleted ? 'wl-deleted' : ''}" data-id="${m.id}">${replyBtn}${who ? `<div class="wl-who">${who}</div>` : ''}${m.deleted ? '' : this.quoteHtml(m.reply_to)}${m.deleted ? '' : media}${body}<div class="wl-meta">${edited}${t}${tick}</div></div>`;
         }
 
         append(messages) {
@@ -253,6 +260,17 @@ window.WaLite = window.WaLite || (function () {
         }
 
         scrollBottom() { this.thread.scrollTop = this.thread.scrollHeight; }
+
+        /** Messages edited / deleted since they were drawn: redraw those bubbles in place. */
+        applyChanged(changed) {
+            (changed || []).forEach((m) => {
+                const el = this.thread.querySelector(`.wl-msg[data-id="${m.id}"]`);
+                if (!el) return;
+                const prev = this.byId.get(m.id);
+                if (prev && prev.body === m.body && prev.deleted === m.deleted && prev.edited === m.edited) return;
+                el.outerHTML = this.bubble(m);
+            });
+        }
 
         /** Update ✓ / ✓✓ / blue ✓✓ on bubbles already on screen. statuses: { messageId: status } */
         applyStatuses(statuses) {

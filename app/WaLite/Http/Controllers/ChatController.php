@@ -247,8 +247,12 @@ class ChatController extends Controller
             'has_more' => $messages->count() >= 50 && ! $request->input('after_id'),
             // Current tick state of recently sent messages, so bubbles already on
             // screen move from ✓ to ✓✓ to blue ✓✓ while the chat is open.
-            'statuses' => $base->where('from_me', true)->whereNotNull('status')
+            'statuses' => (clone $base)->where('from_me', true)->whereNotNull('status')
                 ->orderByDesc('id')->limit(100)->pluck('status', 'id'),
+            // Messages edited or deleted for everyone lately, so bubbles already on screen update in place.
+            'changed' => (clone $base)->with('account', 'chat')
+                ->where(fn ($w) => $w->where('edited_at', '>=', now()->subMinutes(30))->orWhere('revoked_at', '>=', now()->subMinutes(30)))
+                ->orderByDesc('id')->limit(50)->get()->map(fn ($m) => Presenter::message($m))->values(),
         ];
     }
 

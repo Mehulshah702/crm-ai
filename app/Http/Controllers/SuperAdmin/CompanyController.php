@@ -19,7 +19,12 @@ class CompanyController extends Controller
     public function index()
     {
         $companies = User::role('Admin')->get();
-        return view('superadmin.company.index', compact('companies'));
+        // Open delete requests, shown on each company's row (status + Review / Final delete).
+        $deletions = \App\Models\CompanyDeletionRequest::whereIn('company_id', $companies->pluck('id'))
+            ->whereIn('status', [...\App\Models\CompanyDeletionRequest::OPEN, \App\Models\CompanyDeletionRequest::FAILED])
+            ->latest('id')->get()->unique('company_id')->keyBy('company_id');
+
+        return view('superadmin.company.index', compact('companies', 'deletions'));
     }
 
     /**
@@ -105,11 +110,15 @@ class CompanyController extends Controller
     /**
      * Remove the specified resource from storage.
      */
+    /**
+     * A company is never deleted in one step any more: Delete → type DELETE → backup + warning
+     * email → super admin approves from the email link → "Final delete" (see CompanyDeletionController).
+     */
     public function destroy(string $id)
     {
-        $company = User::role('Admin')->findOrFail($id);
-        $company->delete();
+        User::role('Admin')->findOrFail($id);
 
-        return redirect()->route('superadmin.company.index')->with('success', 'Company deleted successfully.');
+        return redirect()->route('superadmin.company.index')
+            ->with('error', 'Companies are deleted in steps: press Delete, type DELETE, approve from the warning email, then use Final delete.');
     }
 }

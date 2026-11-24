@@ -165,6 +165,8 @@
     .sg-replybar div { flex: 1; min-width: 0; }
     .sg-replybar b { display: block; font-size: 11px; color: #128c7e; }
     .sg-replybar span { display: block; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; opacity: .8; }
+    .sg-edited { font-style: italic; cursor: help; margin-right: 4px; }
+    #sgMsgs .wa-msg.sg-deleted { font-style: italic; opacity: .75; }
     .sg-replybar button { border: 0; background: transparent; font-size: 16px; line-height: 1; cursor: pointer; }
 </style>
 
@@ -284,7 +286,7 @@
         const tick = tickHtml(m);
         const who = first ? (m.me ? `<span class="wa-who" style="color:var(--wa-sub)">${esc(m.who)}${m.via ? ' · ' + esc(m.via) : ''}</span>` : `<span class="wa-who" style="color:${color}">${esc(m.who)}${m.phone && !String(m.who).startsWith('+') ? ` <small class="sg-phone">+${esc(m.phone)}</small>` : ''}</span>`) : '';
         return (first && (!prev || dayKey(prev.time) !== dayKey(m.time)) ? `<div class="wa-day">${esc(dayLabel(m.time))}</div>` : '')
-            + `<div class="wa-msg ${m.me ? 'me' : ''} ${first ? 'first' : ''}" data-m="${m.id}">${m.deleted ? '' : `<button type="button" class="sg-reply-btn" data-reply="${m.id}" title="Reply to this message" aria-label="Reply"><i class="fa-solid fa-reply"></i></button>`}${who}${quoteHtml(m.reply_to)}${media}${m.text ? linkify(esc(m.text)) : ''}<span class="wa-meta">${tick}${timeShort(m.time).includes(':') ? timeShort(m.time) : new Date(m.time).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}</span></div>`;
+            + `<div class="wa-msg ${m.me ? 'me' : ''} ${first ? 'first' : ''} ${m.deleted ? 'sg-deleted' : ''}" data-m="${m.id}">${m.deleted ? '' : `<button type="button" class="sg-reply-btn" data-reply="${m.id}" title="Reply to this message" aria-label="Reply"><i class="fa-solid fa-reply"></i></button>`}${who}${m.deleted ? '' : quoteHtml(m.reply_to)}${m.deleted ? '' : media}${m.text ? (m.deleted ? '🚫 ' : '') + linkify(esc(m.text)) : ''}<span class="wa-meta">${m.edited && !m.deleted ? `<span class="sg-edited" title="${esc(m.original ? 'Original: ' + m.original : 'This message was edited')}">Edited</span>` : ''}${tick}${timeShort(m.time).includes(':') ? timeShort(m.time) : new Date(m.time).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}</span></div>`;
     }
     const dayKey = (iso) => iso ? new Date(iso).toDateString() : '';
     const dayLabel = (iso) => { const d = new Date(iso), t = new Date(); if (d.toDateString() === t.toDateString()) return 'Today'; return d.toLocaleDateString([], { weekday: 'long', day: 'numeric', month: 'short' }); };
@@ -348,6 +350,16 @@
             if (!m.me || m.id > lastId) return;
             const t = box.querySelector('.wa-msg.me[data-m="' + m.id + '"] .wa-tick');
             if (t && t.dataset.s !== (m.status || '')) t.outerHTML = tickHtml(m);
+        });
+        // Edited / deleted since drawn: redraw those bubbles in place (keeping their grouping).
+        d.messages.forEach((m) => {
+            if (m.id > lastId) return;
+            const old = msgById.get(m.id);
+            const node = box.querySelector('.wa-msg[data-m="' + m.id + '"]');
+            if (!old || !node || (old.text === m.text && old.edited === m.edited && old.deleted === m.deleted)) return;
+            const firstNow = node.classList.contains('first');
+            const html = bubble(m, firstNow ? null : m).replace(/^<div class="wa-day">.*?<\/div>/, '');
+            node.outerHTML = html;
         });
         const fresh = d.messages.filter((m) => m.id > lastId);
         if (!fresh.length) return;

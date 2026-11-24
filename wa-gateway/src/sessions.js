@@ -21,6 +21,31 @@ import { config, mediaDir, sessionsDir } from './config.js';
 import { baileysLogger, logger } from './logger.js';
 import { sendEvent } from './webhook.js';
 
+// WhatsApp protocol message types (proto.Message.ProtocolMessage.Type) and the stub for "deleted for everyone".
+const PROTO_REVOKE = 0;
+const PROTO_MESSAGE_EDIT = 14;
+const STUB_REVOKE = 1;
+
+/** The visible text of a message (text, or a photo / video / document caption). */
+function textOf(message) {
+  const c = normalizeMessageContent(message);
+  if (!c) return null;
+  const t = getContentType(c);
+  if (!t) return null;
+  if (t === 'conversation') return c.conversation || null;
+  const inner = c[t] || {};
+  return inner.text || inner.caption || null;
+}
+
+/** A protocolMessage (edit / delete for everyone) inside a raw message, however WhatsApp wrapped it. */
+function protocolOf(message) {
+  if (!message) return null;
+  return message.protocolMessage
+    || message.editedMessage?.message?.protocolMessage
+    || normalizeMessageContent(message)?.protocolMessage
+    || null;
+}
+
 const MAX_QR_ATTEMPTS = 6; // ~2 minutes of QR codes before we stop and wait for "Connect" again
 const STATUS_NAMES = { 0: 'failed', 1: 'pending', 2: 'sent', 3: 'delivered', 4: 'read', 5: 'played' };
 const MEDIA_TYPES = {
@@ -373,11 +398,22 @@ class Session {
     const cutoff = Math.floor(Date.now() / 1000) - config.historyDays * 86400;
     const batch = [];
     const groupBatch = [];
+    const changes = [];
     for (const msg of messages) {
       // Messages sent from the CRM are recorded from the /send response, so don't echo them back.
       if (msg.key?.fromMe && this.apiSent.has(msg.key.id)) continue;
       const ts = Number(msg.messageTimestamp?.toNumber ? msg.messageTimestamp.toNumber() : msg.messageTimestamp) || 0;
       if (history && ts && ts < cutoff) continue;
+      // Someone edited or deleted an earlier message: tell the CRM (it updates the stored copy).
+      if (!history) {
+        const proto = protocolOf(msg.message);
+        if (proto && proto.key?.id && (proto.type === PROTO_MESSAGE_EDIT || proto.type === PROTO_REVOKE)) {
+          const change = this.change(msg.key, proto.key.id, proto.type === PROTO_MESSAGE_EDIT ? 'edit' : 'delete',
+            proto.type === PROTO_MESSAGE_EDIT ? textOf(proto.editedMessage) : null, ts);
+          if (change) changes.push(change);
+          continue;
+        }
+      }
       const item = await this.serialize(msg, { history });
       if (item) (item.group_jid ? groupBatch : batch).push(item);
     }
@@ -386,18 +422,48 @@ class Session {
     // Group messages go as their own event, so CRM versions without groups simply ignore them.
     for (const gj of new Set(groupBatch.map((m) => m.group_jid))) await this.pushGroupMeta(gj);
     for (let i = 0; i < groupBatch.length; i += 50) sendEvent(this.id, 'group_messages', { messages: groupBatch.slice(i, i + 50) });
+    if (changes.length) sendEvent(this.id, 'message_changes', { changes });
+  }
+
+  /** One edit / delete-for-everyone of an earlier message, for the 'message_changes' event. */
+  change(key, targetId, kind, text, timestamp) {
+    const jid = key?.remoteJid;
+    if (!jid || !targetId || isJidBroadcast(jid) || isJidStatusBroadcast(jid) || jid.endsWith('@newsletter')) return null;
+    return {
+      kind,                      // 'edit' | 'delete'
+      id: String(targetId),      // the ORIGINAL message's id
+      jid,
+      group: isJidGroup(jid),
+      from_me: !!key.fromMe,
+      text: kind === 'edit' ? (text ?? null) : null,
+      timestamp: Number(timestamp) || Math.floor(Date.now() / 1000),
+    };
   }
 
   onUpdates(updates) {
     const statuses = [];
     const groupStatuses = [];
+    const changes = [];
     for (const { key, update } of updates) {
       if (key?.fromMe && update?.status !== undefined && update.status !== null) {
         (isJidGroup(key.remoteJid) ? groupStatuses : statuses).push({ id: key.id, status: STATUS_NAMES[update.status] || 'sent' });
       }
+      // Baileys reports an edit as an update carrying the new content, keyed by the original id…
+      const edited = update?.message?.editedMessage?.message;
+      if (key?.id && edited) {
+        const ts = Number(update.messageTimestamp?.toNumber ? update.messageTimestamp.toNumber() : update.messageTimestamp) || 0;
+        const c = this.change(key, key.id, 'edit', textOf(edited), ts);
+        if (c) changes.push(c);
+      }
+      // …and a "delete for everyone" as the REVOKE stub with the content removed.
+      if (key?.id && update?.messageStubType === STUB_REVOKE) {
+        const c = this.change(key, key.id, 'delete', null, 0);
+        if (c) changes.push(c);
+      }
     }
     if (statuses.length) sendEvent(this.id, 'statuses', { statuses });
     if (groupStatuses.length) sendEvent(this.id, 'group_statuses', { statuses: groupStatuses });
+    if (changes.length) sendEvent(this.id, 'message_changes', { changes });
   }
 
   /** Profile picture (contact or group) as bytes, or null when hidden / none. */

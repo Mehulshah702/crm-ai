@@ -73,6 +73,8 @@
     .ch-replybar div { flex: 1; min-width: 0; }
     .ch-replybar b { display: block; font-size: 11px; color: #128c7e; }
     .ch-replybar span { display: block; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; opacity: .8; }
+    .ch-edited { font-style: italic; cursor: help; margin-right: 4px; }
+    #chMsgs .wa-msg.ch-deleted { font-style: italic; opacity: .75; }
     .ch-replybar button { border: 0; background: transparent; font-size: 16px; line-height: 1; cursor: pointer; }
 </style>
 <script>
@@ -164,7 +166,10 @@ document.addEventListener('DOMContentLoaded', function () {
             quote = quoteHtml(m.reply_to);
             if (!m.deleted) replyBtn = `<button type="button" class="ch-reply-btn" data-reply="${m.id}" title="Reply to this message" aria-label="Reply"><i class="fa-solid fa-reply"></i></button>`;
         }
-        return `<div class="wa-msg ${m.from_me ? 'me' : ''} ${first ? 'first' : ''}" data-id="${m.id}">${replyBtn}${who}${quote}${media}${att}${linkify(m.body || '')}<span class="wa-meta" data-s="${esc(m.status || '')}">${m.time ? hm(new Date(m.time)) : ''}${m.from_me ? tick(m.status) : ''}</span></div>`;
+        // Edited on WhatsApp: label it (hover = first text). Deleted for everyone: show it as deleted.
+        const edited = m.edited && !m.deleted ? `<span class="ch-edited" title="${esc(m.original_body ? 'Original: ' + m.original_body : 'This message was edited')}">Edited</span>` : '';
+        const text = m.deleted ? '🚫 ' + esc(m.body || 'This message was deleted') : linkify(m.body || '');
+        return `<div class="wa-msg ${m.from_me ? 'me' : ''} ${first ? 'first' : ''} ${m.deleted ? 'ch-deleted' : ''}" data-id="${m.id}">${replyBtn}${who}${m.deleted ? '' : quote}${m.deleted ? '' : media}${att}${text}<span class="wa-meta" data-s="${esc(m.status || '')}">${edited}${m.time ? hm(new Date(m.time)) : ''}${m.from_me ? tick(m.status) : ''}</span></div>`;
     }
     /** Move ✓ → ✓✓ → blue ✓✓ on bubbles already on screen. statuses: { messageId: status } */
     function applyStatuses(box, statuses) {
@@ -218,6 +223,16 @@ document.addEventListener('DOMContentLoaded', function () {
             lastId = Math.max(lastId, m.id);
         });
         applyStatuses(box, d.statuses);
+        // Messages edited / deleted since they were drawn: redraw them in place (keeping their grouping).
+        (d.changed || []).forEach((m) => {
+            const el = box.querySelector('.wa-msg[data-id="' + m.id + '"]');
+            const old = msgById.get(m.id);
+            if (!el || (old && old.body === m.body && old.edited === m.edited && old.deleted === m.deleted)) return;
+            const saved = lastFrom;
+            lastFrom = el.classList.contains('first') ? null : (m.from_me ? 'me' : 'them');
+            el.outerHTML = bubble(m, current.channel);
+            lastFrom = saved;
+        });
         box.dataset.day = day;
         if (first && !(d.messages || []).length) box.innerHTML = '<div class="wa-empty">No messages yet.</div>';
         if (first || (atBottom && (d.messages || []).length)) box.scrollTop = box.scrollHeight;
