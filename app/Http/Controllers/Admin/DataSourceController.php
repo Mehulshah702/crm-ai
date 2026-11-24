@@ -29,7 +29,7 @@ class DataSourceController extends Controller
         if (!auth()->user()->can('datasource.view')) {
             abort(403);
         }
-        $adminId = auth()->user()->hasRole('Admin') ? auth()->id() : auth()->user()->admin_id;
+        $adminId = (int) (auth()->user()->admin_id ?? auth()->id());   // the company, for its admin and every employee
 
         $ids = $this->parseExportIds($request->input('ids'));
 
@@ -47,7 +47,7 @@ class DataSourceController extends Controller
             abort(403);
         }
 
-        $adminId = auth()->user()->hasRole('Admin') ? auth()->id() : auth()->user()->admin_id;
+        $adminId = (int) (auth()->user()->admin_id ?? auth()->id());   // the company, for its admin and every employee
         
         // Each company is allowed exactly 1 datasource pipeline
         $dsPipelines = DataSourcePipeline::where('admin_id', $adminId)->get();
@@ -108,8 +108,8 @@ class DataSourceController extends Controller
             return response()->json(['success' => false, 'message' => 'Unauthorized'], 403);
         }
 
-        $adminId = auth()->user()->hasRole('Admin') ? auth()->id() : auth()->user()->admin_id;
-        if ($contact->admin_id !== $adminId) abort(403);
+        $adminId = (int) (auth()->user()->admin_id ?? auth()->id());   // the company, for its admin and every employee
+        if ((int) $contact->admin_id !== $adminId) abort(403);
 
         $contact->update([
             'datasource_stage_id' => $request->stage_id
@@ -131,8 +131,8 @@ class DataSourceController extends Controller
             return response()->json(['success' => false, 'message' => 'Unauthorized'], 403);
         }
 
-        $adminId = auth()->user()->hasRole('Admin') ? auth()->id() : auth()->user()->admin_id;
-        if ($contact->admin_id !== $adminId) abort(403);
+        $adminId = (int) (auth()->user()->admin_id ?? auth()->id());   // the company, for its admin and every employee
+        if ((int) $contact->admin_id !== $adminId) abort(403);
 
         $request->validate([
             'title' => 'required|string|max:255',
@@ -179,7 +179,7 @@ class DataSourceController extends Controller
             return response()->json(['success' => false, 'message' => 'Unauthorized'], 403);
         }
 
-        $adminId = auth()->user()->hasRole('Admin') ? auth()->id() : auth()->user()->admin_id;
+        $adminId = (int) (auth()->user()->admin_id ?? auth()->id());   // the company, for its admin and every employee
 
         $this->normalizeContactIds($request);
 
@@ -257,7 +257,7 @@ class DataSourceController extends Controller
             }
         }
 
-        $adminId = auth()->user()->hasRole('Admin') ? auth()->id() : auth()->user()->admin_id;
+        $adminId = (int) (auth()->user()->admin_id ?? auth()->id());   // the company, for its admin and every employee
 
         $this->normalizeContactIds($request);
 
@@ -320,8 +320,8 @@ class DataSourceController extends Controller
             return response()->json(['success' => false, 'message' => 'Unauthorized'], 403);
         }
 
-        $adminId = auth()->user()->hasRole('Admin') ? auth()->id() : auth()->user()->admin_id;
-        if ($pipeline->admin_id !== $adminId) abort(403);
+        $adminId = (int) (auth()->user()->admin_id ?? auth()->id());   // the company, for its admin and every employee
+        if ((int) $pipeline->admin_id !== $adminId) abort(403);
 
         return response()->json([
             'success' => true,
@@ -335,8 +335,8 @@ class DataSourceController extends Controller
             return response()->json(['success' => false, 'message' => 'Unauthorized'], 403);
         }
 
-        $adminId = auth()->user()->hasRole('Admin') ? auth()->id() : auth()->user()->admin_id;
-        if ($pipeline->admin_id !== $adminId) abort(403);
+        $adminId = (int) (auth()->user()->admin_id ?? auth()->id());   // the company, for its admin and every employee
+        if ((int) $pipeline->admin_id !== $adminId) abort(403);
 
         $request->validate([
             'name' => 'required|string|max:255',
@@ -387,10 +387,10 @@ class DataSourceController extends Controller
             return response()->json(['success' => false, 'message' => 'Unauthorized'], 403);
         }
 
-        $adminId = auth()->user()->hasRole('Admin') ? auth()->id() : auth()->user()->admin_id;
+        $adminId = (int) (auth()->user()->admin_id ?? auth()->id());   // the company, for its admin and every employee
         
         // Ensure stage belongs to active pipeline which belongs to admin
-        if ($stage->pipeline->admin_id !== $adminId) {
+        if ((int) $stage->pipeline->admin_id !== $adminId) {
             return response()->json(['success' => false, 'message' => 'Unauthorized'], 403);
         }
 
@@ -457,8 +457,8 @@ class DataSourceController extends Controller
             return response()->json(['success' => false, 'message' => 'Unauthorized'], 403);
         }
 
-        $adminId = auth()->user()->hasRole('Admin') ? auth()->id() : auth()->user()->admin_id;
-        if ($stage->pipeline->admin_id !== $adminId) abort(403);
+        $adminId = (int) (auth()->user()->admin_id ?? auth()->id());   // the company, for its admin and every employee
+        if ((int) $stage->pipeline->admin_id !== $adminId) abort(403);
 
         return response()->json([
             'success' => true,
@@ -488,7 +488,7 @@ class DataSourceController extends Controller
         if (!auth()->user()->can('datasource.view')) {
             return response()->json(['success' => false, 'message' => 'Unauthorized'], 403);
         }
-        $adminId = auth()->user()->hasRole('Admin') ? auth()->id() : auth()->user()->admin_id;
+        $adminId = (int) (auth()->user()->admin_id ?? auth()->id());   // the company, for its admin and every employee
         if ((int) $contact->admin_id !== (int) $adminId) abort(403);
 
         [$lead, $elsewhere] = DB::transaction(fn () => \App\Services\DataSourceLeads::leadFor($contact, auth()->id()));
@@ -540,8 +540,8 @@ class DataSourceController extends Controller
             return response()->json(['success' => false, 'message' => 'Unauthorized'], 403);
         }
 
-        $adminId = auth()->user()->hasRole('Admin') ? auth()->id() : auth()->user()->admin_id;
-        if ($contact->admin_id !== $adminId) abort(403);
+        $adminId = (int) (auth()->user()->admin_id ?? auth()->id());   // the company, for its admin and every employee
+        if ((int) $contact->admin_id !== $adminId) abort(403);
 
         return response()->json([
             'success' => true,

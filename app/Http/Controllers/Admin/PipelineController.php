@@ -585,6 +585,70 @@ class PipelineController extends Controller
     }
 
     /**
+     * GET /pipelines/{pipeline}/recent-activity?since=… — leads of this board with activity
+     * (WhatsApp, call, email, note, stage move, any timeline entry) after `since`, oldest first,
+     * each with its rendered card and the board column it belongs in. The open board polls this
+     * and moves those cards to the top of their stage, so the top card is always the latest activity.
+     */
+    public function recentActivity(Request $request, Pipeline $pipeline)
+    {
+        if (!auth()->user()->can('pipeline.view')) {
+            abort(403);
+        }
+        if ($denied = $this->ensurePipelineAccessible($pipeline)) {
+            return $denied;
+        }
+
+        $now = now();
+        try {
+            $since = \Illuminate\Support\Carbon::parse((string) $request->input('since'));
+        } catch (\Throwable $e) {
+            $since = $now->copy()->subMinute();
+        }
+        // Never reach further back than a day (a laptop woken from sleep).
+        $since = $since->max($now->copy()->subDay())->min($now);
+
+        $pipeline->loadMissing('stages');
+        $childMap = $this->childStageMap($pipeline);
+        $allowed  = $this->filteredStageIds($request, $pipeline);
+        $columnOf = [];
+        $columns  = [];
+        foreach ($pipeline->stages as $stage) {
+            $columns[$stage->id] = $stage;
+            foreach (array_intersect($this->stageSourceIds($stage, $childMap), $allowed) as $stageId) {
+                $columnOf[$stageId] = $stage->id;
+            }
+        }
+
+        $leads = collect();
+        if ($columnOf) {
+            $leads = $this->leadQuery($request, array_keys($columnOf))
+                ->where('leads.last_activity_at', '>', $since)
+                ->orderBy('leads.last_activity_at')
+                ->limit(50)
+                ->get();
+            $leads->load($this->leadRelations());
+        }
+
+        $unreadWaLeadIds = $this->unreadWhatsappLeadIds();
+        $out = [];
+        foreach ($leads as $lead) {
+            $stage = $columns[$columnOf[$lead->stage_id] ?? 0] ?? null;
+            if (!$stage) {
+                continue;
+            }
+            $out[] = [
+                'id'        => $lead->id,
+                'column_id' => $stage->id,
+                'at'        => \Illuminate\Support\Carbon::parse($lead->last_activity_at)->toIso8601String(),
+                'html'      => view('admin.pipeline.partials.kanban_card', compact('lead', 'stage', 'unreadWaLeadIds'))->render(),
+            ];
+        }
+
+        return response()->json(['success' => true, 'server_time' => $now->toIso8601String(), 'leads' => $out]);
+    }
+
+    /**
      * Server-side backing for the list view's DataTable: one page of rows plus
      * the filtered/unfiltered totals it needs to draw its pager.
      */
@@ -659,6 +723,13 @@ class PipelineController extends Controller
      */
     private function applyListOrder($query, Request $request): void
     {
+        // No column chosen (the list's default): latest activity first, same as the board.
+        if (!$request->has('order.0.column')) {
+            $query->orderByRaw(self::BOARD_ORDER);
+
+            return;
+        }
+
         $column    = (int) $request->input('order.0.column', 5);
         $direction = strtolower((string) $request->input('order.0.dir', 'desc')) === 'asc' ? 'asc' : 'desc';
 

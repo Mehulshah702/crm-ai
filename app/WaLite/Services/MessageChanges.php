@@ -71,6 +71,7 @@ class MessageChanges
         $m->save();
 
         $this->refreshChatPreview($m);
+        $this->touchChatLead($m);
         WaLiteWebhooks::chatChange($m, 'edited', $previous);
 
         return true;
@@ -85,9 +86,27 @@ class MessageChanges
         $m->save();
 
         $this->refreshChatPreview($m);
+        $this->touchChatLead($m);
         WaLiteWebhooks::chatChange($m, 'deleted', $m->body);
 
         return true;
+    }
+
+    /** An edit / delete is activity: the lead moves to the top of its stage. */
+    private function touchChatLead(WaLiteMessage $m): void
+    {
+        $leadId = WaLiteChat::whereKey($m->chat_id)->value('lead_id');
+        if ($leadId && class_exists(\App\SetuPro\Services\Activity::class)) {
+            \App\SetuPro\Services\Activity::touch((int) $leadId);
+        }
+    }
+
+    private function touchGroupLead(int $groupId): void
+    {
+        $leadId = DB::table('walite_groups')->where('id', $groupId)->value('lead_id');
+        if ($leadId && class_exists(\App\SetuPro\Services\Activity::class)) {
+            \App\SetuPro\Services\Activity::touch((int) $leadId);
+        }
     }
 
     private function refreshChatPreview(WaLiteMessage $m): void
@@ -116,6 +135,7 @@ class MessageChanges
         ]);
 
         $this->refreshGroupPreview((int) $row->group_id, (int) $row->id);
+        $this->touchGroupLead((int) $row->group_id);
         WaLiteWebhooks::groupChange((int) $row->id, 'edited', $row->body);
 
         return true;
@@ -129,6 +149,7 @@ class MessageChanges
         DB::table('walite_group_messages')->where('id', $row->id)->update(['revoked_at' => $at ?: now(), 'updated_at' => now()]);
 
         $this->refreshGroupPreview((int) $row->group_id, (int) $row->id);
+        $this->touchGroupLead((int) $row->group_id);
         WaLiteWebhooks::groupChange((int) $row->id, 'deleted', $row->body);
 
         return true;

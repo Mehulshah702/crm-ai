@@ -533,6 +533,6 @@ class LeadInsightController extends Controller
         $shared = class_exists(Shares::class)
             && in_array($lead->id, Shares::sharedLeadIds($user));
 
-        abort_unless($responsible || $shared, 403);
+        abort_unless($responsible || $shared || $lead->openableAsDatasourceBy($user), 403);
     }
 }

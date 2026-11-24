@@ -71,6 +71,11 @@ class LeadController extends Controller
             return;
         }
 
+        // Data Source leads: everyone with the Data Source permission works on them, not only whoever opened them first.
+        if ($lead->openableAsDatasourceBy($user)) {
+            return;
+        }
+
         abort(403, 'You do not have access to this lead.');
     }
 
