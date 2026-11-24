@@ -171,9 +171,15 @@ class MessageIngestor
         }
         $fromMe = (bool) ($m['from_me'] ?? false);
         $history = (bool) ($m['history'] ?? false);
+        $sentAt = Carbon::createFromTimestamp((int) ($m['timestamp'] ?? time()));
+        // A customer's message that arrived while the number was offline comes through the
+        // history sync, but it is new to us: treat it as live (lead, unread, timeline, webhook).
+        if ($history && ! $fromMe && $this->missedWhileOffline($account, $sentAt)) {
+            $history = false;
+        }
 
         $stored = null;   // [chat, message] for automation, set when a new message is saved
-        DB::transaction(function () use ($account, $m, $fromMe, $history, &$stored) {
+        DB::transaction(function () use ($account, $m, $fromMe, $history, $sentAt, &$stored) {
             $existing = WaLiteMessage::where('account_id', $account->id)->where('wa_message_id', $m['id'])->lockForUpdate()->first();
             if ($existing) {
                 // Already stored (e.g. sent from the CRM a moment ago) — only refresh status.
@@ -186,11 +192,11 @@ class MessageIngestor
 
             $chat = $this->chatFor($account, $m['jid'], $m['phone'] ?? null, $m['push_name'] ?? null, $fromMe);
             // A new number becomes a lead (history imports never do; numbers we write to first only when switched on).
+            // The lead goes to the pipeline of the WhatsApp number it wrote to (CrmBridge::newLeadRoute).
             if (! $chat->lead_id && ! $history && LeadSettings::shouldCreate($account, $fromMe, $chat->phone_key)) {
                 $this->linkLead($chat, $account, true, $fromMe ? 'out' : 'in');
             }
 
-            $sentAt = Carbon::createFromTimestamp((int) ($m['timestamp'] ?? time()));
             $message = new WaLiteMessage([
                 'account_id' => $account->id,
                 'chat_id' => $chat->id,
@@ -233,10 +239,26 @@ class MessageIngestor
             $stored = [$chat, $message];
         });
 
-        // Salesbot / broadcast replies — only live incoming messages, never history or our own.
-        if ($stored && ! $fromMe && ! $history) {
+        // Salesbot / broadcast replies — only live incoming messages, never history or our own,
+        // and not to a missed message that is already old (a bot answering hours later reads wrong).
+        $fresh = $sentAt->gte(now()->subMinutes(max(1, (int) config('walite.bot_reply_max_age_minutes', 30))));
+        if ($stored && ! $fromMe && ! $history && $fresh) {
             \App\WaLite\Automation\Engine::onInbound($account, $stored[0]->fresh(), $stored[1]);
         }
+    }
+
+    /**
+     * Sent after this number was linked to the CRM, and recently: the customer wrote while the
+     * phone / gateway was offline, so it is news, not an old chat being imported.
+     */
+    protected function missedWhileOffline(WaLiteAccount $account, Carbon $sentAt): bool
+    {
+        $days = (int) config('walite.missed_message_days', 7);
+        if ($days <= 0 || ! $account->created_at) {
+            return false;
+        }
+
+        return $sentAt->gte($account->created_at) && $sentAt->gte(now()->subDays($days)) && $sentAt->lte(now()->addMinutes(5));
     }
 
     protected function storeMedia(WaLiteAccount $account, string $gatewayPath): ?string
