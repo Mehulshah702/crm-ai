@@ -646,8 +646,7 @@ class WhatsappLiteTools implements ToolModule
         $account = $this->account($admin, $m->account_id);
         $this->gateway(fn (GatewayClient $g) => $g->editMessage($account, $m->chat->jid, $m->wa_message_id, $text));
 
-        $m->update(['body' => $text, 'edited_at' => now()]);
-        $this->refreshChatPreview($m->chat);
+        app(\App\WaLite\Services\MessageChanges::class)->editChat($m, $text);   // keeps the original text, fires walite.message.edited
 
         return ['edited' => true] + $this->presentMessage($m->fresh(), $m->chat);
     }
@@ -658,18 +657,9 @@ class WhatsappLiteTools implements ToolModule
         $account = $this->account($admin, $m->account_id);
         $this->gateway(fn (GatewayClient $g) => $g->deleteMessage($account, $m->chat->jid, $m->wa_message_id));
 
-        $m->update(['revoked_at' => now()]);
-        $this->refreshChatPreview($m->chat);
+        app(\App\WaLite\Services\MessageChanges::class)->deleteChat($m);   // fires walite.message.deleted
 
         return ['deleted' => true, 'message_id' => $m->id];
-    }
-
-    private function refreshChatPreview(WaLiteChat $chat): void
-    {
-        $last = WaLiteMessage::where('chat_id', $chat->id)->orderByDesc('sent_at')->orderByDesc('id')->first();
-        if ($last) {
-            $chat->update(['last_message_preview' => ($last->from_me ? 'You: ' : '').($last->revoked_at ? '🚫 Message deleted' : $last->preview())]);
-        }
     }
 
     private function presentMessage(WaLiteMessage $m, ?WaLiteChat $chat = null): array
@@ -889,8 +879,7 @@ class WhatsappLiteTools implements ToolModule
         $text = $this->newText($args);
         [$m, $g, $account] = $this->ownGroupMessage($admin, $args['message_id'] ?? 0, true);
         $this->gateway(fn (GatewayClient $gw) => $gw->editMessage($account, $g->jid, $m->wa_message_id, $text));
-        DB::table('walite_group_messages')->where('id', $m->id)->update(['body' => $text, 'edited_at' => now(), 'updated_at' => now()]);
-        $this->refreshGroupPreview($g);
+        app(\App\WaLite\Services\MessageChanges::class)->editGroup($m, $text);   // fires walite.group.message.edited
 
         return ['edited' => true] + $this->presentGroupMessage(DB::table('walite_group_messages')->where('id', $m->id)->first());
     }
@@ -899,20 +888,9 @@ class WhatsappLiteTools implements ToolModule
     {
         [$m, $g, $account] = $this->ownGroupMessage($admin, $args['message_id'] ?? 0, false);
         $this->gateway(fn (GatewayClient $gw) => $gw->deleteMessage($account, $g->jid, $m->wa_message_id));
-        DB::table('walite_group_messages')->where('id', $m->id)->update(['revoked_at' => now(), 'updated_at' => now()]);
-        $this->refreshGroupPreview($g);
+        app(\App\WaLite\Services\MessageChanges::class)->deleteGroup($m);   // fires walite.group.message.deleted
 
         return ['deleted' => true, 'message_id' => (int) $m->id];
-    }
-
-    private function refreshGroupPreview(object $g): void
-    {
-        $last = DB::table('walite_group_messages')->where('group_id', $g->id)->orderByDesc('sent_at')->orderByDesc('id')->first();
-        if ($last) {
-            $who = $last->from_me ? 'You' : ($last->sender_name ?: ($last->sender_phone ? '+'.$last->sender_phone : ''));
-            $body = $last->revoked_at ? '🚫 Message deleted' : Groups::preview($last->type, $last->body, $last->media_name);
-            DB::table('walite_groups')->where('id', $g->id)->update(['last_preview' => mb_substr(($who ? $who.': ' : '').$body, 0, 255), 'updated_at' => now()]);
-        }
     }
 
     private function presentGroupMessage(object $m): array

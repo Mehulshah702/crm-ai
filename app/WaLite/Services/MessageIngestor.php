@@ -45,6 +45,12 @@ class MessageIngestor
                     app(\App\SetuGroups\Services\GroupIngestor::class)->handle($account, $event, $data);
                 }
                 break;
+            case 'message_changes':
+                // A message edited or deleted for everyone on WhatsApp (chats and groups).
+                foreach ((array) ($data['changes'] ?? []) as $c) {
+                    app(MessageChanges::class)->fromGateway($account, (array) $c);
+                }
+                break;
             case 'statuses':
                 foreach ((array) ($data['statuses'] ?? []) as $s) {
                     if (! empty($s['id'])) {

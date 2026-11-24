@@ -214,11 +214,11 @@ window.WaLiteTimeline = window.WaLiteTimeline || (function () {
         else if (m.media_url) media = `<a href="${m.media_url}" target="_blank">${m.type === 'audio' ? '🎤' : m.type === 'video' ? '🎥' : '📄'} ${esc(m.media_name || m.type)}</a><br>`;
         else if (m.media_missing) media = `<i>📎 ${esc(m.media_name || m.type)}</i><br>`;
         const who = m.from_me ? `<div class="wl-tl-who">${esc(m.sender)}</div>` : '';
-        const body = m.body ? WaLite.linkify(m.body) : '';
-        const r = m.reply_to;
+        const body = m.deleted ? '🚫 <i>This message was deleted</i>' : (m.body ? WaLite.linkify(m.body) : '');
+        const r = m.deleted ? null : m.reply_to;
         const quote = r ? `<div class="wl-tl-quote"><b>↩ Reply to ${esc(r.sender || (r.from_me ? 'You' : 'earlier message'))}</b><span>${esc(r.preview || r.text || r.quoted_text || 'Earlier message')}</span></div>` : '';
         return `<div class="wl-tl-msg ${m.from_me ? 'out' : 'in'} ${hidden ? 'wl-tl-hidden' : ''}">${who}${quote}${media}${body}
-            <div class="wl-tl-meta">${time(m.time)}${m.from_me ? WaLite.tickHtml(m.status) : ''}</div></div>`;
+            <div class="wl-tl-meta">${m.edited && !m.deleted ? `<i title="${esc(m.original_body ? 'Original: ' + m.original_body : 'Edited')}">Edited</i> ` : ''}${time(m.time)}${m.from_me ? WaLite.tickHtml(m.status) : ''}</div></div>`;
     }
 
     function render(g) {

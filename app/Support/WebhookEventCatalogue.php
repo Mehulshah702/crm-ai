@@ -45,6 +45,10 @@ final class WebhookEventCatalogue
         'walite.message.sent' => ['group' => 'WhatsApp Lite', 'label' => 'WALite message sent', 'description' => 'A message was sent from a WhatsApp Lite number (from the CRM, a Salesbot, a broadcast or the phone itself).'],
         'walite.group.message.received' => ['group' => 'WhatsApp Lite', 'label' => 'Group message received', 'description' => 'Someone posted in a WhatsApp group that is shared with the CRM.'],
         'walite.group.message.sent' => ['group' => 'WhatsApp Lite', 'label' => 'Group message sent', 'description' => 'A message was sent to a shared WhatsApp group from a WhatsApp Lite number.'],
+        'walite.message.edited' => ['group' => 'WhatsApp Lite', 'label' => 'WALite message edited', 'description' => 'A chat message was edited (by the customer, from our number\'s phone, or from the CRM). Includes the new text and the previous text.'],
+        'walite.message.deleted' => ['group' => 'WhatsApp Lite', 'label' => 'WALite message deleted', 'description' => 'A chat message was deleted for everyone. Includes the text it had.'],
+        'walite.group.message.edited' => ['group' => 'WhatsApp Lite', 'label' => 'Group message edited', 'description' => 'A message in a shared WhatsApp group was edited. Includes the new text and the previous text.'],
+        'walite.group.message.deleted' => ['group' => 'WhatsApp Lite', 'label' => 'Group message deleted', 'description' => 'A message in a shared WhatsApp group was deleted for everyone.'],
     ];
 
     /** Notes shown under an event group on the webhook form (none at the moment). */

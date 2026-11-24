@@ -15,7 +15,9 @@ use Illuminate\Support\Facades\Log;
  * Webhook events for WhatsApp Lite (QR-linked numbers):
  *
  *   walite.message.received / walite.message.sent              one-to-one chats
+ *   walite.message.edited / walite.message.deleted             a chat message edited / deleted for everyone
  *   walite.group.message.received / walite.group.message.sent  shared WhatsApp groups
+ *   walite.group.message.edited / walite.group.message.deleted a group message edited / deleted for everyone
  *
  * Chat messages are Eloquent models, so WaLiteMessageWebhookObserver calls
  * chatMessage(). Group messages are written with the query builder (no model
@@ -72,6 +74,59 @@ class WaLiteWebhooks
         }
     }
 
+    /**
+     * A chat message was edited or deleted for everyone: walite.message.edited / walite.message.deleted.
+     * The payload is the usual message payload plus "change" (kind, previous text, when).
+     */
+    public static function chatChange(WaLiteMessage $message, string $kind, ?string $previousBody): void
+    {
+        try {
+            $account = WaLiteAccount::withTrashed()->find($message->account_id);
+            if (! $account || $message->is_history) {
+                return;
+            }
+            app(WebhookDispatcher::class)->dispatchData(
+                (int) $account->admin_id,
+                'walite.message.'.$kind,
+                fn () => self::chatPayload($message, $account) + ['change' => self::change($kind, $previousBody, $message->edited_at, $message->revoked_at, $message->original_body)]
+            );
+        } catch (\Throwable $e) {
+            Log::warning('WALite chat change webhook skipped: '.$e->getMessage());
+        }
+    }
+
+    /** A group message was edited or deleted for everyone: walite.group.message.edited / .deleted. */
+    public static function groupChange(int $messageId, string $kind, ?string $previousBody): void
+    {
+        try {
+            $row = DB::table('walite_group_messages')->where('id', $messageId)->first();
+            $group = $row ? DB::table('walite_groups')->where('id', $row->group_id)->first() : null;
+            if (! $row || ! $group || $row->is_history) {
+                return;
+            }
+            app(WebhookDispatcher::class)->dispatchData(
+                (int) $group->admin_id,
+                'walite.group.message.'.$kind,
+                fn () => self::groupPayload($row, $group) + ['change' => self::change($kind, $previousBody, $row->edited_at, $row->revoked_at, $row->original_body ?? null)]
+            );
+        } catch (\Throwable $e) {
+            Log::warning('WALite group change webhook skipped: '.$e->getMessage());
+        }
+    }
+
+    private static function change(string $kind, ?string $previousBody, $editedAt, $revokedAt, ?string $originalBody): array
+    {
+        $iso = fn ($v) => $v ? Carbon::parse($v)->toIso8601String() : null;
+
+        return [
+            'kind' => $kind,                          // edited | deleted
+            'previous_body' => $previousBody,         // the text just before this change
+            'original_body' => $originalBody,         // the first text, before any edit
+            'edited_at' => $iso($editedAt),
+            'deleted_at' => $iso($revokedAt),
+        ];
+    }
+
     private static function chatPayload(WaLiteMessage $message, WaLiteAccount $account): array
     {
         $chat = WaLiteChat::find($message->chat_id);
@@ -82,7 +137,9 @@ class WaLiteWebhooks
                 'wa_message_id' => $message->wa_message_id,
                 'direction' => $message->from_me ? 'outbound' : 'inbound',
                 'type' => $message->type,
-                'body' => $message->body,
+                'body' => $message->revoked_at ? null : $message->body,
+                'edited' => (bool) $message->edited_at,
+                'deleted' => (bool) $message->revoked_at,
                 'media_name' => $message->media_name,
                 'media_mime' => $message->media_mime,
                 'status' => $message->status,
@@ -113,7 +170,9 @@ class WaLiteWebhooks
                 'wa_message_id' => $row->wa_message_id,
                 'direction' => $row->from_me ? 'outbound' : 'inbound',
                 'type' => $row->type,
-                'body' => $row->body,
+                'body' => ! empty($row->revoked_at) ? null : $row->body,
+                'edited' => ! empty($row->edited_at),
+                'deleted' => ! empty($row->revoked_at),
                 'media_name' => $row->media_name,
                 'media_mime' => $row->media_mime,
                 'status' => $row->status,

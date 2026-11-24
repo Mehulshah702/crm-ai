@@ -71,6 +71,14 @@ Route::middleware('auth')->group(function () {
 Route::middleware(['auth', 'superadmin'])->prefix('superadmin')->name('superadmin.')->group(function () {
     Route::get('/dashboard', [SuperAdminDashboardController::class, 'index'])->name('dashboard');
     Route::get('company/{id}/login-as', [CompanyController::class, 'loginAs'])->name('company.login-as');
+    // Deleting a company: request (type DELETE) → backup + warning email → review & approve → final delete.
+    Route::post('company/{company}/delete-request', [\App\Http\Controllers\SuperAdmin\CompanyDeletionController::class, 'store'])->name('company-deletions.store');
+    Route::get('company-deletions/{deletion}', [\App\Http\Controllers\SuperAdmin\CompanyDeletionController::class, 'show'])->name('company-deletions.show');
+    Route::post('company-deletions/{deletion}/approve', [\App\Http\Controllers\SuperAdmin\CompanyDeletionController::class, 'approve'])->name('company-deletions.approve');
+    Route::post('company-deletions/{deletion}/cancel', [\App\Http\Controllers\SuperAdmin\CompanyDeletionController::class, 'cancel'])->name('company-deletions.cancel');
+    Route::post('company-deletions/{deletion}/resend', [\App\Http\Controllers\SuperAdmin\CompanyDeletionController::class, 'resend'])->name('company-deletions.resend');
+    Route::get('company-deletions/{deletion}/backup', [\App\Http\Controllers\SuperAdmin\CompanyDeletionController::class, 'download'])->name('company-deletions.backup');
+    Route::post('company-deletions/{deletion}/final-delete', [\App\Http\Controllers\SuperAdmin\CompanyDeletionController::class, 'finalDelete'])->name('company-deletions.final');
     Route::resource('company', CompanyController::class);
     Route::get('/profile', [SuperAdminProfileController::class, 'index'])->name('profile.index');
     Route::post('/profile/update', [SuperAdminProfileController::class, 'update'])->name('profile.update');

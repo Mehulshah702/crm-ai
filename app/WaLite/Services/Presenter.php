@@ -24,6 +24,9 @@ class Presenter
             'type' => $m->type,
             'body' => $m->revoked_at ? 'This message was deleted' : $m->body,
             'edited' => (bool) $m->edited_at,
+            'edited_at' => optional($m->edited_at)->toIso8601String(),
+            // The first text, when the message was edited on WhatsApp or from the CRM.
+            'original_body' => $m->edited_at && ! $m->revoked_at ? $m->original_body : null,
             'deleted' => (bool) $m->revoked_at,
             'status' => $m->status,
             'sender' => $sender,

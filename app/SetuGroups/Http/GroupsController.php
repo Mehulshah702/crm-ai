@@ -121,6 +121,7 @@ class GroupsController extends Controller
             'type' => $m->type,
             'text' => ($m->revoked_at ?? null) ? 'This message was deleted' : $m->body,
             'edited' => (bool) ($m->edited_at ?? null),
+            'original' => ($m->edited_at ?? null) && ! ($m->revoked_at ?? null) ? ($m->original_body ?? null) : null,
             'deleted' => (bool) ($m->revoked_at ?? null),
             'media' => ($m->media_path || $m->media_pending) ? ['url' => route('groups.media', $m->id), 'mime' => $m->media_mime, 'name' => $m->media_name, 'pending' => (bool) $m->media_pending] : null,
             'status' => $m->status,
