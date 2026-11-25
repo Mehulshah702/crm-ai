@@ -2,22 +2,29 @@
 
 namespace App\CallFollowups\Console;
 
+use App\CallFollowups\Services\BuiltInRules;
 use App\CallFollowups\Services\Planner;
 use Illuminate\Console\Command;
 
 /**
- * Every minute: book call follow-ups for new leads. Once a day with --idle: for leads with no activity.
+ * Every minute: make sure every company has the built-in rules, book follow-ups for new leads, and catch up the open leads that
+ * were there before, a few at a time. Once a day with --idle: for leads with no activity.
  * Leads that arrive through code that never fires a model event are only ever seen here.
  */
 class PlanCommand extends Command
 {
     protected $signature = 'followups:plan {--idle : Plan for idle leads instead of new leads}';
 
-    protected $description = 'Book auto call follow-ups for new (or, with --idle, idle) leads';
+    protected $description = 'Book auto call/WhatsApp follow-ups for new leads, catch up older open leads (or, with --idle, idle ones)';
 
     public function handle(Planner $planner): int
     {
-        $count = $this->option('idle') ? $planner->sweepIdleLeads() : $planner->sweepNewLeads();
+        if ($this->option('idle')) {
+            $count = $planner->sweepIdleLeads();
+        } else {
+            BuiltInRules::ensureAll();
+            $count = $planner->sweepNewLeads() + $planner->sweepBackfill();
+        }
         $this->info($count.' lead'.($count === 1 ? '' : 's').' looked at.');
 
         return self::SUCCESS;

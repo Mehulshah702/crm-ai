@@ -2,6 +2,7 @@
 
 namespace App\CallFollowups;
 
+use App\CallFollowups\Console\InstallRulesCommand;
 use App\CallFollowups\Console\PlanCommand;
 use App\CallFollowups\Console\SyncTelecallerCommand;
 use App\CallFollowups\Telecaller\FollowupPushObserver;
@@ -20,7 +21,7 @@ class CallFollowupsServiceProvider extends ServiceProvider
     public function boot(): void
     {
         $this->loadViewsFrom(resource_path('views/callfollowups'), 'callfollowups');
-        $this->commands([PlanCommand::class, SyncTelecallerCommand::class]);
+        $this->commands([PlanCommand::class, SyncTelecallerCommand::class, InstallRulesCommand::class]);
 
         Lead::observe(LeadObserver::class);
         Followup::observe(FollowupPushObserver::class);

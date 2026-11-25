@@ -1,32 +1,61 @@
-# Auto call follow-ups
+# Auto follow-ups (call and WhatsApp)
 
-SetuCRM books **call follow-ups** by itself when something happens to a lead, gives each one to the right
+SetuCRM books **call and WhatsApp follow-ups** by itself for every lead, gives each one to the right
 representative, and shows it in the Telecaller app and dashboard. Code: `app/CallFollowups`.
-Settings: sidebar → Call follow-ups → **Auto call follow-ups** (permission `followup.rules.manage`; the company
-owner always has it, the Admin and Manager roles get it by migration).
+Page: sidebar → Call follow-ups → **Auto follow-ups** (permission `followup.rules.manage`; the company
+owner always has it, the Admin and Manager roles get it by migration). The page shows the built-in rules (read only),
+calling hours, assignment, the Telecaller switch, pinned customers and the log of what was decided.
 
-## Rules
+## Built in: nobody writes rules
 
-A rule says *when* (the trigger), *which leads* (pipeline, stage, source, priority) and *how soon* (delay). A new
-rule is **off**. **Dry run** only writes to the log ("What the rules decided") so you can see who it would have
-called and when; **Go live** books real follow-ups for leads created from that moment on.
+The rules are **built in**. The system writes them for every company (`Services\BuiltInRules`, rows marked `is_system`)
+and nobody has to: `followups:plan` makes sure every company has them **every minute**, so a company created tomorrow has
+them tomorrow. They cannot be created, edited, paused or deleted on the page (403), and there is no tool for them in the
+MCP server. The code that let a person write rules is kept, switched off, until it is removed on purpose
+(`SettingsController::ruleData()`, `resources/views/callfollowups/rule-form.blade.php`).
 
-| Trigger | Fires | Default |
-|---|---|---|
-| `lead_created` | every minute by `followups:plan`, for leads created after the rule went live | call 5 min later |
-| `lead_assigned` | when a lead's owner changes (Lead observer) | call 15 min later |
-| `stage_entered` | after a lead's stage changes (`LeadStageChanged`, after the old ladder is cancelled) | call N min/h/d later |
-| `call_not_answered` | when an outgoing call is filed as `call_missed` (`LeadHistory` hook) | retry after 2 h, 3 calls in total |
-| `lead_idle` | daily 10:20 `followups:plan --idle`, for leads with no activity for N days | |
+| Built-in rule | Does |
+|---|---|
+| Built-in: new lead - call | a call follow-up, due at once (inside calling hours), priority high |
+| Built-in: new lead - WhatsApp | a WhatsApp follow-up with the built-in message (`CallFollowupRule::DEFAULT_MESSAGE`), due at once, priority high |
+| Built-in: call not answered - retry | the same person calls again after 2 hours, 3 calls in all |
+
+They name **no pipeline, stage or source**, so each covers all of a company's pipelines and nothing depends on ids (which differ
+between databases). A rule written by hand before (not marked built in) is left exactly as it is and does not stop the built-in
+ones; on the page it can only be paused or deleted. `php artisan followups:install-rules [--admin=id|email ...]` writes the
+built-in rules at once (right after a deploy); it only adds what is missing.
+
+### Which leads, and how fast
+
+* **New leads**: `followups:plan` (every minute) looks at a lead once it is 3 seconds old (`Planner::NEW_LEAD_SETTLE_SECONDS`), so its
+  follow-ups exist within about a minute, for leads from every source, including code that never fires a model event
+  (WhatsApp Lite, Social, Setu Pro calls, SetuGroups). `per_run_cap` leads per minute, so a 500-lead import is worked through gradually.
+* **Open leads that were already there** (`Planner::sweepBackfill`, the "catch-up"): newest first, `BACKFILL_PER_RUN` (5) leads per
+  company per rule per minute, using the same rules and the same way of picking the person (history with the customer first).
+  It is gentle on purpose: only inside calling hours; only while the people have room under the cap of open follow-ups (every open one
+  counts, whatever its date); never a lead that already has an open follow-up of that kind; a lead somebody spoke to in the last
+  3 days gets no call, one messaged in the last 7 days gets no WhatsApp; a lead nobody can be found for is skipped (logged). It stops
+  by itself when every open lead has been looked at once.
+* **Never** for a lead whose contact has **no phone number** (a WhatsApp group saved as a lead, a contact typed in without one):
+  there is nobody to call. The new-lead sweep logs it as skipped with that reason; the catch-up does not even look at it.
+* Not included on purpose: leads with no activity for N days (`lead_idle`), a lead that enters a stage, a lead that is reassigned.
+  The engine still understands those triggers, but no built-in rule uses them.
 
 Each decision is made **once** per (rule, lead, key): a row in `call_followup_plan_log` claims it (unique key), so
 two overlapping runs cannot both book a call. Guards: the lead must be open; the lead's pipeline must not be paused;
-a lead that already has an open call follow-up is skipped (logged); at most `daily_cap` automatic follow-ups per
-lead per day; `per_run_cap` leads per minute so a 500-lead import is worked through gradually; business hours and
-days off move a time to the next opening (`BusinessHours`).
+a lead that already has an open follow-up of that kind is skipped (logged); at most `daily_cap` automatic follow-ups per
+lead per day; business hours and days off move a time to the next opening (`BusinessHours`).
 
-`lead_created` is only ever found by the sweep, so leads from code that never fires a model event (WhatsApp Lite,
-Social, Setu Pro calls, SetuGroups) are covered too.
+### Triggers the engine understands
+
+| Trigger | Fires | Used by a built-in rule |
+|---|---|---|
+| `lead_created` | every minute by `followups:plan`, for leads created after the rule was written | yes (call, WhatsApp) |
+| `call_not_answered` | when an outgoing call is filed as `call_missed` (`LeadHistory` hook) | yes (retry) |
+| `lead_assigned` | when a lead's owner changes (Lead observer) | no |
+| `stage_entered` | after a lead's stage changes (`LeadStageChanged`, after the old ladder is cancelled) | no |
+| `lead_idle` | daily 10:20 `followups:plan --idle`, for leads with no activity for N days | no |
+| `lead_backfill` | the catch-up above (the planner's own name, never a rule's trigger) | yes (through the new-lead rules) |
 
 ### "Not answered" retries
 
@@ -61,6 +90,21 @@ chose stays.
 `followups` columns added: `source` (null = stage ladder; `rule`, `rule_retry`, `telecaller`), `rule_id`,
 `attempt_no`, `assigned_to`, `assigned_by` (`auto`, `owner`, `manager`), `assign_reason`. `Followup::stageLadder()` is
 the scope template and stage removal use, so they never delete manual, rule or Telecaller follow-ups.
+
+## Follow-ups nobody called yet
+
+A follow-up that was due yesterday or earlier and was never done must not vanish.
+
+* **Today's list** (the call and WhatsApp popups, `admin.followup.today`) shows today's active follow-ups **and every earlier one
+  that is still open** (`pending` or `in_progress` with a date before today), oldest first, each marked in red "Overdue · was due
+  23 Nov, 3:00 PM". The list holds up to 200. Leads in a paused pipeline stay out (their follow-ups are frozen). Done, cancelled
+  and already-missed ones are not shown: a missed one has been carried to today as a new follow-up.
+* **The nightly job** (`followups-manage --sync`, 00:01) turns every open follow-up with a past date into `missed` and books a copy
+  for today at the same time of day, for the same person. This includes a follow-up still `pending` with a past date (its day
+  came while the job did not run): before, only `in_progress` ones were carried, so those stayed `pending` for ever, in no list.
+  Run `php artisan followups-manage --sync` once after deploying to carry the ones already stuck; it books one copy per stuck follow-up.
+* **Telecaller** receives every open follow-up due up to 7 days ahead with no lower limit, so overdue ones are in the app's and the
+  dashboard's *Overdue* tab already.
 
 ## Telecaller
 
@@ -102,7 +146,10 @@ pushed straight back.
 * Tests: `tests/Feature/CallFollowupsTest.php`. The migrations do not run on sqlite, so use a MySQL database of its
   own (never the working one, `RefreshDatabase` wipes it):
   `DB_CONNECTION=mysql DB_DATABASE=setucrm_test php vendor/bin/phpunit --filter CallFollowupsTest`.
-* Kill switch: pause a rule, or switch the Telecaller option off. Nothing is deleted either way.
+* Kill switch: the built-in rules cannot be paused on the page, on purpose. To stop the engine in an emergency, switch them off in the
+  database (`UPDATE call_followup_rules SET is_active = 0 WHERE is_system = 1;`, one company: add `AND admin_id = N`). Writing the
+  rules only ever adds missing ones, so nothing switches them back on. The Telecaller option (Show call follow-ups in the Telecaller app)
+  stops only the push to the app. Nothing is deleted either way.
 
 ## Call from my phone
 

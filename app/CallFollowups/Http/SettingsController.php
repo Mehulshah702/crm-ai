@@ -23,7 +23,7 @@ use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Validation\Rule;
 
-/** Settings → Auto call follow-ups: rules, calling hours and assignment, pinned customers, the decision log. */
+/** Settings → Auto follow-ups: the built-in rules (read only), calling hours and assignment, pinned customers, the decision log. */
 class SettingsController extends Controller
 {
     private const UNITS = ['minutes' => 1, 'hours' => 60, 'days' => 1440];
@@ -62,44 +62,40 @@ class SettingsController extends Controller
 
     // -------------------------------------------------------------------------------------- rules
 
+    // The rules are built in (Services\BuiltInRules): the system writes them for every company, so nobody creates or edits one,
+    // here or anywhere else (there is no tool for them in the MCP server either). The code that did is kept, switched off,
+    // until it is removed on purpose: ruleData() below and views/callfollowups/rule-form.blade.php.
+
     public function storeRule(Request $request)
     {
-        $rule = new CallFollowupRule(['admin_id' => $this->adminId(), 'created_by' => auth()->id()] + $this->ruleData($request));
-        $rule->save();
-
-        return redirect()->route('callfollowups.index')->with('success', 'Rule "'.$rule->name.'" saved. It is off until you start it.');
+        abort(403, 'Auto follow-up rules are built in. They are written for every company by the system and cannot be created here.');
     }
 
     public function updateRule(Request $request, CallFollowupRule $rule)
     {
-        $this->own($rule);
-        $rule->update($this->ruleData($request));
-
-        return redirect()->route('callfollowups.index')->with('success', 'Rule "'.$rule->name.'" updated.');
+        abort(403, 'Auto follow-up rules are built in and cannot be edited.');
     }
 
-    /** pause | dry_run | live. Going live stamps the moment: only leads created after it are picked up. */
+    /**
+     * A rule somebody wrote by hand before the rules were built in can still be switched off (and only off).
+     * A built-in rule cannot: every lead always gets its follow-ups.
+     */
     public function ruleState(Request $request, CallFollowupRule $rule)
     {
         $this->own($rule);
-        $mode = $request->validate(['mode' => 'required|in:pause,dry_run,live'])['mode'];
+        abort_if($rule->is_system, 403, 'Built-in rules cannot be changed.');
+        $request->validate(['mode' => 'required|in:pause']);
 
-        match ($mode) {
-            'pause' => $rule->update(['is_active' => false]),
-            'dry_run' => $rule->update(['is_active' => true, 'dry_run' => true, 'activated_at' => now()]),
-            'live' => $rule->update(['is_active' => true, 'dry_run' => false, 'activated_at' => now()]),
-        };
+        $rule->update(['is_active' => false]);
 
-        return redirect()->route('callfollowups.index')->with('success', match ($mode) {
-            'pause' => 'Rule paused.',
-            'dry_run' => 'Rule is running as a dry run: it only writes to the log below.',
-            'live' => 'Rule is live. It books follow-ups for leads created from now on.',
-        });
+        return redirect()->route('callfollowups.index')->with('success', 'Rule paused.');
     }
 
+    /** Only a rule written by hand before the rules were built in can be deleted. */
     public function destroyRule(CallFollowupRule $rule)
     {
         $this->own($rule);
+        abort_if($rule->is_system, 403, 'Built-in rules cannot be deleted.');
         $rule->delete();
 
         return redirect()->route('callfollowups.index')->with('success', 'Rule deleted. Follow-ups it already booked stay.');

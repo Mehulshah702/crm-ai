@@ -8,8 +8,8 @@ use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Database\Eloquent\Model;
 
 /**
- * One "Auto call follow-ups" rule: when something happens to a lead, book a call follow-up.
- * See docs/call-followups.md.
+ * One "Auto follow-ups" rule: when something happens to a lead, book a call or WhatsApp follow-up.
+ * The rules in use are built in (is_system, written by Services\BuiltInRules); nobody writes them. See docs/call-followups.md.
  */
 class CallFollowupRule extends Model
 {
@@ -38,13 +38,14 @@ class CallFollowupRule extends Model
     protected $table = 'call_followup_rules';
 
     protected $fillable = [
-        'admin_id', 'name', 'trigger', 'channel', 'is_active', 'dry_run', 'activated_at',
+        'admin_id', 'name', 'trigger', 'channel', 'is_system', 'is_active', 'dry_run', 'activated_at',
         'pipeline_id', 'stage_id', 'source_id', 'priorities',
         'delay_minutes', 'business_hours', 'max_attempts', 'retry_delay_minutes', 'idle_days',
         'title', 'message', 'priority', 'daily_cap', 'created_by',
     ];
 
     protected $casts = [
+        'is_system' => 'boolean',
         'is_active' => 'boolean',
         'dry_run' => 'boolean',
         'business_hours' => 'boolean',

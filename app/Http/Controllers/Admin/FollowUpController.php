@@ -137,17 +137,29 @@ class FollowUpController extends Controller
 
         $type = $request->input('type');
 
-        $query = \App\Models\Followup::with(['lead.contact.phones', 'lead.pipeline', 'lead.assignee:id,name', 'assignee:id,name', 'stage'])
-            ->whereDate('followup_date', $today);
+        $query = \App\Models\Followup::with(['lead.contact.phones', 'lead.pipeline', 'lead.assignee:id,name', 'assignee:id,name', 'stage']);
 
         if ($type) {
             $query->where('type', $type);
         }
 
         if (\Carbon\Carbon::parse($today)->isToday()) {
-            $query->where('status', 'in_progress');
+            // Today's active follow-ups, and every earlier one that is still open: it was due before today and nobody
+            // has called (or messaged) yet. The nightly job turns those into "missed" and books today's copy, but a
+            // follow-up must not disappear from the list because that job has not run (or has not run yet tonight).
+            // Leads in a paused pipeline are on holiday: their follow-ups stay frozen and out of the list.
+            $paused = \App\Models\Pipeline::pausedIds();
+            $query->where(function ($q) use ($today, $paused) {
+                $q->where(fn ($t) => $t->whereDate('followup_date', $today)->where('status', 'in_progress'))
+                    ->orWhere(function ($o) use ($today, $paused) {
+                        $o->whereDate('followup_date', '<', $today)->whereIn('status', \App\Models\Followup::OPEN);
+                        if ($paused) {
+                            $o->whereNotIn('lead_id', \App\Models\Lead::withTrashed()->whereIn('pipeline_id', $paused)->select('id'));
+                        }
+                    });
+            });
         } else {
-            $query->whereNotIn('status', ['cancelled', 'completed']);
+            $query->whereDate('followup_date', $today)->whereNotIn('status', ['cancelled', 'completed']);
         }
 
         // Data Source leads (opened from the Data Source page) are called too.
@@ -185,6 +197,9 @@ class FollowUpController extends Controller
             'description' => $f->description,
             'type' => $f->type,
             'time' => $date->format('g:i A'),
+            // The day it was due, for the ones from before today ("overdue"): the card says since when.
+            'date' => $date->format('j M'),
+            'overdue' => $badge === 'overdue',
             'status' => $status,
             'badge' => $badge,
             'priority' => $f->priority ?? ($lead->priority ?? null),
