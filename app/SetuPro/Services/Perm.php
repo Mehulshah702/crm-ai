@@ -57,13 +57,16 @@ class Perm
         $reg = app(\Spatie\Permission\PermissionRegistrar::class);
         $reg->forgetCachedPermissions();
         $all = $only ? array_intersect_key(self::ALL, array_flip($only)) : self::ALL;
+        // Keep the models: giving them to a role by NAME goes through Spatie's permission cache, which can be
+        // stale on a server (Redis/shared cache) and throws PermissionDoesNotExist for a row we just created.
+        $perms = [];
         foreach (array_keys($all) as $name) {
-            \Spatie\Permission\Models\Permission::firstOrCreate(['name' => $name, 'guard_name' => 'web']);
+            $perms[$name] = \Spatie\Permission\Models\Permission::firstOrCreate(['name' => $name, 'guard_name' => 'web']);
         }
         foreach (\Spatie\Permission\Models\Role::where('guard_name', 'web')->get() as $role) {
             $grant = array_keys(array_filter($all, fn ($d) => in_array($role->name, $d[1], true)));
             if ($grant) {
-                $role->givePermissionTo($grant);
+                $role->givePermissionTo(array_map(fn ($n) => $perms[$n], $grant));
             }
         }
         $reg->forgetCachedPermissions();
