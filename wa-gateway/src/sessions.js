@@ -5,9 +5,11 @@ import makeWASocket, {
   Browsers,
   DisconnectReason,
   downloadMediaMessage,
+  extractUrlFromText,
   fetchLatestBaileysVersion,
   generateMessageIDV2,
   getContentType,
+  getUrlInfo,
   isJidBroadcast,
   isJidGroup,
   isJidStatusBroadcast,
@@ -20,6 +22,12 @@ import makeWASocket, {
 import { config, mediaDir, sessionsDir } from './config.js';
 import { baileysLogger, logger } from './logger.js';
 import { sendEvent } from './webhook.js';
+import { normalizeLinks } from './links.js';
+
+// Link preview cards on outgoing text: how long the page fetch may take, and the hard cap for the whole preview
+// (page + thumbnail). Past the cap, or on any error, the message goes out as plain text.
+const PREVIEW_FETCH_MS = 7000;
+const PREVIEW_TOTAL_MS = 8000;
 
 // WhatsApp protocol message types (proto.Message.ProtocolMessage.Type) and the stub for "deleted for everyone".
 const PROTO_REVOKE = 0;
@@ -179,7 +187,7 @@ class Session {
       browser: Browsers.macOS(config.browserName),
       markOnlineOnConnect: false, // keep the employee's phone receiving notifications
       syncFullHistory: false,
-      generateHighQualityLinkPreview: false,
+      generateHighQualityLinkPreview: true, // link preview cards carry the full-size thumbnail, like the phone app
     });
     this.sock = sock;
     this.setStatus('connecting');
@@ -511,6 +519,7 @@ class Session {
       jid = await this.resolveRecipient(to);
     }
     let content;
+    let sentText = text ?? null;   // the text as it goes out (captions are never changed)
     if (media?.base64) {
       const buffer = Buffer.from(media.base64, 'base64');
       const mimetype = media.mimetype || 'application/octet-stream';
@@ -524,7 +533,12 @@ class Session {
         err.status = 422;
         throw err;
       }
-      content = { text: String(text) };
+      // Bare web addresses get https:// (Baileys previews https links only), then the preview card is built
+      // for the first link — the same card the phone app shows when you wait for it before pressing send.
+      const norm = normalizeLinks(String(text));
+      if (norm.changed) logger.info({ session: this.id, before: String(text).slice(0, 300), after: norm.text.slice(0, 300) }, 'link normalised to https');
+      sentText = norm.text;
+      content = { text: sentText, linkPreview: await this.linkPreview(sentText) };
     }
     const messageId = generateMessageIDV2(this.sock.user?.id);
     this.apiSent.set(messageId, Date.now());
@@ -545,7 +559,43 @@ class Session {
       };
     }
     const sent = await this.sock.sendMessage(jid, content, options);
-    return { id: sent?.key?.id, jid, phone: groupJid ? null : digitsOnly(jidNormalizedUser(jid).split('@')[0]), timestamp: Math.floor(Date.now() / 1000) };
+    if (content.text !== undefined) {
+      logger.info({ session: this.id, id: sent?.key?.id, text: String(content.text).slice(0, 300),
+        preview: content.linkPreview ? { url: content.linkPreview['matched-text'], title: content.linkPreview.title,
+          thumbnail: content.linkPreview.highQualityThumbnail ? 'high-quality' : (content.linkPreview.jpegThumbnail ? 'jpeg' : 'none') } : null }, 'text sent');
+    }
+    return { id: sent?.key?.id, jid, phone: groupJid ? null : digitsOnly(jidNormalizedUser(jid).split('@')[0]), timestamp: Math.floor(Date.now() / 1000), text: sentText };
+  }
+
+  /**
+   * The preview card for the first https:// link in a text (title, description, thumbnail), or null.
+   * Never throws: no link, a slow site or any error simply means a plain-text message.
+   * High-quality thumbnail first (uploaded to WhatsApp, as the phone app does); if that fails, a small inline one.
+   */
+  async linkPreview(text) {
+    const url = extractUrlFromText(text);
+    if (!url) return null;
+    const deadline = Date.now() + PREVIEW_TOTAL_MS;
+    const capped = (promise) => {
+      const left = deadline - Date.now();
+      if (left <= 0) return Promise.resolve(null);
+      let timer;
+      return Promise.race([promise, new Promise((resolve) => { timer = setTimeout(() => resolve(null), left); })])
+        .finally(() => clearTimeout(timer));
+    };
+    const opts = (uploadImage) => ({ thumbnailWidth: 192, fetchOpts: { timeout: PREVIEW_FETCH_MS }, logger: baileysLogger, uploadImage });
+    for (const upload of [this.sock?.waUploadToServer, undefined]) {
+      try {
+        const info = await capped(getUrlInfo(url, opts(upload)));
+        if (info?.title) return info;
+        if (Date.now() >= deadline) break;
+        if (info === undefined) break;   // the page has no title: nothing to preview, no point retrying
+      } catch (e) {
+        logger.warn({ session: this.id, url, err: e.message, highQuality: !!upload }, 'link preview failed');
+      }
+    }
+    logger.info({ session: this.id, url }, 'link preview skipped, sending plain text');
+    return null;
   }
 
   /** A message key for one of our own messages, in a chat or a group. */
@@ -560,7 +610,8 @@ class Session {
   async editMessage({ jid, id, text }) {
     const key = this.ownKey(jid, id);
     if (!text || !String(text).trim()) { const err = new Error('Message text is empty.'); err.status = 422; throw err; }
-    await this.sock.sendMessage(jid, { text: String(text), edit: key });
+    // linkPreview: null keeps edits exactly as before (no preview fetch on an edit).
+    await this.sock.sendMessage(jid, { text: String(text), edit: key, linkPreview: null });
     return { ok: true, id };
   }
 

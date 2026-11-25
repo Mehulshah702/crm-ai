@@ -360,6 +360,12 @@ class MessageIngestor
 
     protected function storeOutgoing(WaLiteAccount $account, array $sent, ?string $text, ?array $upload, int $userId, ?array $quoted): WaLiteMessage
     {
+        // The gateway returns the text as it went out (a bare "example.com" becomes "https://example.com" for the
+        // link preview card): store that, so the CRM shows what the customer received.
+        if (isset($sent['text']) && is_string($sent['text']) && $sent['text'] !== '') {
+            $text = $sent['text'];
+        }
+
         return DB::transaction(function () use ($account, $sent, $text, $upload, $userId, $quoted) {
             $chat = $this->chatFor($account, $sent['jid'], $sent['phone'] ?? null, null, true);
             if (! $chat->lead_id && LeadSettings::shouldCreate($account, true, $chat->phone_key)) {
