@@ -5,6 +5,8 @@ namespace App\WaLite\Services;
 use App\WaLite\Models\WaLiteAccount;
 use App\WaLite\Models\WaLiteChat;
 use App\WaLite\Models\WaLiteMessage;
+use Illuminate\Contracts\Cache\LockTimeoutException;
+use Illuminate\Database\QueryException;
 use Illuminate\Support\Carbon;
 use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\DB;
@@ -29,12 +31,22 @@ class MessageIngestor
                 $this->connection($account, $data);
                 break;
             case 'messages':
+                $retry = null;
                 foreach ((array) ($data['messages'] ?? []) as $m) {
                     try {
                         $this->message($account, (array) $m);
                     } catch (\Throwable $e) {
-                        Log::error('[WaLite] failed to store message '.($m['id'] ?? '?').': '.$e->getMessage());
+                        if (self::isTransient($e)) {
+                            // The rest of the batch is still stored; the webhook answers 503 so the gateway sends it again.
+                            $retry = $e;
+                            Log::warning('[WaLite] message '.($m['id'] ?? '?').' not stored yet, the gateway will retry: '.$e->getMessage());
+                        } else {
+                            Log::error('[WaLite] failed to store message '.($m['id'] ?? '?').': '.$e->getMessage());
+                        }
                     }
+                }
+                if ($retry) {
+                    throw new IngestRetryException('Some messages could not be stored yet: '.$retry->getMessage(), 0, $retry);
                 }
                 break;
             case 'group_meta':
@@ -59,6 +71,24 @@ class MessageIngestor
                 }
                 break;
         }
+    }
+
+    /**
+     * Whether trying the same message again later can work: a database deadlock, a lock wait timeout,
+     * a duplicate key (another request just wrote the same row), or our own "busy" answer.
+     * Anything else (bad data, a bug) would fail again, so it is logged and not retried.
+     */
+    public static function isTransient(\Throwable $e): bool
+    {
+        if ($e instanceof IngestRetryException) {
+            return true;
+        }
+        if ($e instanceof QueryException) {
+            return in_array((int) ($e->errorInfo[1] ?? 0), [1213, 1205, 1062], true)   // deadlock, lock wait timeout, duplicate entry
+                || (string) $e->getCode() === '40001';                                  // serialization failure
+        }
+
+        return false;
     }
 
     protected const STATUS_RANK = ['failed' => 0, 'pending' => 1, 'sent' => 2, 'delivered' => 3, 'read' => 4, 'played' => 5];
@@ -111,13 +141,23 @@ class MessageIngestor
             $chat = WaLiteChat::where('account_id', $account->id)->where('phone', $phone)->first();
         }
         if (! $chat) {
-            $chat = WaLiteChat::create([
-                'account_id' => $account->id,
-                'jid' => $jid,
-                'phone' => $phone,
-                'phone_key' => CrmBridge::phoneKey($phone),
-                'name' => $fromMe ? null : $pushName,
-            ]);
+            try {
+                $chat = WaLiteChat::create([
+                    'account_id' => $account->id,
+                    'jid' => $jid,
+                    'phone' => $phone,
+                    'phone_key' => CrmBridge::phoneKey($phone),
+                    'name' => $fromMe ? null : $pushName,
+                ]);
+            } catch (QueryException $e) {
+                // Another request made this very chat a moment ago (one chat per number + jid). Use theirs
+                // instead of losing the message. A locking read: a plain one would show this transaction's
+                // older snapshot, which does not have their row yet.
+                if ((int) ($e->errorInfo[1] ?? 0) !== 1062) {
+                    throw $e;
+                }
+                $chat = WaLiteChat::where('account_id', $account->id)->where('jid', $jid)->lockForUpdate()->first() ?? throw $e;
+            }
         } else {
             $dirty = false;
             if ($phone && ! $chat->phone) {
@@ -132,6 +172,15 @@ class MessageIngestor
             if ($dirty) {
                 $chat->save();
             }
+        }
+
+        // The lead this chat was linked to may have been deleted since (one lead, a bulk delete, a
+        // contact delete, raw SQL: none of them touch walite_chats). Drop the dead link, so the number
+        // is linked to its current lead below, or gets a new one from the caller (see message()).
+        if ($chat->lead_id && ! CrmBridge::leadExists($chat->lead_id)) {
+            $chat->lead_id = null;
+            $chat->contact_id = null;
+            $chat->save();
         }
 
         if (! $chat->lead_id && $chat->phone_key) {
@@ -164,6 +213,39 @@ class MessageIngestor
         }
     }
 
+    /**
+     * Run $fn while holding this customer's lock, so two messages of one customer (even on two of our
+     * numbers) are never stored at the same moment. Without it both see "no lead yet" and make one each,
+     * or both try to create the same chat and one message is lost. Taken BEFORE the transaction opens and
+     * released after it commits: the next message then sees everything the first one wrote.
+     *
+     * Numbers whose phone is not known yet (privacy ids) are locked per chat id instead.
+     * If the cache cannot lock at all, messages are still stored, just without this protection.
+     *
+     * @throws IngestRetryException when the customer's previous message is still being stored after the wait
+     */
+    protected function serialized(WaLiteAccount $account, ?string $phone, ?string $jid, callable $fn)
+    {
+        $who = CrmBridge::phoneKey($phone) ?: 'jid-'.md5($account->id.'|'.$jid);
+        try {
+            $lock = Cache::lock('walite:customer:'.(int) $account->admin_id.':'.$who, 30);
+        } catch (\Throwable $e) {
+            Log::warning('[WaLite] no ingest lock available, storing without it: '.$e->getMessage());
+
+            return $fn();
+        }
+        try {
+            $lock->block((int) config('walite.ingest_lock_wait', 10));
+        } catch (LockTimeoutException $e) {
+            throw new IngestRetryException('Another message of this customer is still being stored.', 0, $e);
+        }
+        try {
+            return $fn();
+        } finally {
+            $lock->release();
+        }
+    }
+
     protected function message(WaLiteAccount $account, array $m): void
     {
         if (empty($m['id']) || empty($m['jid'])) {
@@ -172,7 +254,20 @@ class MessageIngestor
         $fromMe = (bool) ($m['from_me'] ?? false);
         $history = (bool) ($m['history'] ?? false);
 
+        $stored = $this->serialized($account, $m['phone'] ?? null, $m['jid'], fn () => $this->storeMessage($account, $m, $fromMe, $history));
+
+        // Salesbot / broadcast replies — only live incoming messages, never history or our own.
+        // After the lock is released: a bot may send messages, which must not hold up the customer's next one.
+        if ($stored && ! $fromMe && ! $history) {
+            \App\WaLite\Automation\Engine::onInbound($account, $stored[0]->fresh(), $stored[1]);
+        }
+    }
+
+    /** @return array|null [chat, message] when a new message was saved */
+    protected function storeMessage(WaLiteAccount $account, array $m, bool $fromMe, bool $history): ?array
+    {
         $stored = null;   // [chat, message] for automation, set when a new message is saved
+        // A few attempts: MySQL may pick this transaction as the victim of a deadlock with another one.
         DB::transaction(function () use ($account, $m, $fromMe, $history, &$stored) {
             $existing = WaLiteMessage::where('account_id', $account->id)->where('wa_message_id', $m['id'])->lockForUpdate()->first();
             if ($existing) {
@@ -231,12 +326,9 @@ class MessageIngestor
                 CrmBridge::writeTimeline((int) $chat->lead_id, $message, $account, $chat->name);
             }
             $stored = [$chat, $message];
-        });
+        }, 3);
 
-        // Salesbot / broadcast replies — only live incoming messages, never history or our own.
-        if ($stored && ! $fromMe && ! $history) {
-            \App\WaLite\Automation\Engine::onInbound($account, $stored[0]->fresh(), $stored[1]);
-        }
+        return $stored;
     }
 
     protected function storeMedia(WaLiteAccount $account, string $gatewayPath): ?string
@@ -253,6 +345,20 @@ class MessageIngestor
 
     /** Record a message the CRM just sent through the gateway. */
     public function recordOutgoing(WaLiteAccount $account, array $sent, ?string $text, ?array $upload, int $userId, ?array $quoted = null): WaLiteMessage
+    {
+        // Same lock as an incoming message of this customer (they can arrive together: our reply and their next message).
+        try {
+            return $this->serialized($account, $sent['phone'] ?? null, $sent['jid'] ?? null, fn () => $this->storeOutgoing($account, $sent, $text, $upload, $userId, $quoted));
+        } catch (IngestRetryException $e) {
+            // The message has already gone out through WhatsApp. Record it anyway rather than report a failure
+            // for something that was sent (only reached when the lock stayed busy for the whole wait).
+            Log::warning('[WaLite] recording a sent message without the customer lock: '.$e->getMessage());
+
+            return $this->storeOutgoing($account, $sent, $text, $upload, $userId, $quoted);
+        }
+    }
+
+    protected function storeOutgoing(WaLiteAccount $account, array $sent, ?string $text, ?array $upload, int $userId, ?array $quoted): WaLiteMessage
     {
         return DB::transaction(function () use ($account, $sent, $text, $upload, $userId, $quoted) {
             $chat = $this->chatFor($account, $sent['jid'], $sent['phone'] ?? null, null, true);
@@ -302,6 +408,6 @@ class MessageIngestor
             }
 
             return $message;
-        });
+        }, 3);
     }
 }

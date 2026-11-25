@@ -110,9 +110,13 @@ class ChatsController extends Controller
             }
         }
         $items = $items->sortByDesc('time')->values()->take(120);
-        $titles = DB::table('leads')->whereIn('id', $items->pluck('lead_id')->filter())->pluck('title', 'id');
+        // A deleted lead is no lead: its chat shows as unlinked until the next message makes a new one.
+        $titles = DB::table('leads')->whereIn('id', $items->pluck('lead_id')->filter())->whereNull('deleted_at')->pluck('title', 'id');
 
-        return response()->json(['items' => $items->map(fn ($i) => $i + ['lead_title' => $i['lead_id'] ? ($titles[$i['lead_id']] ?? null) : null])->values()]);
+        return response()->json(['items' => $items->map(fn ($i) => array_merge($i, [
+            'lead_id' => $i['lead_id'] && $titles->has($i['lead_id']) ? $i['lead_id'] : null,
+            'lead_title' => $i['lead_id'] ? ($titles[$i['lead_id']] ?? null) : null,
+        ]))->values()]);
     }
 
     public function messages(Request $request, SocialThread $thread)
@@ -149,7 +153,7 @@ class ChatsController extends Controller
         $m = SocialMessage::create(['thread_id' => $thread->id, 'account_id' => $thread->account_id, 'external_id' => $mid ?: null, 'from_me' => true,
             'body' => $text, 'status' => 'sent', 'sent_by_user_id' => auth()->id(), 'sent_at' => now()]);
         $thread->update(['last_message_at' => now(), 'last_preview' => mb_substr('You: '.$text, 0, 250)]);
-        if ($thread->lead_id) {
+        if ($thread->lead_id && \App\Social\Services\LeadMaker::exists((int) $thread->lead_id)) {
             \App\Social\Services\LeadMaker::history((int) $thread->lead_id, (int) auth()->id(), 'social_message', 'Replied on '.$thread->account->label().': '.mb_substr($text, 0, 500));
         }
 

@@ -53,10 +53,10 @@ class GroupsController extends Controller
         $q = trim((string) $request->query('q', ''));
         $rows = DB::table('walite_groups as g')->whereIn('g.id', $ids ?: [0])
             ->leftJoin('walite_group_reads as r', fn ($j) => $j->on('r.group_id', '=', 'g.id')->where('r.user_id', auth()->id()))
-            ->leftJoin('leads as l', 'l.id', '=', 'g.lead_id')
+            ->leftJoin('leads as l', fn ($j) => $j->on('l.id', '=', 'g.lead_id')->whereNull('l.deleted_at'))   // a deleted lead is no lead
             ->when($q !== '', fn ($w) => $w->where('g.subject', 'like', '%'.$q.'%'))
             ->orderByRaw('g.last_message_at IS NULL')->orderByDesc('g.last_message_at')->orderBy('g.subject')
-            ->get(['g.*', 'r.read_at', 'l.title as lead_title']);
+            ->get(['g.*', 'r.read_at', 'l.id as live_lead_id', 'l.title as lead_title']);
         $unread = DB::table('walite_group_messages as m')
             ->leftJoin('walite_group_reads as r', fn ($j) => $j->on('r.group_id', '=', 'm.group_id')->where('r.user_id', auth()->id()))
             ->whereIn('m.group_id', $ids ?: [0])->where('m.from_me', 0)->where('m.is_history', 0)
@@ -70,7 +70,7 @@ class GroupsController extends Controller
             'preview' => $g->last_preview,
             'time' => $g->last_message_at ? Carbon::parse($g->last_message_at)->toIso8601String() : null,
             'unread' => (int) ($unread[$g->id] ?? 0),
-            'lead' => $g->lead_id ? ['id' => (int) $g->lead_id, 'title' => $g->lead_title] : null,
+            'lead' => $g->live_lead_id ? ['id' => (int) $g->live_lead_id, 'title' => $g->lead_title] : null,
         ])->values()]);
     }
 
@@ -103,10 +103,12 @@ class GroupsController extends Controller
 
     private function groupHead(object $g): array
     {
+        $lead = $g->lead_id ? DB::table('leads')->where('id', $g->lead_id)->whereNull('deleted_at')->first(['id', 'title']) : null;   // a deleted lead is no lead
+
         return [
             'id' => (int) $g->id, 'subject' => $g->subject ?: 'Group', 'size' => (int) $g->size, 'description' => $g->description,
             'announce' => (bool) $g->announce,
-            'lead' => $g->lead_id ? ['id' => (int) $g->lead_id, 'title' => DB::table('leads')->where('id', $g->lead_id)->value('title'), 'url' => \App\SetuPro\Services\Pro::leadUrl((int) $g->lead_id)] : null,
+            'lead' => $lead ? ['id' => (int) $lead->id, 'title' => $lead->title, 'url' => \App\SetuPro\Services\Pro::leadUrl((int) $lead->id)] : null,
         ];
     }
 
@@ -232,7 +234,8 @@ class GroupsController extends Controller
         $m = DB::table('walite_group_members')->where('group_id', $g->id)->where('id', $member)->first();
         abort_unless($m && $m->phone, 404, 'This member has no phone number we can use.');
         abort_if(\App\SetuGroups\Services\Office::is((int) $g->admin_id, $m->phone), 422, 'This number is marked as office / company. Remove the mark first to make a lead.');
-        if ($m->lead_id) {
+        // A deleted lead does not count: the member row keeps its id until the next group update.
+        if ($m->lead_id && \App\WaLite\Services\CrmBridge::leadExists((int) $m->lead_id)) {
             return response()->json(['lead_id' => (int) $m->lead_id, 'message' => 'This member already has a lead.']);
         }
         [$pipelineId, $stageId] = Shares::destination(auth()->user());
@@ -349,7 +352,7 @@ class GroupsController extends Controller
                 // the next group_meta event fills it in
             }
         }
-        $g = DB::table('walite_groups')->where('id', $g->id)->first();
+        $g = Groups::forgetDeadLead(DB::table('walite_groups')->where('id', $g->id)->first());
         if ($data['shared'] && ! $g->lead_id) {
             Shares::ensureGroupLead($g, $acc);
         } elseif ($g->lead_id) {

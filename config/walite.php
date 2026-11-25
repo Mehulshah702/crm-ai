@@ -101,6 +101,12 @@ return [
     */
     'auto_create_leads' => env('WALITE_AUTO_CREATE_LEADS', true),
 
+    // Messages of the same customer (same number, even on two of our numbers) are stored one at a time, so
+    // two that arrive together cannot make two leads or fight over one chat. This is how many seconds a
+    // message waits for the one before it; past that the webhook answers 503 and the gateway retries.
+    // The lock lives in the cache: use a driver all PHP processes share (file, database, redis), not "array".
+    'ingest_lock_wait' => (int) env('WALITE_INGEST_LOCK_WAIT', 10),
+
     // Pipeline board: colour the card of a lead that came in through WhatsApp.
     //   'entry_stage' — only while it is still in the stage it was created in (e.g. DATABASE)
     //   'always'      — in every stage

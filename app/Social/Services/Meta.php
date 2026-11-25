@@ -142,6 +142,11 @@ class Meta
     /** First message from someone new → lead (when the channel has a pipeline). */
     private static function linkLead(SocialThread $thread, SocialAccount $account, string $firstText): void
     {
+        // The thread's lead may have been deleted since (one lead, a bulk delete, a contact delete, raw SQL:
+        // none of them touch social_threads). Drop the dead link so this person gets a lead again.
+        if ($thread->lead_id && ! LeadMaker::exists((int) $thread->lead_id)) {
+            $thread->update(['lead_id' => null, 'contact_id' => null]);
+        }
         if ($thread->lead_id) {
             return;
         }

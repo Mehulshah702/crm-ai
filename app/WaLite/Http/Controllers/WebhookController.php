@@ -3,6 +3,7 @@
 namespace App\WaLite\Http\Controllers;
 
 use App\WaLite\Models\WaLiteAccount;
+use App\WaLite\Services\IngestRetryException;
 use App\WaLite\Services\MessageIngestor;
 use Illuminate\Http\Request;
 use Illuminate\Routing\Controller;
@@ -43,7 +44,15 @@ class WebhookController extends Controller
             return response()->json(['ok' => true, 'ignored' => 'unknown session']);
         }
 
-        $ingestor->handle($account, (string) $payload['event'], (array) ($payload['data'] ?? []));
+        try {
+            $ingestor->handle($account, (string) $payload['event'], (array) ($payload['data'] ?? []));
+        } catch (IngestRetryException $e) {
+            // Not stored yet (deadlock, busy customer lock...). Answering 200 here would make the gateway
+            // forget the event for good; 503 makes it send the same event again (stored messages are skipped).
+            Log::warning('[WaLite] webhook "'.$payload['event'].'" for session "'.$payload['session'].'" answered 503 so the gateway retries: '.$e->getMessage());
+
+            return response()->json(['ok' => false, 'retry' => true], 503);
+        }
 
         return response()->json(['ok' => true]);
     }
