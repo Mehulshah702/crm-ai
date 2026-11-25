@@ -829,7 +829,9 @@ class WhatsappLiteTools implements ToolModule
         $id = DB::table('walite_group_messages')->insertGetId([
             'group_id' => $g->id, 'wa_message_id' => substr((string) $sent['id'], 0, 100), 'account_id' => $acc->id,
             'sender_phone' => CrmBridge::digits($acc->phone) ?: null, 'sender_name' => $acc->name, 'from_me' => 1, 'sent_by_user_id' => $admin->id,
-            'type' => $upload['type'] ?? 'text', 'body' => $text !== '' ? $text : null,
+            'type' => $upload['type'] ?? 'text',
+            // as the gateway sent it (links made https:// for the preview card)
+            'body' => (isset($sent['text']) && is_string($sent['text']) && $sent['text'] !== '') ? $sent['text'] : ($text !== '' ? $text : null),
             'media_mime' => $upload['mime'] ?? null, 'media_name' => $upload['name'] ?? null, 'media_size' => $upload['size'] ?? null, 'media_path' => $upload['path'] ?? null,
             'status' => 'sent', 'sent_at' => isset($sent['timestamp']) ? Carbon::createFromTimestamp((int) $sent['timestamp']) : $now, 'created_at' => $now, 'updated_at' => $now,
         ] + ($replyTo ? \App\WaLite\Services\QuotedReply::columnsFor($replyTo) : []));

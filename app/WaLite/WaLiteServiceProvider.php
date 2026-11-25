@@ -17,7 +17,7 @@ class WaLiteServiceProvider extends ServiceProvider
     {
         // Templates / Salesbot / Broadcasts
         if ($this->app->runningInConsole()) {
-            $this->commands([\App\WaLite\Automation\Console\TickCommand::class]);
+            $this->commands([\App\WaLite\Automation\Console\TickCommand::class, \App\WaLite\Console\LeadsForNewChatsCommand::class]);
         }
         // Bot waits and broadcast sending. Needs the Laravel scheduler (cron "schedule:run" every minute, or "schedule:work").
         $this->callAfterResolving(\Illuminate\Console\Scheduling\Schedule::class, function ($schedule) {

@@ -96,7 +96,9 @@ return [
     | WhatsApp Lite → Linked numbers ("Leads from new chats", which can also
     | switch this off per company or add numbers we message first), else the
     | employee's pipeline, else the master pipeline — first stage unless one
-    | was chosen. Messages imported from history never create leads. When off,
+    | was chosen. Messages imported from history never create leads, except a
+    | customer's message missed while the number was offline (see
+    | missed_message_days below). When off,
     | the chat shows as "Not linked" in the Inbox and is linked by hand.
     */
     'auto_create_leads' => env('WALITE_AUTO_CREATE_LEADS', true),
@@ -106,6 +108,20 @@ return [
     // message waits for the one before it; past that the webhook answers 503 and the gateway retries.
     // The lock lives in the cache: use a driver all PHP processes share (file, database, redis), not "array".
     'ingest_lock_wait' => (int) env('WALITE_INGEST_LOCK_WAIT', 10),
+
+    /*
+    | Messages a customer sent while the number was offline (phone off, gateway restarted,
+    | re-linked) reach the CRM later through WhatsApp's history sync. Those sent after the
+    | number was linked and within this many days are treated as live: they create the lead
+    | for a new number, count as unread, go to the lead timeline and fire the webhook.
+    | Older ones, and chats from before the number was linked, stay plain history.
+    */
+    'missed_message_days' => (int) env('WALITE_MISSED_MESSAGE_DAYS', 7),
+    // …but never in the first minutes after the number was linked: that is the initial history import.
+    'missed_message_link_grace_minutes' => (int) env('WALITE_MISSED_MESSAGE_LINK_GRACE_MINUTES', 30),
+
+    // A Salesbot answers a missed message only if it is at most this many minutes old.
+    'bot_reply_max_age_minutes' => (int) env('WALITE_BOT_REPLY_MAX_AGE_MINUTES', 30),
 
     // Pipeline board: colour the card of a lead that came in through WhatsApp.
     //   'entry_stage' — only while it is still in the stage it was created in (e.g. DATABASE)

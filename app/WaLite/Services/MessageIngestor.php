@@ -253,12 +253,20 @@ class MessageIngestor
         }
         $fromMe = (bool) ($m['from_me'] ?? false);
         $history = (bool) ($m['history'] ?? false);
+        $sentAt = Carbon::createFromTimestamp((int) ($m['timestamp'] ?? time()));
+        // A customer's message that arrived while the number was offline comes through the
+        // history sync, but it is new to us: treat it as live (lead, unread, timeline, webhook).
+        if ($history && ! $fromMe && $this->missedWhileOffline($account, $sentAt)) {
+            $history = false;
+        }
 
         $stored = $this->serialized($account, $m['phone'] ?? null, $m['jid'], fn () => $this->storeMessage($account, $m, $fromMe, $history));
 
-        // Salesbot / broadcast replies — only live incoming messages, never history or our own.
+        // Salesbot / broadcast replies — only live incoming messages, never history or our own, and not to a
+        // missed message that is already old (a bot answering hours later reads wrong).
         // After the lock is released: a bot may send messages, which must not hold up the customer's next one.
-        if ($stored && ! $fromMe && ! $history) {
+        $fresh = $sentAt->gte(now()->subMinutes(max(1, (int) config('walite.bot_reply_max_age_minutes', 30))));
+        if ($stored && ! $fromMe && ! $history && $fresh) {
             \App\WaLite\Automation\Engine::onInbound($account, $stored[0]->fresh(), $stored[1]);
         }
     }
@@ -267,8 +275,9 @@ class MessageIngestor
     protected function storeMessage(WaLiteAccount $account, array $m, bool $fromMe, bool $history): ?array
     {
         $stored = null;   // [chat, message] for automation, set when a new message is saved
+        $sentAt = Carbon::createFromTimestamp((int) ($m['timestamp'] ?? time()));
         // A few attempts: MySQL may pick this transaction as the victim of a deadlock with another one.
-        DB::transaction(function () use ($account, $m, $fromMe, $history, &$stored) {
+        DB::transaction(function () use ($account, $m, $fromMe, $history, $sentAt, &$stored) {
             $existing = WaLiteMessage::where('account_id', $account->id)->where('wa_message_id', $m['id'])->lockForUpdate()->first();
             if ($existing) {
                 // Already stored (e.g. sent from the CRM a moment ago) — only refresh status.
@@ -281,11 +290,11 @@ class MessageIngestor
 
             $chat = $this->chatFor($account, $m['jid'], $m['phone'] ?? null, $m['push_name'] ?? null, $fromMe);
             // A new number becomes a lead (history imports never do; numbers we write to first only when switched on).
+            // The lead goes to the pipeline of the WhatsApp number it wrote to (CrmBridge::newLeadRoute).
             if (! $chat->lead_id && ! $history && LeadSettings::shouldCreate($account, $fromMe, $chat->phone_key)) {
                 $this->linkLead($chat, $account, true, $fromMe ? 'out' : 'in');
             }
 
-            $sentAt = Carbon::createFromTimestamp((int) ($m['timestamp'] ?? time()));
             $message = new WaLiteMessage([
                 'account_id' => $account->id,
                 'chat_id' => $chat->id,
@@ -331,6 +340,23 @@ class MessageIngestor
         return $stored;
     }
 
+    /**
+     * Sent after this number was linked to the CRM, and recently: the customer wrote while the
+     * phone / gateway was offline, so it is news, not an old chat being imported.
+     */
+    protected function missedWhileOffline(WaLiteAccount $account, Carbon $sentAt): bool
+    {
+        $days = (int) config('walite.missed_message_days', 7);
+        if ($days <= 0 || ! $account->created_at) {
+            return false;
+        }
+
+        // The first minutes after linking are WhatsApp's initial history import, never "missed" messages.
+        $linkedAt = $account->created_at->copy()->addMinutes(max(0, (int) config('walite.missed_message_link_grace_minutes', 30)));
+
+        return $sentAt->gte($linkedAt) && $sentAt->gte(now()->subDays($days)) && $sentAt->lte(now()->addMinutes(5));
+    }
+
     protected function storeMedia(WaLiteAccount $account, string $gatewayPath): ?string
     {
         $bytes = $this->gateway->downloadMedia($gatewayPath);
@@ -360,6 +386,12 @@ class MessageIngestor
 
     protected function storeOutgoing(WaLiteAccount $account, array $sent, ?string $text, ?array $upload, int $userId, ?array $quoted): WaLiteMessage
     {
+        // The gateway returns the text as it went out (a bare "example.com" becomes "https://example.com" for the
+        // link preview card): store that, so the CRM shows what the customer received.
+        if (isset($sent['text']) && is_string($sent['text']) && $sent['text'] !== '') {
+            $text = $sent['text'];
+        }
+
         return DB::transaction(function () use ($account, $sent, $text, $upload, $userId, $quoted) {
             $chat = $this->chatFor($account, $sent['jid'], $sent['phone'] ?? null, null, true);
             if (! $chat->lead_id && LeadSettings::shouldCreate($account, true, $chat->phone_key)) {

@@ -133,6 +133,21 @@ class GroupsController extends Controller
         ];
     }
 
+    /**
+     * The text to store for a message we posted: as the gateway sent it (links made https:// for the preview card),
+     * without the "*Name:* " prefix a company number adds for a colleague.
+     */
+    private function sentBody(string $text, string $sendText, array $sent): ?string
+    {
+        $out = (isset($sent['text']) && is_string($sent['text']) && $sent['text'] !== '') ? $sent['text'] : $sendText;
+        $prefix = substr($sendText, 0, strlen($sendText) - strlen($text));
+        if ($prefix !== '' && str_starts_with($out, $prefix)) {
+            $out = substr($out, strlen($prefix));
+        }
+
+        return $out !== '' ? $out : null;
+    }
+
     public function send(Request $request, int $group, GatewayClient $gateway)
     {
         $g = Groups::find($group);
@@ -176,7 +191,7 @@ class GroupsController extends Controller
         $id = DB::table('walite_group_messages')->insertGetId([
             'group_id' => $g->id, 'wa_message_id' => substr((string) ($sent['id'] ?? ('crm-'.uniqid())), 0, 100), 'account_id' => $acc->id,
             'sender_phone' => CrmBridge::digits($acc->phone) ?: null, 'sender_name' => $acc->name, 'from_me' => 1, 'sent_by_user_id' => auth()->id(),
-            'type' => $upload['type'] ?? 'text', 'body' => $text !== '' ? $text : null,
+            'type' => $upload['type'] ?? 'text', 'body' => $this->sentBody($text, $sendText, $sent),
             'media_mime' => $upload['mime'] ?? null, 'media_name' => $upload['name'] ?? null, 'media_size' => $upload['size'] ?? null, 'media_path' => $upload['path'] ?? null,
             'status' => 'sent', 'sent_at' => isset($sent['timestamp']) ? Carbon::createFromTimestamp((int) $sent['timestamp']) : $now, 'created_at' => $now, 'updated_at' => $now,
         ] + ($replyTo ? \App\WaLite\Services\QuotedReply::columnsFor($replyTo) : []));
