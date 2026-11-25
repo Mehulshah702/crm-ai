@@ -74,6 +74,7 @@ class GroupIngestor
             ]);
             $g = DB::table('walite_groups')->where('id', $id)->first();
         }
+        $g = Groups::forgetDeadLead($g);   // its lead may have been deleted: meta() and message() then make a new one
         $this->membership($g, $account, true);
 
         return $g;

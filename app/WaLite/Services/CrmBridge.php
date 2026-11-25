@@ -129,6 +129,15 @@ class CrmBridge
         }
     }
 
+    /**
+     * Whether the lead still exists (not deleted, soft or hard). Unlike lead() this lets a database
+     * error through instead of answering "no", so a hiccup is never mistaken for a deleted lead.
+     */
+    public static function leadExists($leadId): bool
+    {
+        return DB::table(self::cfg('leads_table'))->where('id', $leadId)->whereNull('deleted_at')->exists();
+    }
+
     /** All saved numbers of the lead's contact, raw. */
     protected static function phonesForLead(object $lead): array
     {

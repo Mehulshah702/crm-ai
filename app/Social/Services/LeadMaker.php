@@ -87,6 +87,12 @@ class LeadMaker
         return [$leadId, 'created', 'Lead #'.$leadId.' created'];
     }
 
+    /** Whether the lead still exists (not deleted, soft or hard). A database error is let through, never read as "deleted". */
+    public static function exists(int $leadId): bool
+    {
+        return DB::table('leads')->where('id', $leadId)->whereNull('deleted_at')->exists();
+    }
+
     public static function normalisePhone(?string $v): ?string
     {
         $d = preg_replace('/\D+/', '', (string) $v);

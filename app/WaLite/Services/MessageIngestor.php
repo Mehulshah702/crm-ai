@@ -134,6 +134,15 @@ class MessageIngestor
             }
         }
 
+        // The lead this chat was linked to may have been deleted since (one lead, a bulk delete, a
+        // contact delete, raw SQL: none of them touch walite_chats). Drop the dead link, so the number
+        // is linked to its current lead below, or gets a new one from the caller (see message()).
+        if ($chat->lead_id && ! CrmBridge::leadExists($chat->lead_id)) {
+            $chat->lead_id = null;
+            $chat->contact_id = null;
+            $chat->save();
+        }
+
         if (! $chat->lead_id && $chat->phone_key) {
             $this->linkLead($chat, $account);
         }

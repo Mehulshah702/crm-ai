@@ -88,6 +88,22 @@ class Groups
         return self::sharedQuery((int) $group->admin_id)->where('walite_groups.id', $group->id)->exists();
     }
 
+    /**
+     * The group row, with a link to a deleted lead cleared. Deleting a lead (one, many, a contact, raw
+     * SQL) never touches walite_groups.lead_id, and the code that makes group leads only looks at
+     * "is lead_id empty?". Clearing the dead link lets the next group message or update make the
+     * group's lead again (ensureGroupLead), as it does for a group that never had one.
+     */
+    public static function forgetDeadLead(object $group): object
+    {
+        if ($group->lead_id && ! CrmBridge::leadExists((int) $group->lead_id)) {
+            DB::table('walite_groups')->where('id', $group->id)->update(['lead_id' => null, 'updated_at' => now()]);
+            $group->lead_id = null;
+        }
+
+        return $group;
+    }
+
     /** Ids of the shared groups this user may open. */
     public static function visibleIds($user = null): array
     {
