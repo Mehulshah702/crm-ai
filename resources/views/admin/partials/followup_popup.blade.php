@@ -360,7 +360,8 @@
     // ── Max number of call follow-ups to show. ──
     // Only the top N highest-priority follow-ups are shown (badge + list).
     // Set to 0 to show all. Change this value to set your limit.
-    var FUP_LIMIT = 50;
+    // 200, not 50: overdue follow-ups (still not called) are listed with today's, and must not push each other out.
+    var FUP_LIMIT = 200;
 
     // Priority ranking used to pick the "top N" (higher = more important).
     var FUP_PRIORITY_RANK = {
@@ -457,7 +458,9 @@
             var priorityColor = PRIORITY_COLORS[f.priority] || '#8a8fa3';
             var priorityLabel = f.priority ? f.priority.replace(/_/g, ' ') : '';
 
-            var whoLine = [f.time, f.assignee_name ? 'For ' + f.assignee_name : '', f.auto ? ('Auto' + (f.attempt_no > 1 ? ', attempt ' + f.attempt_no : '')) : ''].filter(Boolean).join(' · ');
+            // An overdue one was due before today and nobody has called yet: say since when, in red, above the rest.
+            var overdueLine = f.overdue ? '<div class="fup-card-desc" style="color:#c0392b;font-weight:600;">Overdue · was due ' + escapeHtml(f.date) + ', ' + escapeHtml(f.time) + '</div>' : '';
+            var whoLine = [f.overdue ? '' : f.time, f.assignee_name ? 'For ' + f.assignee_name : '', f.auto ? ('Auto' + (f.attempt_no > 1 ? ', attempt ' + f.attempt_no : '')) : ''].filter(Boolean).join(' · ');
 
             return ''
                 + '<a href="' + href + '" class="fup-lead-card" data-lead-id="' + escapeHtml(f.lead_id) + '"' + (f.assign_reason ? ' title="' + escapeHtml(f.assign_reason) + '"' : '') + '>'
@@ -467,6 +470,7 @@
                 +     '<span class="fup-card-priority" style="color:' + priorityColor + ';">' + escapeHtml(priorityLabel) + '</span>'
                 +   '</div>'
                 +   '<div class="fup-card-title">' + escapeHtml(f.title || 'Follow-up') + '</div>'
+                +   overdueLine
                 +   (whoLine ? '<div class="fup-card-desc">' + escapeHtml(whoLine) + '</div>' : '')
                 +   (f.type === 'call' ? '<button type="button" class="fup-call-btn" data-followup-id="' + escapeHtml(f.id) + '" title="Call from my phone">Call from my phone</button>' : '')
                 +   '<div class="fup-card-meta">'

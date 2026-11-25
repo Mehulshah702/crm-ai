@@ -15,9 +15,6 @@
         if ($m > 0 && $m % 60 === 0) { return [$m / 60, 'hours']; }
         return [$m, 'minutes'];
     };
-    $ruleForm = function ($rule = null) use ($triggers, $channels, $defaultMessage, $pipelines, $stages, $sources, $priorities, $stageLabel, $delayParts) {
-        return compact('rule', 'triggers', 'channels', 'defaultMessage', 'pipelines', 'stages', 'sources', 'priorities', 'stageLabel', 'delayParts');
-    };
     $channelPill = ['call' => 'bg-primary', 'whatsapp' => 'bg-success'];
 @endphp
 <div class="app-page-head">
@@ -37,65 +34,53 @@
     {{-- Intro --}}
     <div class="card mb-3 h-auto">
         <div class="card-body small text-muted">
-            Book a <b>call</b> or <b>WhatsApp</b> follow-up by itself when something happens to a lead, give it to the right person,
-            and show it in the Telecaller app and dashboard. A WhatsApp follow-up carries the message to send: the person taps
-            <i>WhatsApp from my phone</i> and the chat opens on their phone with the message filled in. A new rule starts as a
-            <b>dry run</b>: it only writes to the log below, so you can see who it would have contacted and when. <b>Go live</b> and it
-            books follow-ups for leads created from that moment on.
+            Every lead gets its follow-ups by itself, nobody has to write a rule: a <b>call</b> and a <b>WhatsApp</b> follow-up for each new lead
+            (within about a minute), and the same person calls again when a call is not answered. Each one goes to the right person, chosen
+            from what the system knows (the customer's history first, then who is the best fit and has room), and shows in the Telecaller app
+            and dashboard. A WhatsApp follow-up carries the message to send: the person taps <i>WhatsApp from my phone</i> and the chat opens
+            on their phone with the message filled in. Open leads that were already here are caught up a few at a time, only in calling hours,
+            and only while people have room.
         </div>
     </div>
 
-    {{-- Rules --}}
+    {{-- Rules (built in, read only) --}}
     <div class="card mb-3 h-auto">
         <div class="card-header d-flex align-items-center gap-2">
-            <h6 class="card-title mb-0">Rules</h6>
-            <button class="btn btn-sm btn-primary ms-auto" type="button" data-bs-toggle="collapse" data-bs-target="#newRule">New rule</button>
-        </div>
-        <div class="collapse" id="newRule">
-            <div class="card-body border-bottom">
-                <form method="POST" action="{{ route('callfollowups.rules.store') }}">@csrf
-                    @include('callfollowups::rule-form', $ruleForm(null))
-                    <button class="btn btn-primary btn-sm mt-3">Save rule</button>
-                </form>
-            </div>
+            <h6 class="card-title mb-0">Built-in rules</h6>
+            <span class="small text-muted ms-auto">Written by the system for every company. They cannot be edited.</span>
         </div>
         @forelse ($rules as $rule)
             <div class="border-bottom px-3 py-2">
                 <div class="d-flex align-items-center gap-2 flex-wrap">
                     <b>{{ $rule->name }}</b>
                     <span class="badge {{ $channelPill[$rule->type()] }}">{{ $rule->channelLabel() }}</span>
+                    @if ($rule->is_system)<span class="badge bg-light text-dark border">Built in</span>@endif
                     @if (! $rule->is_active)<span class="badge bg-secondary">Off</span>
                     @elseif ($rule->dry_run)<span class="badge bg-info text-dark">Dry run</span>
                     @else<span class="badge bg-success">Live</span>@endif
                     <span class="small text-muted">{{ $triggers[$rule->trigger] ?? $rule->trigger }}
                         @if ($rule->trigger === 'call_not_answered') · retry after {{ rtrim(rtrim(number_format($rule->retry_delay_minutes / 60, 1), '0'), '.') }} h, up to {{ $rule->max_attempts }} calls
                         @elseif ($rule->trigger === 'lead_idle') · idle {{ $rule->idle_days }} days
-                        @else · {{ $rule->isWhatsapp() ? 'message' : 'call' }} {{ $rule->delay_minutes >= 1440 ? ($rule->delay_minutes / 1440).' d' : ($rule->delay_minutes >= 60 ? round($rule->delay_minutes / 60, 1).' h' : $rule->delay_minutes.' min') }} later @endif
+                        @else · {{ $rule->isWhatsapp() ? 'message' : 'call' }} {{ $rule->delay_minutes >= 1440 ? ($rule->delay_minutes / 1440).' d' : ($rule->delay_minutes >= 60 ? round($rule->delay_minutes / 60, 1).' h' : ($rule->delay_minutes > 0 ? $rule->delay_minutes.' min later' : 'at once')) }} @endif
                     </span>
                     <span class="ms-auto d-flex gap-1">
                         <button type="button" class="btn btn-sm btn-light border cfPreview" data-url="{{ route('callfollowups.rules.preview', $rule) }}" data-target="#prev{{ $rule->id }}">Preview</button>
-                        <button type="button" class="btn btn-sm btn-light border" data-bs-toggle="collapse" data-bs-target="#edit{{ $rule->id }}">Edit</button>
-                        @if (! $rule->is_active || $rule->dry_run)
-                            <form method="POST" action="{{ route('callfollowups.rules.state', $rule) }}">@csrf<input type="hidden" name="mode" value="live"><button class="btn btn-sm btn-success">Go live</button></form>
+                        {{-- A rule written by hand before the rules were built in can only be switched off or removed. --}}
+                        @if (! $rule->is_system)
+                            @if ($rule->is_active)
+                                <form method="POST" action="{{ route('callfollowups.rules.state', $rule) }}">@csrf<input type="hidden" name="mode" value="pause"><button class="btn btn-sm btn-light border">Pause</button></form>
+                            @endif
+                            <form method="POST" action="{{ route('callfollowups.rules.destroy', $rule) }}" onsubmit="return confirm('Delete this rule? Follow-ups it already booked stay.')">@csrf @method('DELETE')<button class="btn btn-sm btn-light border text-danger">Delete</button></form>
                         @endif
-                        @if (! $rule->is_active)
-                            <form method="POST" action="{{ route('callfollowups.rules.state', $rule) }}">@csrf<input type="hidden" name="mode" value="dry_run"><button class="btn btn-sm btn-light border">Dry run</button></form>
-                        @else
-                            <form method="POST" action="{{ route('callfollowups.rules.state', $rule) }}">@csrf<input type="hidden" name="mode" value="pause"><button class="btn btn-sm btn-light border">Pause</button></form>
-                        @endif
-                        <form method="POST" action="{{ route('callfollowups.rules.destroy', $rule) }}" onsubmit="return confirm('Delete this rule? Follow-ups it already booked stay.')">@csrf @method('DELETE')<button class="btn btn-sm btn-light border text-danger">Delete</button></form>
                     </span>
                 </div>
+                @if ($rule->isWhatsapp())
+                    <div class="small text-muted mt-1">Message to send: <i>“{{ trim((string) $rule->message) !== '' ? $rule->message : $defaultMessage }}”</i></div>
+                @endif
                 <div class="small mt-2" id="prev{{ $rule->id }}" hidden></div>
-                <div class="collapse mt-2" id="edit{{ $rule->id }}">
-                    <form method="POST" action="{{ route('callfollowups.rules.update', $rule) }}">@csrf @method('PUT')
-                        @include('callfollowups::rule-form', $ruleForm($rule))
-                        <button class="btn btn-primary btn-sm mt-3">Save changes</button>
-                    </form>
-                </div>
             </div>
         @empty
-            <div class="card-body small text-muted">No rules yet. Start with "A new lead arrives": call within 5 minutes.</div>
+            <div class="card-body small text-muted">The built-in rules are written for this company within a minute (the scheduler must be running).</div>
         @endforelse
     </div>
 

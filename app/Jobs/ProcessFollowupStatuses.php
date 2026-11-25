@@ -18,10 +18,14 @@ use Illuminate\Support\Facades\Log;
  * Nightly follow-up status maintenance.
  *
  * Rules (executed in order):
- *   1. Any `in_progress` follow-up whose date has already passed (i.e. was
- *      due yesterday or earlier and never completed) becomes `missed`, and a
+ *   1. Any open follow-up whose date has already passed (i.e. was due
+ *      yesterday or earlier and never completed) becomes `missed`, and a
  *      fresh `pending` follow-up is created for the next day with
- *      parent_followup_id pointing back at the missed one.
+ *      parent_followup_id pointing back at the missed one. "Open" is
+ *      `in_progress` and also `pending`: a pending follow-up with a past date
+ *      is one whose day came while this job did not run (or that was booked
+ *      for a past time). Left alone it would sit in `pending` for ever, in no
+ *      list, because every list looks at today or at `in_progress`.
  *   2. Any `pending` follow-up whose date is today becomes `in_progress`.
  *
  * Order matters: step 1 runs first so that today's `pending` rows are not
@@ -46,16 +50,16 @@ class ProcessFollowupStatuses implements ShouldQueue
 
         $pausedPipelineIds = Pipeline::pausedIds();
 
-        // 1. Past-due in_progress follow-ups → missed (+ create today's pending child)
+        // 1. Past-due open (in_progress or stuck pending) follow-ups → missed (+ create today's pending child)
         //
-        // chunkById, not chunk: the callback moves rows out of `in_progress`,
-        // which is the status this very query filters on. Paging by offset over
+        // chunkById, not chunk: the callback moves rows out of the open statuses,
+        // which are the statuses this very query filters on. Paging by offset over
         // a result set that shrinks underneath you skips a chunk's worth of
         // rows on every page boundary, so with plain chunk() some past-due
         // follow-ups were silently left behind each night. Keying off the id
         // makes the walk independent of the rows already handled.
         $this->exemptPaused(
-            Followup::where('status', 'in_progress')->whereDate('followup_date', '<', $today),
+            Followup::whereIn('status', Followup::OPEN)->whereDate('followup_date', '<', $today),
             $pausedPipelineIds
         )->chunkById(100, function ($followups) use ($today, &$missedCount, &$newFollowupCount) {
             DB::transaction(function () use ($followups, $today, &$missedCount, &$newFollowupCount) {

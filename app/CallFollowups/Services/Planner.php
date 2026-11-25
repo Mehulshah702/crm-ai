@@ -20,7 +20,7 @@ use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Log;
 
 /**
- * Books call follow-ups from "Auto call follow-ups" rules. One entry point per thing that can happen
+ * Books call and WhatsApp follow-ups from the built-in auto follow-up rules. One entry point per thing that can happen
  * to a lead; each applies the active rules of the lead's company and writes every decision to
  * call_followup_plan_log. A rule's decision for a lead is made once: the log row claims it.
  * docs/call-followups.md.
@@ -30,6 +30,27 @@ class Planner
     use FollowupAutomation;
 
     public const NO_ANSWER = 'No answer';
+
+    /**
+     * A lead is looked at once it is this old, so whatever created it has finished filling it in. The sweep runs
+     * every minute, so a new lead has its follow-up within about a minute (this wait plus at most one sweep).
+     */
+    public const NEW_LEAD_SETTLE_SECONDS = 3;
+
+    /**
+     * The planner's name (not a rule trigger) for the catch-up of leads that were already there when the built-in rules
+     * started. See sweepBackfill().
+     */
+    public const BACKFILL = 'lead_backfill';
+
+    /** Older leads are caught up this many per company per rule per minute, so the reps are never handed a flood. */
+    public const BACKFILL_PER_RUN = 5;
+
+    /** A lead somebody spoke to (or messaged) this lately is not nagged by the catch-up. */
+    public const BACKFILL_QUIET_DAYS = 3;
+
+    /** The catch-up stops for this minute after this long, so a slow database never makes the sweeps pile up. */
+    public const BACKFILL_MAX_SECONDS = 40;
 
     /** True while the planner changes a lead itself, so the lead observer does not plan again. */
     public static bool $busy = false;
@@ -161,7 +182,7 @@ class Planner
                 $key = ($rule->dry_run ? 'dry:' : '').'lead_created';
 
                 $leads = $rule->filterLeads(Lead::where('admin_id', $adminId)->where('status', 'open'))
-                    ->where('created_at', '>=', $since)->where('created_at', '<=', now()->subSeconds(20))
+                    ->where('created_at', '>=', $since)->where('created_at', '<=', now()->subSeconds(self::NEW_LEAD_SETTLE_SECONDS))
                     ->when($paused, fn ($q) => $q->whereNotIn('pipeline_id', $paused))
                     ->whereNotExists(function ($q) use ($rule, $key) {
                         $q->select(DB::raw(1))->from('call_followup_plan_log')
@@ -179,6 +200,86 @@ class Planner
         }
 
         return $handled;
+    }
+
+    /**
+     * Catch-up: the open leads that were there before the built-in rules started (or that no sweep saw, for instance because
+     * the scheduler was off), newest first, a few every minute. Each gets the same follow-ups a new lead gets, from the same
+     * built-in rules, and the person is picked the same way (history with the customer first), so old leads are worked through
+     * gradually and never all at once.
+     *
+     * What keeps it gentle: only inside calling hours; only while there are people with room under the cap of open follow-ups
+     * (counting every open one, whatever its date, so night-time bookings for the morning cannot pile up); never a lead that
+     * already has an open follow-up of that kind, or one somebody just spoke to; nothing for a lead nobody can be found for.
+     */
+    public function sweepBackfill(): int
+    {
+        $handled = 0;
+        $started = microtime(true);
+        $paused = Pipeline::pausedIds();
+        $rules = CallFollowupRule::active()->where('is_system', true)->where('dry_run', false)->forTrigger(CallFollowupRule::NEW_LEAD)
+            ->orderBy('id')->get()->groupBy('admin_id');
+
+        foreach ($rules as $adminId => $adminRules) {
+            if (microtime(true) - $started > self::BACKFILL_MAX_SECONDS) {
+                break;
+            }
+            $settings = CallFollowupSetting::forAdmin((int) $adminId);
+            if (! BusinessHours::isOpen(now(), $settings)) {
+                continue;
+            }
+            $room = $this->backfillRoom((int) $adminId, $settings);
+            $budget = min(self::BACKFILL_PER_RUN, max(1, (int) $settings->per_run_cap));
+
+            // Each rule has its own budget: the call rule must not use it all up and leave the WhatsApp rule waiting forever.
+            foreach ($adminRules as $rule) {
+                $take = min($budget, $room);
+                if ($take <= 0) {
+                    break;
+                }
+                // The new-lead sweep looks after everything newer than this.
+                $since = max($rule->activated_at ?? now(), now()->subDay());
+
+                // Leads without a phone number are not even looked at: there is nobody to call, and they must not use up the budget.
+                $leads = Lead::where('admin_id', $adminId)->where('status', 'open')->where('created_at', '<', $since)
+                    ->whereExists(fn ($q) => $q->select(DB::raw(1))->from('contact_company_phones')
+                        ->whereColumn('contact_company_phones.contact_id', 'leads.contact_id')->whereRaw("TRIM(COALESCE(contact_company_phones.phone, '')) <> ''"))
+                    ->when($paused, fn ($q) => $q->whereNotIn('pipeline_id', $paused))
+                    ->whereNotExists(function ($q) use ($rule) {
+                        $q->select(DB::raw(1))->from('call_followup_plan_log')
+                            ->where('rule_id', $rule->id)->whereIn('trigger_key', ['lead_created', 'backfill'])
+                            ->whereColumn('call_followup_plan_log.lead_id', 'leads.id');
+                    })
+                    ->whereNotExists(function ($q) use ($rule) {
+                        $q->select(DB::raw(1))->from('followups')->whereColumn('followups.lead_id', 'leads.id')
+                            ->where('followups.type', $rule->type())->whereIn('followups.status', Followup::OPEN);
+                    })
+                    ->orderByDesc('id')->limit($take)->get();
+
+                foreach ($leads as $lead) {
+                    $decision = $this->apply($rule, $lead, self::BACKFILL, 'backfill');
+                    $handled++;
+                    if (($decision['outcome'] ?? null) === CallFollowupPlanLog::CREATED) {
+                        $room--;
+                    }
+                }
+            }
+        }
+
+        return $handled;
+    }
+
+    /** How many more open follow-ups the company's people (those not away) can take before each is at the cap. */
+    private function backfillRoom(int $adminId, CallFollowupSetting $settings): int
+    {
+        $people = $this->assigner->people($adminId)->keys()->map(fn ($id) => (int) $id)->reject(fn ($id) => $settings->isAway($id))->values()->all();
+        if (! $people) {
+            return 0;
+        }
+        $open = Followup::whereIn('assigned_to', $people)->open()->groupBy('assigned_to')
+            ->selectRaw('assigned_to, COUNT(*) AS c')->pluck('c', 'assigned_to');
+
+        return (int) collect($people)->sum(fn ($id) => max(0, (int) $settings->rep_cap - (int) ($open[$id] ?? 0)));
     }
 
     /** Idle leads: no activity for the rule's number of days. Run once a day by followups:plan --idle. */
@@ -243,13 +344,24 @@ class Planner
         $type = $rule->type();                         // "call" or "whatsapp": every guard below is per channel
         $label = $type === CallFollowupRule::WHATSAPP ? 'WhatsApp' : 'call';
 
+        // Nobody can call or message a customer who has no phone number (a WhatsApp group saved as a lead, a contact typed in without one).
+        if (! $this->hasPhone($lead)) {
+            return $this->log($rule, $lead, $trigger, $key, CallFollowupPlanLog::SKIPPED,
+                'The customer has no phone number, so there is nobody to '.($type === CallFollowupRule::WHATSAPP ? 'message' : 'call').'.');
+        }
+
         // A lead that arrived because somebody already spoke with the customer (a call from the Telecaller app
         // creates the lead) does not need a "first call"; one somebody already messaged does not need a first WhatsApp.
-        if ($trigger === CallFollowupRule::NEW_LEAD && $type === CallFollowupRule::CALL
-            && LeadHistory::where('lead_id', $lead->id)->where('action', 'call_answered')->exists()) {
-            return $this->log($rule, $lead, $trigger, $key, CallFollowupPlanLog::SKIPPED, 'A call with this customer already connected.');
+        // The catch-up of older leads is gentler still: it only leaves alone a lead somebody spoke to lately.
+        $catchUp = $trigger === self::BACKFILL;
+        if (($trigger === CallFollowupRule::NEW_LEAD || $catchUp) && $type === CallFollowupRule::CALL
+            && LeadHistory::where('lead_id', $lead->id)->where('action', 'call_answered')
+                ->when($catchUp, fn ($q) => $q->where('created_at', '>=', now()->subDays(self::BACKFILL_QUIET_DAYS)))->exists()) {
+            return $this->log($rule, $lead, $trigger, $key, CallFollowupPlanLog::SKIPPED, $catchUp
+                ? 'Somebody spoke with this customer in the last '.self::BACKFILL_QUIET_DAYS.' days.'
+                : 'A call with this customer already connected.');
         }
-        if ($trigger === CallFollowupRule::NEW_LEAD && $type === CallFollowupRule::WHATSAPP && $this->recentlyMessaged($lead)) {
+        if (($trigger === CallFollowupRule::NEW_LEAD || $catchUp) && $type === CallFollowupRule::WHATSAPP && $this->recentlyMessaged($lead)) {
             return $this->log($rule, $lead, $trigger, $key, CallFollowupPlanLog::SKIPPED, 'A WhatsApp message was already sent to this customer lately.');
         }
 
@@ -265,6 +377,11 @@ class Planner
 
         $due = $this->due($rule, now()->addMinutes((int) $rule->delay_minutes), $settings);
         $assignment = $this->assigner->pick($lead, $settings);
+
+        // An older lead nobody can be found for is left as it is: unlike a brand-new lead it is not worth an unassigned follow-up.
+        if ($catchUp && ! $assignment->userId) {
+            return $this->log($rule, $lead, $trigger, $key, CallFollowupPlanLog::SKIPPED, $assignment->reason);
+        }
 
         if ($rule->dry_run) {
             return $this->log($rule, $lead, $trigger, $key, CallFollowupPlanLog::DRY_RUN,
@@ -332,6 +449,13 @@ class Planner
         $text = preg_replace('/\{\{\s*(rep_name|agent)\s*\}\}/', $rep !== '' ? $rep : 'our team', $text);
 
         return trim((string) $this->resolveFollowupVariables($lead, $text));
+    }
+
+    /** Does the lead's contact have a phone number at all? */
+    private function hasPhone(Lead $lead): bool
+    {
+        return (bool) $lead->contact_id && DB::table('contact_company_phones')->where('contact_id', $lead->contact_id)
+            ->whereRaw("TRIM(COALESCE(phone, '')) <> ''")->exists();
     }
 
     /** Has anybody on the team already sent this customer a WhatsApp message in the last week? */
