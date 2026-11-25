@@ -338,9 +338,17 @@ class Shares
                 continue;
             }
             $lead->setRelation('setuShare', $share);
-            $leads[$col]->prepend($lead);
+            $leads[$col]->push($lead);
             $totals[$col] = ($totals[$col] ?? 0) + 1;
+            $touched[$col] = true;
             $added[] = $lead;
+        }
+
+        // A shared lead sits among the column's cards by its latest activity, like every other card
+        // (same order as PipelineController::BOARD_ORDER) — not pinned above them.
+        $activity = fn ($l) => strtotime((string) ($l->last_activity_at ?: $l->created_at));
+        foreach (array_keys($touched ?? []) as $col) {
+            $leads[$col] = $leads[$col]->sort(fn ($a, $b) => [$activity($b), $b->id] <=> [$activity($a), $a->id])->values();
         }
 
         return $added;

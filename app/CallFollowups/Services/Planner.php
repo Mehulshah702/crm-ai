@@ -188,8 +188,9 @@ class Planner
         $paused = Pipeline::pausedIds();
         $rules = CallFollowupRule::active()->forTrigger(CallFollowupRule::IDLE)->whereNotNull('idle_days')->orderBy('id')->get();
 
-        // Every rule's idle leads are found BEFORE any rule books anything: a booked follow-up is itself activity on the lead
-        // (its timeline entry, last_activity_at), so a rule that ran second would find the lead "not idle" any more and never fire.
+        // Every rule's idle leads are found BEFORE any rule books anything: a booked follow-up writes a timeline entry on the lead
+        // (and is an open follow-up), which the queries below read as "not idle", so a rule that ran second would never fire.
+        // It does not touch last_activity_at, though: only the customer's and the team's own doing moves a lead up the board.
         $batches = [];
         foreach ($rules as $rule) {
             $cutoff = now()->subDays(max(1, (int) $rule->idle_days));

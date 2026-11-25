@@ -18,7 +18,7 @@ class SetuProServiceProvider extends ServiceProvider
     public function boot(): void
     {
         if ($this->app->runningInConsole()) {
-            $this->commands([Console\CallsCommand::class, Console\NudgesCommand::class]);
+            $this->commands([Console\CallsCommand::class, Console\NudgesCommand::class, Console\RebuildActivityCommand::class]);
         }
         $this->callAfterResolving(\Illuminate\Console\Scheduling\Schedule::class, function ($schedule) {
             $schedule->command('pro:calls')->everyMinute()->withoutOverlapping(10);
@@ -76,9 +76,10 @@ class SetuProServiceProvider extends ServiceProvider
     /** Any activity moves the lead up its stage; contact through someone else's channel is reported (duplicate control). */
     private function activityHooks(): void
     {
-        $touch = fn ($m) => Activity::touch($m->lead_id ?? null);
+        $touch = fn ($m) => Activity::touchFrom($m);
         // Every kind of timeline entry: history rows, notes, reminders, follow-ups and their reports,
-        // call reports, orders, WhatsApp (Cloud API) messages and emails.
+        // call reports, orders, WhatsApp (Cloud API) messages and emails. What the follow-up engine
+        // books by itself does not count (Activity::isAutomatic).
         foreach ([\App\Models\LeadHistory::class, \App\Models\Notes::class, \App\Models\LeadReminder::class, \App\Models\Followup::class,
             \App\Models\FollowupReport::class, \App\Models\CallReport::class, \App\Models\LeadOrder::class, \App\Models\WhatsappMessage::class,
             \App\LeadMail\Models\LeadEmail::class] as $cls) {
