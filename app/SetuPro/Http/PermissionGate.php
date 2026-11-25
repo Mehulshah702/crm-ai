@@ -48,6 +48,8 @@ class PermissionGate
         'pro.telecaller' => 'telecaller.use', 'pro.tokens.*' => 'telecaller.use', 'pro.routes.save' => 'telecaller.use', 'pro.simulate' => 'telecaller.use',
         // Telecaller sync settings (app/Telecaller); the transcript route checks the workspace itself
         'telecaller.settings*' => 'integrations.manage',
+        // Auto call follow-ups (app/CallFollowups)
+        'callfollowups.*' => 'followup.rules.manage',
     ];
 
     public function handle(Request $request, Closure $next)

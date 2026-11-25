@@ -81,7 +81,7 @@ class ProcessFollowupStatuses implements ShouldQueue
                         'status'             => 'pending',
                         'parent_followup_id' => $followup->id,
                         'created_by'         => $followup->created_by,
-                    ]);
+                    ] + $followup->carriedOver());   // same person, same source, same attempt
                     $newFollowupCount++;
                 }
             });

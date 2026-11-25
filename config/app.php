@@ -175,6 +175,7 @@ return [
         App\WaLite\WaLiteServiceProvider::class,
         App\SetuGroups\SetuGroupsServiceProvider::class,
         App\Telecaller\TelecallerServiceProvider::class,
+        App\CallFollowups\CallFollowupsServiceProvider::class,
     ])->toArray(),
 
     /*

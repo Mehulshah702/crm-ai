@@ -188,6 +188,7 @@ class FollowupSetupTools
 
         $deleted = DB::transaction(function () use ($template, $stageIds, $type) {
             $count = Followup::whereIn('lead_id', Lead::whereIn('stage_id', $stageIds)->select('id'))
+                ->stageLadder()
                 ->where('type', $type)->whereIn('status', ['pending', 'in_progress'])->delete();
             $template->delete();
 

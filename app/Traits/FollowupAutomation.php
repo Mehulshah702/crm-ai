@@ -64,8 +64,12 @@ trait FollowupAutomation
     {
         $query = Followup::where('lead_id', $lead->id)
             ->whereIn('status', ['pending', 'in_progress', 'missed'])
-            // A call scheduled by hand stays booked whatever stage the lead is in.
-            ->where('is_manual', false);
+            // A call scheduled by hand stays booked whatever stage the lead is in,
+            // and so does a retry after "no answer" (a rule made it for the lead, not for the stage).
+            ->where('is_manual', false)
+            ->where(function ($q) {
+                $q->whereNull('source')->orWhere('source', '!=', Followup::SOURCE_RETRY);
+            });
 
         if ($type) {
             $query->where('type', $type);
@@ -248,8 +252,11 @@ trait FollowupAutomation
 
         $templateTitles = $items->pluck('title')->toArray();
 
-        // Delete pending followups for this lead/type whose title is NOT in the current template
+        // Delete pending followups for this lead/type whose title is NOT in the current template.
+        // Only the stage ladder's own rows: a call booked by hand, one a rule made and one that came
+        // from Telecaller have titles no template contains and must stay.
         Followup::where('lead_id', $lead->id)
+            ->stageLadder()
             ->where('type', $type)
             ->where('status', 'pending')
             ->whereNotIn('title', $templateTitles)

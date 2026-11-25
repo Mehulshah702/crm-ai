@@ -79,6 +79,26 @@ class Kernel extends ConsoleKernel
             ->withoutOverlapping(5)
             ->runInBackground();
 
+        // Auto call follow-ups (app/CallFollowups): book follow-ups for new leads (any source), a few
+        // at a time, and for idle leads once a day. See docs/call-followups.md.
+        $schedule->command('followups:plan')
+            ->everyMinute()
+            ->withoutOverlapping(5)
+            ->runInBackground();
+
+        $schedule->command('followups:plan --idle')
+            ->dailyAt('10:20')
+            ->withoutOverlapping(60)
+            ->onOneServer()
+            ->runInBackground();
+
+        // Auto call follow-ups → Telecaller: send new and changed call follow-ups to the app, and catch
+        // the changes SetuCRM makes without a model event. Only companies that switched it on.
+        $schedule->command('telecaller:sync-followups')
+            ->everyMinute()
+            ->withoutOverlapping(5)
+            ->runInBackground();
+
         // Keep the webhook delivery log to config('webhooks.keep_days').
         $schedule->command('webhooks:prune')
             ->dailyAt('02:15')

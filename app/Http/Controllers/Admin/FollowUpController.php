@@ -137,7 +137,7 @@ class FollowUpController extends Controller
 
         $type = $request->input('type');
 
-        $query = \App\Models\Followup::with(['lead.contact', 'lead.pipeline', 'stage'])
+        $query = \App\Models\Followup::with(['lead.contact.phones', 'lead.pipeline', 'lead.assignee:id,name', 'assignee:id,name', 'stage'])
             ->whereDate('followup_date', $today);
 
         if ($type) {
@@ -188,6 +188,14 @@ class FollowUpController extends Controller
             'status' => $status,
             'badge' => $badge,
             'priority' => $f->priority ?? ($lead->priority ?? null),
+            // Who it is for, and whether a rule booked it (app/CallFollowups).
+            'assignee_name' => ($f->assignee ?? ($lead ? $lead->assignee : null))->name ?? null,
+            'assign_reason' => $f->assign_reason,
+            'auto' => in_array($f->source, [\App\Models\Followup::SOURCE_RULE, \App\Models\Followup::SOURCE_RETRY], true),
+            'attempt_no' => $f->attempt_no,
+            // For a WhatsApp follow-up: the text to send (rule-made ones only) and the number to send it to.
+            'message' => $f->whatsappMessage(),
+            'phone' => $f->type === 'whatsapp' ? $lead?->contact?->phones->first()?->phone : null,
             'lead_value' => $lead->value ?? 0,
             'initials' => collect(explode(' ', trim($contactName)))
             ->filter()
@@ -262,54 +270,16 @@ class FollowUpController extends Controller
 
     public function complete(Request $request, Followup $followup)
     {
-        $hasNextDate = !empty($request->next_followup_date);
+        // A next date reschedules (a new follow-up is booked); without one the follow-up is completed.
+        $nextDate = !empty($request->next_followup_date) ? \Carbon\Carbon::parse($request->next_followup_date) : null;
 
-        // If a next date is supplied, the original followup is effectively
-        // rescheduled (a new one will be created below). Otherwise, it is completed.
-        $followup->update([
-            'status'       => $hasNextDate ? 'rescheduled' : 'completed',
-            'completed_at' => now(),
-            'description'  => $request->result ?: $followup->description,
-        ]);
-
-        // Store the report outcome. channel/reported_at are denormalised off the
-        // followup so this row reads the same as a manually logged report.
-        FollowupReport::create([
-            'followup_id' => $followup->id,
-            'lead_id' => $followup->lead_id,
-            'outcome_type' => $request->followup_type, // The dynamic outcome selected in UI
-            'channel' => $followup->type,
-            'source' => FollowupReport::SOURCE_FOLLOWUP,
-            'report_note' => $request->result,
-            'reported_at' => now(),
-            'created_by' => auth()->id(),
-        ]);
-
-        // If a next date is provided, create a new followup
-        if ($hasNextDate) {
-            $nextDate = \Carbon\Carbon::parse($request->next_followup_date);
-            Followup::create([
-                'lead_id' => $followup->lead_id,
-                'title' => $followup->title,
-                'description' => $followup->description,
-                'ai_notes' => $followup->ai_notes,
-                'type' => $followup->type,
-                'followup_date' => $nextDate,
-                'status' => $nextDate->isToday() ? 'in_progress' : 'pending',
-                'parent_followup_id' => $followup->id,
-                'created_by' => auth()->id(),
-                'stage_id' => $followup->stage_id,
-            ]);
-        }
-
-        LeadHistory::create([
-            'lead_id' => $followup->lead_id,
-            'user_id' => auth()->id(),
-            'action' => 'Follow-up Completed',
-            'description' => "Follow-up completed: " . ($followup->title ?: $followup->type) . " - Outcome: " . ($request->followup_type ?: 'None') . " - Result: " . ($request->result ?: 'No result added')
-        ]);
-
-        event(new FollowupCompleted($followup, $request->followup_type));
+        app(\App\Services\FollowupCompletion::class)->complete(
+            $followup,
+            $request->followup_type,
+            $request->result,
+            $nextDate,
+            auth()->id()
+        );
 
         return response()->json(['success' => true]);
     }
@@ -336,20 +306,7 @@ class FollowUpController extends Controller
             'completed_at' => now(),
         ]);
 
-        $new = Followup::create([
-            'lead_id'            => $followup->lead_id,
-            'stage_id'           => $followup->stage_id,
-            'type'               => $followup->type,
-            'followup_date'      => $newDate,
-            'title'              => $followup->title,
-            'description'        => $followup->description,
-            'ai_notes'           => $followup->ai_notes,
-            'link'               => $followup->link,
-            'priority'           => $followup->priority,
-            'status'             => $newDate->isToday() ? 'in_progress' : 'pending',
-            'parent_followup_id' => $followup->id,
-            'created_by'         => auth()->id(),
-        ]);
+        $new = app(\App\Services\FollowupCompletion::class)->bookNext($followup, $newDate, auth()->id());
 
         LeadHistory::create([
             'lead_id'     => $followup->lead_id,
@@ -473,6 +430,7 @@ class FollowUpController extends Controller
         foreach ($settings as $setting) {
             $leads = \App\Models\Lead::where('stage_id', $setting->stage_id)->pluck('id');
             \App\Models\Followup::whereIn('lead_id', $leads)
+                ->stageLadder()
                 ->where('type', 'call')
                 ->whereIn('status', ['pending', 'in_progress'])
                 ->delete();
@@ -586,6 +544,7 @@ class FollowUpController extends Controller
         foreach ($settings as $setting) {
             $leads = \App\Models\Lead::where('stage_id', $setting->stage_id)->pluck('id');
             \App\Models\Followup::whereIn('lead_id', $leads)
+                ->stageLadder()
                 ->where('type', 'whatsapp')
                 ->whereIn('status', ['pending', 'in_progress'])
                 ->delete();
