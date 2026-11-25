@@ -236,6 +236,12 @@
         gap: 6px;
         line-height: 1.3;
     }
+    .fup-call-btn {
+        margin-top: 6px; padding: 3px 10px; font-size: 12px; font-weight: 600; border-radius: 6px;
+        border: 1px solid #0F766E; background: transparent; color: #0F766E; cursor: pointer;
+    }
+    .fup-call-btn:hover { background: #0F766E; color: #fff; }
+    .fup-call-btn:disabled { opacity: .6; cursor: default; }
     .fup-card-desc {
         font-size: 0.64rem;
         color: var(--fup-muted);
@@ -444,19 +450,25 @@
             var params = [];
             if (f.pipeline_id) params.push('pipeline_id=' + encodeURIComponent(f.pipeline_id));
             if (f.lead_id)     params.push('lead_id='     + encodeURIComponent(f.lead_id));
+            // open_tab=upcoming: the lead opens on its follow-ups tab (what the dashboard's follow-up links do too)
+            if (f.lead_id)     params.push('open_tab=upcoming');
             var href = f.url || (FUP_PIPELINE_URL + (params.length ? '?' + params.join('&') : ''));
 
             var priorityColor = PRIORITY_COLORS[f.priority] || '#8a8fa3';
             var priorityLabel = f.priority ? f.priority.replace(/_/g, ' ') : '';
 
+            var whoLine = [f.time, f.assignee_name ? 'For ' + f.assignee_name : '', f.auto ? ('Auto' + (f.attempt_no > 1 ? ', attempt ' + f.attempt_no : '')) : ''].filter(Boolean).join(' · ');
+
             return ''
-                + '<a href="' + href + '" class="fup-lead-card" data-lead-id="' + escapeHtml(f.lead_id) + '">'
+                + '<a href="' + href + '" class="fup-lead-card" data-lead-id="' + escapeHtml(f.lead_id) + '"' + (f.assign_reason ? ' title="' + escapeHtml(f.assign_reason) + '"' : '') + '>'
                 +   '<div class="fup-priority-ribbon" style="background-color:' + priorityColor + ';"></div>'
                 +   '<div class="fup-card-top">'
                 +     '<span class="fup-card-contact">' + escapeHtml(f.contact_name || f.lead_title || 'Lead') + '</span>'
                 +     '<span class="fup-card-priority" style="color:' + priorityColor + ';">' + escapeHtml(priorityLabel) + '</span>'
                 +   '</div>'
                 +   '<div class="fup-card-title">' + escapeHtml(f.title || 'Follow-up') + '</div>'
+                +   (whoLine ? '<div class="fup-card-desc">' + escapeHtml(whoLine) + '</div>' : '')
+                +   (f.type === 'call' ? '<button type="button" class="fup-call-btn" data-followup-id="' + escapeHtml(f.id) + '" title="Call from my phone">Call from my phone</button>' : '')
                 +   '<div class="fup-card-meta">'
                 +     '<span class="fup-card-desc">' + escapeHtml(f.description || '') + '</span>'
                 +     '<span class="fup-card-value">₹' + escapeHtml(String(f.lead_value || 0)) + '</span>'
@@ -467,12 +479,34 @@
         $body.innerHTML = html;
     }
 
+    // "Call from my phone": Telecaller starts the call on the signed-in person's own phone.
+    $body.addEventListener('click', function (e) {
+        var btn = e.target.closest ? e.target.closest('.fup-call-btn') : null;
+        if (!btn) return;
+        e.preventDefault(); e.stopPropagation();
+        var label = btn.textContent;
+        btn.disabled = true; btn.textContent = 'Sending…';
+        fetch('{{ url('call-followup-dial') }}/' + encodeURIComponent(btn.dataset.followupId), {
+            method: 'POST',
+            headers: { 'Accept': 'application/json', 'X-CSRF-TOKEN': '{{ csrf_token() }}' }
+        }).then(function (r) { return r.json().catch(function () { return { message: 'Could not start the call.' }; }); })
+          .then(function (d) {
+              btn.textContent = d.message || (d.success ? 'Sent' : 'Could not start the call.');
+              setTimeout(function () { btn.disabled = false; btn.textContent = label; }, 6000);
+          })
+          .catch(function () {
+              btn.textContent = 'Could not reach SetuCRM.';
+              setTimeout(function () { btn.disabled = false; btn.textContent = label; }, 4000);
+          });
+    });
+
     function applyFilter() {
         var q = ($search.value || '').trim().toLowerCase();
         if (!q) { render(followupsCache); return; }
         var filtered = followupsCache.filter(function (f) {
             return (
                 (f.contact_name || '').toLowerCase().indexOf(q) !== -1 ||
+                (f.assignee_name || '').toLowerCase().indexOf(q) !== -1 ||
                 (f.lead_title   || '').toLowerCase().indexOf(q) !== -1 ||
                 (f.title        || '').toLowerCase().indexOf(q) !== -1 ||
                 (f.description  || '').toLowerCase().indexOf(q) !== -1 ||

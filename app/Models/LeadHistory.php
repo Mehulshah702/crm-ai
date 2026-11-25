@@ -16,6 +16,11 @@ class LeadHistory extends Model
         static::saved(function (LeadHistory $history) {
             \App\Services\CallFollowupAutoCloser::fromHistory($history);
         });
+
+        // A call that was not answered books the next attempt (app/CallFollowups).
+        static::saved(function (LeadHistory $history) {
+            \App\CallFollowups\Services\Planner::fromHistory($history);
+        });
     }
 
     public function lead()

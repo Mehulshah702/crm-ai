@@ -2,6 +2,7 @@
 
 namespace App\Telecaller\Services;
 
+use App\CallFollowups\Telecaller\Pusher;
 use App\Events\LeadStageChanged;
 use App\Models\CallReport;
 use App\Models\Contact;
@@ -9,6 +10,7 @@ use App\Models\ContactCompany;
 use App\Models\ContactCompanyEmail;
 use App\Models\ContactCompanyPhone;
 use App\Models\Followup;
+use App\Models\FollowupReport;
 use App\Models\Lead;
 use App\Models\LeadHistory;
 use App\Models\Notes;
@@ -396,7 +398,7 @@ class Receiver
 
             return;
         }
-        $followup ??= new Followup(['lead_id' => $lead->id, 'created_by' => $owner?->id]);
+        $followup ??= new Followup(['lead_id' => $lead->id, 'created_by' => $owner?->id, 'source' => Followup::SOURCE_TELECALLER]);
         $followup->fill([
             'stage_id' => $lead->stage_id, 'type' => 'call', 'followup_date' => $due,
             'title' => 'Follow up: '.($this->clean($l['name'] ?? null) ?? $lead->title),
@@ -464,6 +466,11 @@ class Receiver
         if (! is_array($t) || empty($t['id'])) {
             throw new Refusal('The event has no scheduled call.');
         }
+        // A call follow-up that SetuCRM sent to Telecaller (app/CallFollowups): a change made there to it,
+        // not a new scheduled call.
+        if (($t['source'] ?? null) === 'setucrm' && ! empty($t['external_id'])) {
+            return $this->pushedFollowup($t, $deleted);
+        }
         $link = TelecallerLink::lookup('task', $t['id']);
         $followup = $link?->followup_id ? Followup::find($link->followup_id) : null;
         $status = $deleted ? 'cancelled' : ($t['status']['key'] ?? 'pending');
@@ -491,7 +498,7 @@ class Receiver
         $due = $this->time($t['due_at'] ?? null) ?? now();
         $creator = Workspace::user($this->admin->id, $t['created_by'] ?? null) ?? Workspace::user($this->admin->id, $t['assigned_to'] ?? null);
         $assignee = $t['assigned_to']['name'] ?? null;
-        $followup ??= new Followup(['lead_id' => $lead->id, 'created_by' => $creator?->id]);
+        $followup ??= new Followup(['lead_id' => $lead->id, 'created_by' => $creator?->id, 'source' => Followup::SOURCE_TELECALLER]);
         $followup->fill([
             'stage_id' => $followup->stage_id ?: $lead->stage_id,
             'type' => 'call',
@@ -511,6 +518,76 @@ class Receiver
         $this->notes[] = 'Scheduled call #'.$t['id'].' → follow-up #'.$followup->id.' ('.$followup->status.') on lead #'.$lead->id.'.';
 
         return 'processed';
+    }
+
+    /**
+     * Telecaller changed a call follow-up that SetuCRM sent it: done, cancelled, reopened, a new time or
+     * a different representative. The follow-up keeps its title, priority and reason; whichever side
+     * changed it last wins, so an older Telecaller event does not undo a newer SetuCRM change. The
+     * change is not pushed straight back to Telecaller.
+     */
+    private function pushedFollowup(array $t, bool $deleted): string
+    {
+        $followup = Followup::find((int) $t['external_id']);
+        $lead = $followup ? Lead::withoutGlobalScopes()->withTrashed()->where('admin_id', $this->admin->id)->find($followup->lead_id) : null;
+        if (! $followup || ! $lead) {
+            return $this->ignored('Follow-up #'.$t['external_id'].' is not in this SetuCRM workspace.');
+        }
+        $remoteUpdated = $this->time($t['updated_at'] ?? null);
+        if ($remoteUpdated && $followup->updated_at && $remoteUpdated->lt($followup->updated_at)) {
+            $this->leadId = $lead->id;
+
+            return $this->ignored('Older than the change SetuCRM made to follow-up #'.$followup->id.'.');
+        }
+
+        $status = $deleted ? 'cancelled' : ($t['status']['key'] ?? 'pending');
+        $due = $this->time($t['due_at'] ?? null);
+        $who = Workspace::user($this->admin->id, $t['assigned_to'] ?? null);
+        $changes = [];
+
+        if ($due && ! $due->equalTo($followup->followup_date)) {
+            $changes['followup_date'] = $due;
+        }
+        $open = in_array($followup->status, Followup::OPEN, true);
+        if ($status === 'done' && $followup->status !== 'completed') {
+            $changes += ['status' => 'completed', 'completed_at' => $this->time($t['completed_at'] ?? null) ?? now()];
+        } elseif ($status === 'cancelled' && ($open || $followup->status === 'missed')) {
+            $changes['status'] = 'cancelled';
+        } elseif ($status === 'pending' && ! $open) {
+            $changes += ['status' => $this->openStatus($due ?? Carbon::parse($followup->followup_date)), 'completed_at' => null];
+        } elseif ($status === 'pending' && isset($changes['followup_date'])) {
+            $changes['status'] = $this->openStatus($due);
+        }
+        // Only a representative Telecaller can name moves it. "Nobody" there may just mean SetuCRM's
+        // person has no Telecaller account, so it never clears the assignee.
+        $current = (int) ($followup->assigned_to ?: $lead->assigned_to);
+        if ($who && (int) $who->id !== $current) {
+            $changes += ['assigned_to' => $who->id, 'assigned_by' => 'manager', 'assign_reason' => 'Reassigned to '.$who->name.' in Telecaller.'];
+        }
+
+        if ($changes) {
+            Pusher::muted(function () use ($followup, $changes, $lead, $who, $status) {
+                $followup->update($changes);
+                if (isset($changes['assigned_to']) && ! $lead->assigned_to && \App\CallFollowups\Models\CallFollowupSetting::forAdmin((int) $this->admin->id)->move_lead) {
+                    $lead->forceFill(['assigned_to' => $changes['assigned_to']])->save();
+                }
+                if (($changes['status'] ?? null) === 'completed') {
+                    $whatsapp = $followup->type === 'whatsapp';
+                    FollowupReport::create([
+                        'followup_id' => $followup->id, 'lead_id' => $followup->lead_id, 'outcome_type' => 'Completed in Telecaller',
+                        'channel' => $whatsapp ? 'whatsapp' : 'call', 'source' => FollowupReport::SOURCE_FOLLOWUP,
+                        'report_note' => $whatsapp ? 'Marked as sent in the Telecaller app.' : 'Marked done in the Telecaller app.',
+                        'reported_at' => now(), 'created_by' => $who?->id,
+                    ]);
+                }
+            });
+        }
+        $this->leadId = $lead->id;
+        $this->notes[] = $changes
+            ? 'Follow-up #'.$followup->id.' changed in Telecaller ('.implode(', ', array_keys($changes)).').'
+            : 'Follow-up #'.$followup->id.' already matches Telecaller.';
+
+        return $changes ? 'processed' : 'ignored';
     }
 
     // ------------------------------------------------------------------------- leads and stages

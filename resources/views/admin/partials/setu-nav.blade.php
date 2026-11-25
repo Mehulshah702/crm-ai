@@ -261,6 +261,9 @@
                         @can('lead.view')
                         <li class="menu-item" data-menu-item="automation.manualcalls"><a class="menu-link {{ $is('admin.followup.manual*') ? 'active' : '' }}" href="{{ route('admin.followup.manual.index') }}"><i class="fi fi-rr-phone-plus"></i><span class="menu-label">Manual call follow-ups</span></a></li>
                         @endcan
+                        @if ($has('callfollowups.index') && $pc('followup.rules.manage'))
+                        <li class="menu-item" data-menu-item="automation.autocalls"><a class="menu-link {{ $is('callfollowups.*') ? 'active' : '' }}" href="{{ route('callfollowups.index') }}"><i class="fi fi-rr-bolt"></i><span class="menu-label">Auto follow-ups</span></a></li>
+                        @endif
                         @canany(['role.view', 'user.view'])
                         <li class="menu-item" data-menu-item="automation.callsetup"><a class="menu-link {{ $is('admin.followup.setup*') ? 'active' : '' }}" href="{{ route('admin.followup.setup') }}"><i class="fi fi-rr-settings-sliders"></i><span class="menu-label">Default follow-ups</span></a></li>
                         <li class="menu-item" data-menu-item="automation.reporttypes"><a class="menu-link {{ $is('admin.followup.type*') ? 'active' : '' }}" href="{{ route('admin.followup.type') }}"><i class="fi fi-rr-list-check"></i><span class="menu-label">Call report types</span></a></li>

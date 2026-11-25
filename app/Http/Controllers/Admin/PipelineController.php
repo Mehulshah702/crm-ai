@@ -1685,6 +1685,7 @@ class PipelineController extends Controller
             $childLeadIds = \App\Models\Lead::where('stage_id', $childStage->id)->pluck('id');
             if ($childLeadIds->isNotEmpty()) {
                 \App\Models\Followup::whereIn('lead_id', $childLeadIds)
+                    ->stageLadder()
                     ->where('type', $type)
                     ->whereIn('status', ['pending', 'in_progress'])
                     ->delete();
@@ -1724,6 +1725,7 @@ class PipelineController extends Controller
             $leadIds = \App\Models\Lead::where('stage_id', $stage->id)->pluck('id');
             if ($leadIds->isNotEmpty()) {
                 \App\Models\Followup::whereIn('lead_id', $leadIds)
+                    ->stageLadder()
                     ->where('type', $type)
                     ->whereIn('status', ['pending', 'in_progress'])
                     ->delete();

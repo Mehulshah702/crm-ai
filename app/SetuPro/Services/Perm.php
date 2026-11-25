@@ -32,6 +32,7 @@ class Perm
         'whatsapp_lite.groups' => ['WhatsApp groups: see and message the groups you are in', ['Admin', 'Manager', 'Employee']],
         'whatsapp_lite.groups_manage' => ['WhatsApp groups: company settings, posting number, any group', ['Admin']],
         'lead_shares.manage' => ['Share leads with colleagues and remove shares', ['Admin', 'Manager', 'Employee']],
+        'followup.rules.manage' => ['Auto call follow-ups: rules, who gets them, pinned customers', ['Admin', 'Manager']],
     ];
 
     public static function allows(string $perm, $user = null): bool

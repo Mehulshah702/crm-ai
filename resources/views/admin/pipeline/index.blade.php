@@ -5334,7 +5334,7 @@
                 });
             });
 
-            /*  Highlight Lead from URL  */
+            /*  Open the lead named in the URL  */
             var urlParams = new URLSearchParams(window.location.search);
             var leadIdParam = urlParams.get('lead_id');
             var openTabParam = urlParams.get('open_tab');
@@ -5347,16 +5347,21 @@
                     if ($targetRow.length) {
                         $targetRow[0].scrollIntoView({ behavior: 'smooth', block: 'center' });
                     }
-                    // Auto-open the lead panel when open_tab is specified (e.g. from reminder popup)
-                    if (openTabParam && typeof window.openLeadPanel === 'function') {
-                        var stageId   = $targetCard.data('stage-id')   || $targetRow.data('stage-id');
-                        var stageName = $targetCard.data('stage-name') || $targetRow.data('stage-name');
+                    // A link to a lead (a follow-up or reminder card, a notification, "Open lead"…) means "show me this
+                    // lead": open its panel, on the tab open_tab names (the timeline when it names none). The lead's card
+                    // does not have to be on the page: a column only renders its first page of leads, and the panel loads
+                    // the lead by id and takes its stage from the server.
+                    if (typeof window.openLeadPanel === 'function') {
+                        var stageId   = $targetCard.data('stage-id')   || $targetRow.data('stage-id')   || null;
+                        var stageName = $targetCard.data('stage-name') || $targetRow.data('stage-name') || '';
                         window.openLeadPanel(stageId, stageName, leadIdParam);
-                        setTimeout(function() {
-                            if (typeof window.switchRightTab === 'function') {
-                                window.switchRightTab(openTabParam);
-                            }
-                        }, 600);
+                        if (openTabParam) {
+                            setTimeout(function() {
+                                if (typeof window.switchRightTab === 'function') {
+                                    window.switchRightTab(openTabParam);
+                                }
+                            }, 600);
+                        }
                     }
                 }, 600);
             }

@@ -222,6 +222,14 @@
         flex-shrink: 0;
         line-height: 1.5;
     }
+    .wfup-wa-actions { display: flex; gap: 6px; margin-top: 6px; flex-wrap: wrap; }
+    .wfup-wa-btn {
+        padding: 3px 10px; font-size: 12px; font-weight: 600; border-radius: 6px;
+        border: 1px solid #128C7E; background: transparent; color: #128C7E; cursor: pointer;
+    }
+    .wfup-wa-btn:hover { background: #128C7E; color: #fff; }
+    .wfup-wa-btn:disabled { opacity: .6; cursor: default; }
+    .wfup-card-message { font-size: 0.68rem; font-style: italic; color: #5b6275; margin-top: 4px; white-space: normal; }
     .wfup-card-title {
         font-size: 0.7rem;
         font-weight: 600;
@@ -432,19 +440,29 @@
             var params = [];
             if (f.pipeline_id) params.push('pipeline_id=' + encodeURIComponent(f.pipeline_id));
             if (f.lead_id)     params.push('lead_id='     + encodeURIComponent(f.lead_id));
+            if (f.lead_id)     params.push('open_tab=upcoming');   // the lead opens on its follow-ups tab
             var href = WFUP_PIPELINE_URL + (params.length ? '?' + params.join('&') : '');
 
             var priorityColor = PRIORITY_COLORS[f.priority] || '#8a8fa3';
             var priorityLabel = f.priority ? f.priority.replace(/_/g, ' ') : '';
 
+            var whoLine = [f.time, f.assignee_name ? 'For ' + f.assignee_name : '', f.auto ? 'Auto' : ''].filter(Boolean).join(' · ');
+            var web = waLink(f);
+
             return ''
-                + '<a href="' + href + '" class="wfup-lead-card" data-lead-id="' + escapeHtml(f.lead_id) + '">'
+                + '<a href="' + href + '" class="wfup-lead-card" data-lead-id="' + escapeHtml(f.lead_id) + '"' + (f.assign_reason ? ' title="' + escapeHtml(f.assign_reason) + '"' : '') + '>'
                 +   '<div class="wfup-priority-ribbon" style="background-color:' + priorityColor + ';"></div>'
                 +   '<div class="wfup-card-top">'
                 +     '<span class="wfup-card-contact">' + escapeHtml(f.contact_name || f.lead_title || 'Lead') + '</span>'
                 +     '<span class="wfup-card-priority" style="color:' + priorityColor + ';">' + escapeHtml(priorityLabel) + '</span>'
                 +   '</div>'
                 +   '<div class="wfup-card-title">' + escapeHtml(f.title || 'WhatsApp Follow-up') + '</div>'
+                +   (whoLine ? '<div class="wfup-card-desc">' + escapeHtml(whoLine) + '</div>' : '')
+                +   (f.message ? '<div class="wfup-card-message">“' + escapeHtml(f.message) + '”</div>' : '')
+                +   '<div class="wfup-wa-actions">'
+                +     '<button type="button" class="wfup-wa-btn wfup-phone-btn" data-followup-id="' + escapeHtml(f.id) + '" title="Opens WhatsApp on your phone with the message filled in">WhatsApp from my phone</button>'
+                +     (web ? '<button type="button" class="wfup-wa-btn wfup-web-btn" data-url="' + escapeHtml(web) + '" title="Open the chat in WhatsApp Web">WhatsApp Web</button>' : '')
+                +   '</div>'
                 +   '<div class="wfup-card-meta">'
                 +     '<span class="wfup-card-desc">' + escapeHtml(f.description || '') + '</span>'
                 +     '<span class="wfup-card-value">₹' + escapeHtml(String(f.lead_value || 0)) + '</span>'
@@ -454,6 +472,43 @@
 
         $body.innerHTML = html;
     }
+
+    // https://wa.me/<number with country code>?text=<message>. A bare 10-digit Indian number gets 91 in front.
+    function waLink(f) {
+        var d = String(f.phone || '').replace(/\D+/g, '');
+        if (d.length === 11 && d.charAt(0) === '0') d = d.slice(1);
+        if (d.length === 10) d = '91' + d;
+        if (d.length < 8) return '';
+        return 'https://wa.me/' + d + (f.message ? '?text=' + encodeURIComponent(f.message) : '');
+    }
+
+    // The two buttons on a card. Neither should follow the card's link to the lead.
+    $body.addEventListener('click', function (e) {
+        var web = e.target.closest ? e.target.closest('.wfup-web-btn') : null;
+        if (web) {
+            e.preventDefault(); e.stopPropagation();
+            window.open(web.dataset.url, '_blank', 'noopener');
+            return;
+        }
+        var btn = e.target.closest ? e.target.closest('.wfup-phone-btn') : null;
+        if (!btn) return;
+        e.preventDefault(); e.stopPropagation();
+        // Telecaller opens WhatsApp on the signed-in person's own phone, with the message filled in.
+        var label = btn.textContent;
+        btn.disabled = true; btn.textContent = 'Sending…';
+        fetch('{{ url('call-followup-dial') }}/' + encodeURIComponent(btn.dataset.followupId), {
+            method: 'POST',
+            headers: { 'Accept': 'application/json', 'X-CSRF-TOKEN': '{{ csrf_token() }}' }
+        }).then(function (r) { return r.json().catch(function () { return { message: 'Could not open WhatsApp.' }; }); })
+          .then(function (d) {
+              btn.textContent = d.message || (d.success ? 'Sent' : 'Could not open WhatsApp.');
+              setTimeout(function () { btn.disabled = false; btn.textContent = label; }, 6000);
+          })
+          .catch(function () {
+              btn.textContent = 'Could not reach SetuCRM.';
+              setTimeout(function () { btn.disabled = false; btn.textContent = label; }, 4000);
+          });
+    });
 
     function applyFilter() {
         var q = ($search.value || '').trim().toLowerCase();

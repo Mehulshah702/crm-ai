@@ -21,6 +21,8 @@ class EventServiceProvider extends ServiceProvider
         \App\Events\LeadStageChanged::class => [
             \App\Listeners\HandleLeadStageChange::class,
             \App\Listeners\EvaluateStageChangeRules::class,
+            // After the two above: they cancel the old stage's follow-ups, this books the new stage's.
+            \App\CallFollowups\PlanOnStageChange::class,
         ],
         \App\Events\ContactDatasourceStageChanged::class => [
             \App\Listeners\EvaluateDatasourceStageChangeRules::class,
