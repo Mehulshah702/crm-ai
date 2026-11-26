@@ -212,10 +212,12 @@ class FollowUpController extends Controller
             'message' => $f->whatsappMessage(),
             'phone' => $f->type === 'whatsapp' ? $lead?->contact?->phones->first()?->phone : null,
             'lead_value' => $lead->value ?? 0,
+            // mb_*: a name that starts with a Hindi / Gujarati letter or an emoji is several bytes long, and cutting
+            // it with substr() leaves invalid UTF-8, which makes json_encode (and so the whole list) fail.
             'initials' => collect(explode(' ', trim($contactName)))
             ->filter()
             ->take(2)
-            ->map(fn($p) => strtoupper(substr($p, 0, 1)))
+            ->map(fn($p) => mb_strtoupper(mb_substr($p, 0, 1)))
             ->implode(''),
             ];
         })
