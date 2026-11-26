@@ -3639,7 +3639,7 @@
         .lead-ai-toggle.is-on .lead-ai-switch { background:#22c55e; }
         .lead-ai-toggle.is-on .lead-ai-switch span { left:14px; }
         .lead-ai-toggle:not(.is-on) { opacity:.85; }
-        .lead-ai-toggle:not(.is-on) .lead-ai-label { text-decoration:line-through; }
+        .lead-ai-toggle:not(.is-on) { border-color:#f5a623; }
         .lead-ai-toggle[disabled] { opacity:.5; cursor:wait; }
         #leadPipelineRow.lx-pipeline-changed .select2-selection { border-color: var(--bs-warning) !important; box-shadow: 0 0 0 .15rem rgba(255,193,7,.25); }
         .lx-aic-sub { font-size:.75rem; font-weight:700; margin:.35rem 0 .15rem; }
@@ -5229,7 +5229,9 @@
             b.classList.toggle('is-on', !!on);
             b.setAttribute('aria-checked', on ? 'true' : 'false');
             b.title = on ? 'AI is ON for this lead — click to switch it off'
-                         : 'AI is OFF for this lead (no AI replies, Setu AI or AI agents) — click to switch it on';
+                         : 'AI is OFF for this lead: read-only. AI can read and summarise it and update the CRM, but writes no customer messages and sends no replies. Click to switch it on.';
+            var label = b.querySelector('.lead-ai-label');
+            if (label) label.textContent = on ? 'AI' : 'AI off · read-only';
         }
         window.renderLeadAi = renderLeadAi;
 

@@ -80,6 +80,7 @@ class SendWhatsappReplyJob implements ShouldQueue
 
         // An AI reply queued before someone switched AI off for the lead is dropped.
         if ($log->matched_by === 'ai' && !\App\Services\LeadAi::enabled($log->lead_id ? (int) $log->lead_id : null)) {
+            \App\Services\LeadAi::logBlocked((int) $log->lead_id, 'AI blocked: queued AI auto-reply dropped because AI is off for this lead', ['source' => 'reply_job'], 30);
             $this->skip($log, 'ai_off_for_lead');
             return;
         }

@@ -136,7 +136,28 @@ class McpToolRegistry
             $modules[] = $this->def($name, $tool['description'], $tool['schema']);
         }
 
-        return [...$this->builtInDefinitions(), ...$modules];
+        return array_map(fn (array $tool) => $this->withHumanConfirmed($tool), [...$this->builtInDefinitions(), ...$modules]);
+    }
+
+    /**
+     * Tools that message a customer take human_confirmed. When AI is switched off for the lead, the call is refused
+     * unless a person dictated the text (or asked for the action); see LeadAi::mcpRefusal.
+     */
+    private function withHumanConfirmed(array $tool): array
+    {
+        if (! in_array($tool['name'], [...\App\Services\LeadAi::MCP_MESSAGE_TOOLS, ...\App\Services\LeadAi::MCP_MULTI_LEAD_TOOLS], true)) {
+            return $tool;
+        }
+
+        $properties = (array) ($tool['inputSchema']['properties'] ?? []);
+        $properties[\App\Services\LeadAi::CONFIRM_ARG] = [
+            'type'        => 'boolean',
+            'description' => 'Only matters for a lead whose AI switch is OFF. Set true ONLY when a person (the admin or employee talking to you) dictated this exact message text or explicitly asked for this exact action. Never set it for text you composed or an action you chose yourself. Without it the call is refused for such a lead.',
+        ];
+        $tool['inputSchema']['properties'] = $properties;
+        $tool['description'] .= ' If AI is switched off for the lead (get_lead_ai / ai_enabled: false) you may not write the message yourself: send only text a person gave you, with human_confirmed: true.';
+
+        return $tool;
     }
 
     /**
@@ -901,8 +922,11 @@ class McpToolRegistry
         }
         unset($args['admin_email']);
 
-        // A lead whose AI switch is off is left to people: AI agents may read it but not message or change it.
-        if ($refusal = \App\Services\LeadAi::mcpRefusal($name, $args)) {
+        // A lead whose AI switch is off is read-only for AI: agents may read it and update the CRM, but may not
+        // write to the customer themselves. A person's own message goes through with human_confirmed.
+        $humanConfirmed = filter_var($args[\App\Services\LeadAi::CONFIRM_ARG] ?? false, FILTER_VALIDATE_BOOLEAN);
+        unset($args[\App\Services\LeadAi::CONFIRM_ARG]);
+        if ($refusal = \App\Services\LeadAi::mcpRefusal($name, $args, $admin, $humanConfirmed)) {
             throw new McpToolException($refusal);
         }
 

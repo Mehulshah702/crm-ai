@@ -180,8 +180,11 @@ class ProController extends Controller
     {
         $d = $request->validate(['lead_id' => 'required|integer', 'goal' => 'nullable|string|max:300']);
         abort_unless(Pro::canSee($d['lead_id']), 403);
+        // AI switched off for the lead: AI writes no reply for this customer (the employee types their own).
         if (! \App\Services\LeadAi::enabled((int) $d['lead_id'])) {
-            return response()->json(['error' => 'AI is switched off for this lead (AI toggle in the lead panel).'], 422);
+            \App\Services\LeadAi::logBlocked((int) $d['lead_id'], 'AI blocked: no reply was drafted because AI is off for this lead', ['source' => 'ai_reply'], 10);
+
+            return response()->json(['error' => 'AI is switched off for this lead, so it will not write a reply. Type your own message, or switch AI on with the toggle in the lead panel.'], 422);
         }
         if (! Ai::ready()) {
             return response()->json(['error' => Ai::whyNotReady()], 422);

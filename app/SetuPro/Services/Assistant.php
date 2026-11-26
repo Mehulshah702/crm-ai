@@ -22,12 +22,17 @@ class Assistant
         if ($leadId && ! Pro::canSee($leadId, $user)) {
             $leadId = null;
         }
-        abort_if($leadId && ! \App\Services\LeadAi::enabled($leadId), 422, 'AI is switched off for this lead. Switch it on with the AI toggle in the lead panel.');
+        // AI switched off for the open lead: it still answers and summarises (read-only), see cleanActions.
+        $readOnly = $leadId && ! \App\Services\LeadAi::enabled($leadId);
         $context = self::context($user, $question, $leadId);
         $history = DB::table('setu_ai_messages')->where('user_id', $user->id)->where('lead_id', $leadId)
             ->where('created_at', '>=', now()->subHours(6))->orderByDesc('id')->limit(8)->get()->reverse();
 
         $messages = [['role' => 'system', 'content' => self::system($user)], ['role' => 'system', 'content' => "CRM SNAPSHOT\n".$context]];
+        if ($readOnly) {
+            $messages[] = ['role' => 'system', 'content' => 'AI is switched OFF for the open lead (a person made it read-only for AI). Answer questions and summarise only. '
+                .'Return an empty actions list and do not write a WhatsApp message or reply for this customer.'];
+        }
         foreach ($history as $h) {
             $messages[] = ['role' => $h->role, 'content' => mb_substr($h->content, 0, 2000)];
         }
@@ -35,7 +40,7 @@ class Assistant
 
         $out = Ai::json($messages);
         $reply = trim((string) ($out['reply'] ?? ''));
-        $actions = self::cleanActions((array) ($out['actions'] ?? []), $user);
+        $actions = $readOnly ? [] : self::cleanActions((array) ($out['actions'] ?? []), $user);
 
         $now = now();
         DB::table('setu_ai_messages')->insert([
@@ -43,7 +48,7 @@ class Assistant
             ['admin_id' => $adminId, 'user_id' => $user->id, 'lead_id' => $leadId, 'role' => 'assistant', 'content' => $reply, 'actions' => json_encode($actions), 'created_at' => $now, 'updated_at' => $now],
         ]);
 
-        return ['reply' => $reply !== '' ? $reply : 'I could not form an answer. Try asking in another way.', 'actions' => $actions];
+        return ['reply' => $reply !== '' ? $reply : 'I could not form an answer. Try asking in another way.', 'actions' => $actions, 'read_only' => (bool) $readOnly];
     }
 
     public static function system(User $user): string
@@ -149,9 +154,8 @@ TXT;
         }
         $ids = array_values(array_unique(array_filter($ids, fn ($i) => $i !== $exclude)));
         $ids = Lead::visibleTo($user)->whereIn('id', $ids)->pluck('id')->all();
-        // Leads with AI switched off are never sent to the model.
-        $ids = array_values(array_diff($ids, \App\Services\LeadAi::disabledAmong($ids)));
 
+        // Leads with AI switched off are read like any other; LeadContext marks them read-only and cleanActions drops actions on them.
         return array_slice($ids, 0, 3);
     }
 
@@ -165,6 +169,10 @@ TXT;
             }
             $leadId = (int) $a['lead_id'];
             if (! Pro::canSee($leadId, $user)) {
+                continue;
+            }
+            // AI switched off for the lead: AI suggests nothing on it (answers and summaries only).
+            if (! \App\Services\LeadAi::enabled($leadId)) {
                 continue;
             }
             $a['lead_id'] = $leadId;
@@ -200,10 +208,10 @@ TXT;
     /** Runs a confirmed action. Returns a short result line. */
     public static function run(User $user, array $a): string
     {
+        abort_unless(\App\Services\LeadAi::enabled((int) ($a['lead_id'] ?? 0)), 422, 'AI is switched off for this lead, so AI suggestions are not applied.');
         $a = self::cleanActions([$a], $user)[0] ?? null;
         abort_unless($a, 422, 'This action is not possible for this lead.');
         $leadId = $a['lead_id'];
-        abort_unless(\App\Services\LeadAi::enabled((int) $leadId), 422, 'AI is switched off for this lead, so AI suggestions are not applied.');
         switch ($a['type']) {
             case 'create_task':
                 DB::table('lead_reminders')->insert(['lead_id' => $leadId, 'pipeline_id' => DB::table('leads')->where('id', $leadId)->value('pipeline_id'),
