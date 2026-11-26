@@ -139,7 +139,8 @@
     }
 
     /* ============================================================== AI panel */
-    let aiEl = null, aiLead = null, aiStatus = null;
+    let aiEl = null, aiLead = null, aiStatus = null, aiReadOnly = false;
+    const READONLY_PILL = '<span class="pro-pill is-warm" data-ai-off title="AI is switched off for this lead: Setu AI reads and summarises it, but suggests no actions and writes no messages for the customer.">AI off · read-only</span>';
     async function toggleAi(force, leadId, ask) {
         if (!aiEl) buildAi();
         const show = force !== undefined ? force : aiEl.hidden;
@@ -174,9 +175,12 @@
         aiLead = id || null;
         const ctx = aiEl.querySelector('.pro-ai-ctx');
         const title = aiLead ? ((document.querySelector('#leadPaneHeader .lead-title-input') || {}).value || 'Lead #' + aiLead) : null;
-        ctx.innerHTML = aiLead ? `<span class="pro-pill is-mine">About: ${esc(title)}</span><button type="button" data-ctx-off>Ask about everything instead</button>` : '<span class="pro-pill">All my leads</span>';
+        // The lead panel's AI switch: off = Setu AI only reads, summarises and answers for this lead.
+        const sw = document.getElementById('leadAiToggle');
+        aiReadOnly = !!aiLead && !!sw && sw.style.display !== 'none' && !sw.classList.contains('is-on');
+        ctx.innerHTML = aiLead ? `<span class="pro-pill is-mine">About: ${esc(title)}</span>${aiReadOnly ? READONLY_PILL : ''}<button type="button" data-ctx-off>Ask about everything instead</button>` : '<span class="pro-pill">All my leads</span>';
         const quick = aiLead
-            ? ['Summarise this lead', 'Suggest my next WhatsApp reply', 'What should I do next?', 'What does the customer need?']
+            ? (aiReadOnly ? ['Summarise this lead', 'What does the customer need?', 'What was said on the last call?'] : ['Summarise this lead', 'Suggest my next WhatsApp reply', 'What should I do next?', 'What does the customer need?'])
             : ['Which leads should I call today?', 'Who is waiting for my reply?', 'Show leads not contacted for days', aiStatus && aiStatus.manager ? 'How is my team doing this week?' : 'How am I doing this week?'];
         aiEl.querySelector('.pro-ai-quick').innerHTML = quick.map((q) => `<button type="button" data-q="${esc(q)}">${esc(q)}</button>`).join('');
         const box = aiEl.querySelector('.pro-ai-msgs');
@@ -189,7 +193,8 @@
         if (!box.children.length) intro();
     }
     function intro() {
-        addMsg('assistant', aiLead ? 'I have read this lead\'s whole timeline. Ask me for a summary, the next step, or a reply to the customer.'
+        addMsg('assistant', aiLead ? (aiReadOnly ? 'I have read this lead\'s whole timeline. AI is switched off for it, so I can summarise it and answer questions, but I will not suggest actions or write messages for the customer.'
+            : 'I have read this lead\'s whole timeline. Ask me for a summary, the next step, or a reply to the customer.')
             : 'Hi! I can find leads to call, check who is waiting for a reply, draft WhatsApp messages and give sales advice. What do you need?');
     }
     function addMsg(role, text, actions) {
@@ -223,6 +228,11 @@
         try {
             const d = await post('/pro/ai/ask', { q, lead_id: aiLead });
             wait.remove();
+            if (d.read_only && !aiEl.querySelector('[data-ai-off]')) {   // opened from somewhere without the lead panel's switch
+                aiReadOnly = true;
+                const ctx = aiEl.querySelector('.pro-ai-ctx .pro-pill');
+                if (ctx) ctx.insertAdjacentHTML('afterend', READONLY_PILL);
+            }
             addMsg('assistant', d.reply, d.actions);
         } catch (e) {
             wait.classList.remove('is-wait');

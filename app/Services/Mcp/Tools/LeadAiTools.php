@@ -20,19 +20,22 @@ class LeadAiTools implements ToolModule
 
         return [
             'get_lead_ai' => [
-                'description' => 'Is AI switched on for a lead? When ai_enabled is false a person has taken this lead over: do not message it, write notes or change it (such calls are refused). Check this before acting on a lead.',
+                'description' => 'Is AI switched on for a lead? When ai_enabled is false a person has made this lead read-only for AI: you may read it, summarise it, answer questions about it and update the CRM (notes, follow-ups, stage, fields), but you may NOT write or send customer messages yourself. A WhatsApp message to it goes through only when a person dictated the exact text, with human_confirmed: true on the send tool. Deleting such a lead is refused. Check this before acting on a lead.',
                 'schema' => ['type' => 'object', 'properties' => ['lead_id' => $int('The lead.')], 'required' => ['lead_id']],
                 'handler' => fn (User $admin, array $args) => $this->present($this->lead($admin, $args)),
             ],
             'set_lead_ai' => [
-                'description' => 'Switch AI on or off for one lead (same as the AI toggle in the lead panel). Only do this when a person asks for it.',
+                'description' => 'Switch AI OFF for one lead (same as the AI toggle in the lead panel). Only do this when a person asks for it. Switching AI back ON is refused here: only a person can do that, with the toggle in the lead panel.',
                 'schema' => ['type' => 'object', 'properties' => [
                     'lead_id' => $int('The lead.'),
-                    'enabled' => ['type' => 'boolean', 'description' => 'true = AI on, false = AI off.'],
+                    'enabled' => ['type' => 'boolean', 'description' => 'false = AI off. true is refused (use the AI toggle in the lead panel).'],
                 ], 'required' => ['lead_id', 'enabled']],
                 'handler' => function (User $admin, array $args) {
                     $lead = $this->lead($admin, $args);
-                    LeadAi::set($lead, (bool) $args['enabled'], $admin->id);
+                    if ((bool) $args['enabled']) {
+                        throw new McpToolException('Only a person can switch AI back on: use the AI toggle in the lead panel. An AI agent may not re-enable itself.');
+                    }
+                    LeadAi::set($lead, false, $admin->id);
 
                     return $this->present($lead->fresh());
                 },

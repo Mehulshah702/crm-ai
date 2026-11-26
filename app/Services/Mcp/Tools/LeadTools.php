@@ -500,7 +500,8 @@ class LeadTools
             'title'       => $l->title,
             'status'      => $l->status,
             'priority'    => $l->priority,
-            // false: a person switched AI off for this lead — do not message or change it.
+            // false: a person made this lead read-only for AI — read, summarise and update the CRM, but do not write
+            // or send customer messages yourself (a person's own text goes with human_confirmed: true).
             'ai_enabled'  => (bool) ($l->ai_enabled ?? true),
             'value'       => $l->value,
             'pipeline'    => ['id' => $l->pipeline_id, 'name' => $l->pipeline?->name],

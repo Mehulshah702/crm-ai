@@ -22,10 +22,8 @@ class NudgesCommand extends Command
             if (! Ai::feature('nudges', (int) $u->admin_id)) {
                 continue;
             }
+            // Leads with AI switched off are nudged like the rest: the advice goes to the employee only, nothing is sent to the customer.
             $stale = Insights::staleLeads((int) $u->admin_id, (int) $u->id, (int) config('setupro.nudge_max', 8));
-            // No AI advice about leads whose AI switch is off.
-            $off = \App\Services\LeadAi::disabledAmong(array_column($stale, 'id'));
-            $stale = array_values(array_filter($stale, fn ($l) => ! in_array((int) $l['id'], $off, true)));
             if (! $stale) {
                 continue;
             }

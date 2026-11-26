@@ -125,6 +125,7 @@ class WhatsappReplyAutomationService
                 // AI switched off for this lead in the lead panel: no AI answer.
                 if (! \App\Services\LeadAi::enabled($inbound->lead_id ? (int) $inbound->lead_id : null)) {
                     Log::info("ReplyAutomation: rule #{$automation->id} skipped — AI is off for lead #{$inbound->lead_id}.");
+                    \App\Services\LeadAi::logBlocked((int) $inbound->lead_id, 'AI blocked: AI auto-reply not sent because AI is off for this lead', ['source' => 'reply_automation'], 30);
                     $lastReason = 'ai_off_for_lead';
                     continue;
                 }

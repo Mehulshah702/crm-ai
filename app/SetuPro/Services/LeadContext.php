@@ -87,6 +87,8 @@ class LeadContext
         }
         $lines = [
             "LEAD #{$f['id']}: {$f['title']}",
+            // The AI switch is off: AI reads and summarises this lead, nothing more.
+            ...(\App\Services\LeadAi::enabled($leadId) ? [] : ['AI SWITCH: OFF. A person made this lead read-only for AI: only summarise and answer questions about it; suggest no actions and write no message or reply for this customer.']),
             'Contact: '.($f['contact'] ?: '-').($f['company'] ? ', company '.$f['company'] : '').($f['city'] ? ', '.$f['city'] : ''),
             'Phones: '.(implode(', ', $f['phones']) ?: '-'),
             "Owner: {$f['owner']} | Pipeline: {$f['pipeline']} | Stage: {$f['stage']} (stage_id {$f['stage_id']}) | Status: {$f['status']} | Priority: {$f['priority']}",
