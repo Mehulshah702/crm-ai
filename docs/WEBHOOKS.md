@@ -4,6 +4,10 @@ SetuCRM sends a signed JSON `POST` to a company's own URL a few seconds after
 something happens (new lead, WhatsApp reply, ...). It replaces polling the CRM
 every minute.
 
+> Looking for batching, full records, fair per-company delivery, per-lead order or
+> import summaries? See [webhooks-v2.md](webhooks-v2.md). It is opt-in per webhook;
+> everything on this page stays exactly as it is.
+
 - Each company (admin account, `admin_id`) manages its own URLs under
   **Sidebar → Webhooks**. A company only ever receives its own events.
 - Permissions: `webhook.view`, `webhook.create`, `webhook.edit`,

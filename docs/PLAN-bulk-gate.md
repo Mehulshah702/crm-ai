@@ -523,7 +523,7 @@ Each step is one or more small commits with tests and leaves the suite green.
 | 7 ✅ | Part 2: migrations 2, 4 and 5 (+ `webhook_v2_bulk_batches`), fan-out, scheduler, sender, signing, retries, batch, summary + `bulk.completed` + result file, admin UI | The main v2 feature |
 | 8 ✅ | Part 5: migrations 6 and 7, lane, handlers, MCP/REST tools, throttle, then Step B per path | Biggest behaviour change, so it lands last and behind per-path flags |
 | 9 ✅ | Part 6: migration 8, token bucket, middleware, headers, 429s, super-admin screen, alerts | Observe mode first |
-| 10 | Docs (webhooks-v2, bulk-lane, MCP tools v2, switch-on), CHANGELOG, flag report | Wrap-up |
+| 10 ✅ | Docs (webhooks-v2, bulk-lane, MCP tools v2, switch-on), CHANGELOG, flag report | Wrap-up |
 
 **Test environment:** MariaDB locally (`setu_test` database), because migrations do not run on SQLite. Every step runs the full suite. Some `WebhookDeliveryTest` fixtures already fail on MySQL (missing `contacts.created_by` / `leads.contact_id` in fixtures). I will list them separately and not mask them.
 
