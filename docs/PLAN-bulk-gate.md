@@ -371,6 +371,15 @@ X-Setu-Event / X-Setu-Timestamp / X-Setu-Attempt   (kept, same meaning as today)
 | Bulk WhatsApp / SMS / email | `Origin::run('bulk_action', batch uuid)` | *Start* creates one bulk job referencing the batch instead of N queue jobs. The worker sends 50 recipients per chunk using the existing per-recipient code. `refreshCounts()` keeps the 1.5 s polling UI working. |
 | Bulk stage move / MCP `bulk_update_leads` / `change_leads_pipeline` | `Origin::run('bulk_action', uuid per request)` | More than 200 leads becomes an `update_leads` job, and the response says "queued". Under 200, nothing changes. |
 
+**As built in step 6 (Step A):**
+- Contact import: `ContactImportService::importRows()` runs as one batch (origin `import`) unless a caller already set one (a sheet sync keeps `sheet_sync`); `contact_import_batches.bulk_batch_id` stores it. A revert is one `bulk_action` batch.
+- Telecaller: origin `telecaller_sync` for every event. Events about something older than `TELECALLER_CATCHUP_AFTER_MINUTES` (15) share a per-company batch until `TELECALLER_BATCH_IDLE_SECONDS` (120) of quiet; fresh events have no batch id (they stay live). The time comes from the record (`call.updated_at`, `lead.updated_at`, `note.created_at`, `task.updated_at`), because Telecaller's envelope has none. This is the default I proposed; you did not answer question 2, so both numbers are settings.
+- Callyzer: one request = one batch (`telecaller_sync`).
+- Google Sheet syncs: one stage turn / one sync run = one batch (`sheet_sync`).
+- Screens: route middleware `bulkgate.bulk` on the 12 bulk SMS / WhatsApp / email start, retry and resend routes (batch id = the campaign, e.g. `bulk_whatsapp_batches:42`), the board bulk action, contacts bulk delete and Data Source bulk convert.
+- MCP: the tools in `config('bulkgate.mcp_bulk_tools')` run as one `bulk_action` batch per call.
+- Legacy webhooks: `webhook_deliveries.origin` / `bulk_batch_id` (never sent). With `WEBHOOKS_BULK_QUEUE` set, deliveries with a batch id, and their retries, go to that queue and the scheduler starts `QUEUE_WEBHOOK_BULK_WORKERS` (1) worker for it. Unset: nothing changes.
+
 Step A alone gives every bulk event its origin and batch id. That is enough for summary mode and for the legacy queue split. Step B moves the heavy work itself off the request path.
 
 ### 2.6 Part 6: rate limiting and operations
@@ -489,7 +498,7 @@ Each step is one or more small commits with tests and leaves the suite green.
 | 3 ✅ | Part 1 rest: call.logged, WaLite received/sent/delivered/read/failed and group, raw-SQL sites (`Raw::update` / `Raw::created`) | Completes coverage |
 | 4 ✅ | Part 3: `sync_changes` (REST + MCP), purge command (daily 02:40) | The automation server can stop polling `list_leads` as soon as this lands, which cuts the 99k/day calls |
 | 5 ✅ | Part 4: `get_leads_batch` (`App\BulkGate\Leads\LeadBatch`, reused later by the `read_leads` bulk job) | Independent and quick; replaces N × `get_lead` |
-| 6 | Step A tagging of all bulk paths, plus migrations 3 and 9, plus the legacy `WEBHOOKS_BULK_QUEUE` split | Fixes the jam for existing receivers with zero format change |
+| 6 ✅ | Step A tagging of all bulk paths, plus migrations 3 and 9, plus the legacy `WEBHOOKS_BULK_QUEUE` split | Fixes the jam for existing receivers with zero format change |
 | 7 | Part 2: migrations 2, 4 and 5, fan-out, scheduler, sender, signing, retries, batch, summary + `bulk.completed` + result file, admin UI | The main v2 feature |
 | 8 | Part 5: migrations 6 and 7, lane, handlers, MCP/REST tools, throttle, then Step B per path (imports, telecaller, sheets, bulk messages, bulk moves), one commit each | Biggest behaviour change, so it lands last and behind per-path flags |
 | 9 | Part 6: migration 8, token bucket, middleware, headers, 429s, super-admin screen, alerts | Observe mode first |

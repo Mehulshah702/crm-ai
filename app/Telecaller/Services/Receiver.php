@@ -81,7 +81,8 @@ class Receiver
             throw new Refusal('Telecaller sync is paused in SetuCRM (Integrations → Telecaller sync).', 409);
         }
 
-        $status = DB::transaction(fn () => match ($event) {
+        // Bulk gate: origin telecaller_sync; catch-up (older) events share one bulk batch.
+        $status = \App\BulkGate\Bulk\TelecallerBatch::run((int) $admin->id, $this->envelope, fn () => DB::transaction(fn () => match ($event) {
             'call.created', 'call.updated' => $this->call($data, $event === 'call.created'),
             'call.deleted' => $this->callDeleted($data),
             'lead.created', 'lead.updated' => $this->lead($data, $event === 'lead.created'),
@@ -89,7 +90,7 @@ class Receiver
             'lead.note_added' => $this->noteAdded($data),
             'task.created', 'task.updated', 'task.deleted' => $this->task($data, $event === 'task.deleted'),
             default => throw new Refusal("Unknown event \"{$event}\"."),
-        });
+        }));
 
         return ['status' => $status, 'message' => implode(' ', $this->notes), 'lead_id' => $this->leadId, 'admin_id' => $admin->id];
     }

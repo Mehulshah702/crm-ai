@@ -179,7 +179,8 @@ class GoogleSheetSyncService
         try {
             // Re-read under the lock: the run that held it may have moved
             // last_synced_row on since this model was loaded.
-            return $this->syncLocked($import->refresh(), $seconds);
+            // Bulk gate: one sync run is one bulk batch, origin sheet_sync.
+            return \App\BulkGate\Origin::runBatch(\App\BulkGate\Origin::SHEET_SYNC, fn () => $this->syncLocked($import->refresh(), $seconds));
         } finally {
             $lock->release();
         }

@@ -52,6 +52,12 @@ return [
             'queues' => 'bulk,automation,default',
             'processes' => (int) env('QUEUE_BULK_WORKERS', 1),
         ],
+        // Bulk gate: webhooks made by imports / syncs / bulk actions, kept apart from live
+        // ones. Only runs when WEBHOOKS_BULK_QUEUE is set.
+        'webhooks-bulk' => [
+            'queues' => env('WEBHOOKS_BULK_QUEUE') ?: 'webhooks-bulk',
+            'processes' => env('WEBHOOKS_BULK_QUEUE') ? (int) env('QUEUE_WEBHOOK_BULK_WORKERS', 1) : 0,
+        ],
     ],
 
     /*

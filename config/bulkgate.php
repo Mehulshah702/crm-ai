@@ -54,6 +54,23 @@ return [
     'change_log_cache_store' => env('CHANGE_LOG_CACHE_STORE'),
     'change_log_open_write_stale_seconds' => (int) env('CHANGE_LOG_OPEN_WRITE_STALE_SECONDS', 300),
 
+    // Telecaller sync: an event about something older than this many minutes is "catch-up"
+    // (e.g. "Send older records"), and catch-up events of one company share a bulk batch
+    // until none has arrived for batch_idle_seconds. Fresher events stay live (no batch).
+    'telecaller' => [
+        'catchup_after_minutes' => (int) env('TELECALLER_CATCHUP_AFTER_MINUTES', 15),
+        'batch_idle_seconds' => (int) env('TELECALLER_BATCH_IDLE_SECONDS', 120),
+    ],
+
+    // MCP tools that change many records at once: each call runs as one bulk batch
+    // (origin bulk_action). Imports and sheet syncs tag themselves (origin import / sheet_sync).
+    'mcp_bulk_tools' => [
+        'bulk_update_leads', 'change_leads_pipeline', 'walite_move_whatsapp_leads',
+        'start_bulk_batch', 'resend_bulk_batch', 'retry_failed_bulk_recipients', 'retry_bulk_recipient',
+        'send_bulk_sms', 'send_bulk_whatsapp', 'send_bulk_email',
+        'bulk_delete_contacts', 'delete_contacts', 'convert_datasource_contacts',
+    ],
+
     // Bulk lane limits.
     'bulk_lane' => [
         'chunk_size' => 50,

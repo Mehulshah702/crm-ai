@@ -925,6 +925,11 @@ class McpToolRegistry
         }
         unset($args['admin_email']);
 
+        // Bulk gate: a tool that changes many records at once runs as one bulk batch.
+        if (in_array($name, (array) config('bulkgate.mcp_bulk_tools', []), true) && ! \App\BulkGate\Origin::isBulk()) {
+            return \App\BulkGate\Origin::runBatch(\App\BulkGate\Origin::BULK_ACTION, fn () => $this->call($name, $args, $admin, false));
+        }
+
         // A lead whose AI switch is off is read-only for AI: agents may read it and update the CRM, but may not
         // write to the customer themselves. A person's own message goes through with human_confirmed.
         $humanConfirmed = filter_var($args[\App\Services\LeadAi::CONFIRM_ARG] ?? false, FILTER_VALIDATE_BOOLEAN);

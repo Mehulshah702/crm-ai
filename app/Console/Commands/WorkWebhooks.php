@@ -3,6 +3,7 @@
 namespace App\Console\Commands;
 
 use App\Jobs\SendWebhookJob;
+use App\Services\Webhooks\WebhookDispatcher;
 use App\Models\WebhookDelivery;
 use Illuminate\Console\Command;
 
@@ -34,10 +35,11 @@ class WorkWebhooks extends Command
             })
             ->orderBy('id')
             ->limit($limit)
-            ->pluck('id');
+            ->get(\Illuminate\Support\Facades\Schema::hasColumn('webhook_deliveries', 'bulk_batch_id') ? ['id', 'bulk_batch_id'] : ['id']);
 
-        foreach ($due as $id) {
-            SendWebhookJob::dispatch($id)->onQueue(config('webhooks.queue'));
+        foreach ($due as $row) {
+            // Bulk deliveries retry on the bulk queue too (WEBHOOKS_BULK_QUEUE), when it is set.
+            SendWebhookJob::dispatch($row->id)->onQueue(WebhookDispatcher::queueFor($row->bulk_batch_id ?? null));
         }
 
         if ($stuck || $due->isNotEmpty()) {
