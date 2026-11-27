@@ -62,21 +62,23 @@ class SuperAdminTools
             'create_company' => [
                 'description' => 'Create a company (Super Admin → Company → Add): a new Admin login that owns a fresh, empty tenant. The password is never returned.',
                 'schema'      => $object([
-                    'name'     => $str('Company name.'),
-                    'email'    => $str('Login email of the company admin; unique across all users.'),
-                    'phone'    => $str('Optional; unique across all users.'),
-                    'password' => $str('At least 8 characters.'),
+                    'name'         => $str('Company name.'),
+                    'email'        => $str('Login email of the company admin; unique across all users.'),
+                    'phone'        => $str('Optional; unique across all users.'),
+                    'password'     => $str('At least 8 characters.'),
+                    'helper_token' => $str('Optional SetuCRM Helper (helper.setucrm.com) token of this company, at most 255 characters.'),
                 ], ['name', 'email', 'password']),
                 'handler'     => fn (array $args) => $this->create($args),
             ],
             'update_company' => [
-                'description' => "Edit a company's name, login email, phone or password. Only the fields passed change. Changing the email changes the admin_email used to act as it.",
+                'description' => "Edit a company's name, login email, phone, password or SetuCRM Helper token. Only the fields passed change. Changing the email changes the admin_email used to act as it. To delete the helper token pass helper_token as an empty string (or null).",
                 'schema'      => $object([
-                    'company_id' => $id('From list_companies.'),
-                    'name'       => $str('Company name.'),
-                    'email'      => $str('Login email.'),
-                    'phone'      => $str('Empty string clears it.'),
-                    'password'   => $str('New password, at least 8 characters.'),
+                    'company_id'   => $id('From list_companies.'),
+                    'name'         => $str('Company name.'),
+                    'email'        => $str('Login email.'),
+                    'phone'        => $str('Empty string clears it.'),
+                    'password'     => $str('New password, at least 8 characters.'),
+                    'helper_token' => ['type' => ['string', 'null'], 'description' => 'SetuCRM Helper (helper.setucrm.com) token, at most 255 characters. Empty string or null deletes it.'],
                 ], ['company_id']),
                 'handler'     => fn (array $args) => $this->update($args),
             ],
@@ -152,6 +154,7 @@ class SuperAdminTools
             'phone'                 => ($phone = trim((string) ($args['phone'] ?? ''))) !== '' ? $phone : null,
             'password'              => $args['password'] ?? null,
             'password_confirmation' => $args['password'] ?? null,
+            'helper_token'          => ($token = trim((string) ($args['helper_token'] ?? ''))) !== '' ? $token : null,
             'created_by'            => $super->id,
         ];
 
@@ -167,8 +170,8 @@ class SuperAdminTools
         $company = $this->ownedCompany($args);
         $super   = $this->superadmin($args);
 
-        if (!array_intersect_key($args, array_flip(['name', 'email', 'phone', 'password']))) {
-            throw new McpToolException('Nothing to update — pass at least one of name, email, phone, password.');
+        if (!array_intersect_key($args, array_flip(['name', 'email', 'phone', 'password', 'helper_token']))) {
+            throw new McpToolException('Nothing to update — pass at least one of name, email, phone, password, helper_token.');
         }
 
         // The edit form re-posts every field, so unsent ones carry their stored value.
@@ -176,6 +179,10 @@ class SuperAdminTools
             'name'       => array_key_exists('name', $args) ? $args['name'] : $company->name,
             'email'      => array_key_exists('email', $args) ? trim((string) $args['email']) : $company->email,
             'phone'      => array_key_exists('phone', $args) ? (trim((string) $args['phone']) ?: null) : $company->phone,
+            // Re-posted like the rest: the controller saves whatever comes in, so leaving it out would wipe the stored token.
+            'helper_token' => array_key_exists('helper_token', $args)
+                ? (($token = trim((string) $args['helper_token'])) !== '' ? $token : null)
+                : $company->helper_token,
             'created_by' => $company->created_by ?? $super->id,
         ];
         if (!empty($args['password'])) {
@@ -268,6 +275,7 @@ class SuperAdminTools
             'email'         => $c->email,
             'phone'         => $c->phone,
             'domain'        => $c->domain,
+            'helper_token'  => $c->helper_token,
             'registered_at' => $c->created_at?->toDateString(),
             'counts'        => [
                 'users'     => (int) $c->users_count,
