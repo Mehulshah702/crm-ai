@@ -276,6 +276,8 @@ class GroupsController extends Controller
                 'assigned_to' => auth()->id(), 'admin_id' => $g->admin_id, 'created_at' => $now, 'updated_at' => $now]);
             DB::table('lead_histories')->insert(['lead_id' => $id, 'user_id' => auth()->id(), 'action' => 'Lead Created', 'description' => 'Lead created from WhatsApp group "'.$g->subject.'".', 'created_at' => $now, 'updated_at' => $now]);
             DB::table('walite_group_members')->where('id', $m->id)->update(['lead_id' => $id, 'updated_at' => $now]);
+            \App\BulkGate\Changes\Raw::created(\App\Models\Contact::class, $contactId);
+            \App\BulkGate\Changes\Raw::created(\App\Models\Lead::class, $id);
 
             return $id;
         });
@@ -415,7 +417,8 @@ class GroupsController extends Controller
             if ($leadId) {
                 if ($deleteLead) {
                     DB::table('setu_lead_shares')->where('lead_id', $leadId)->delete();
-                    DB::table('leads')->where('id', $leadId)->whereNull('deleted_at')->update(['deleted_at' => now(), 'updated_at' => now()]);
+                    \App\BulkGate\Changes\Raw::update(\App\Models\Lead::class, [$leadId],
+                        fn () => DB::table('leads')->where('id', $leadId)->whereNull('deleted_at')->update(['deleted_at' => now(), 'updated_at' => now()]));
                 }
                 \App\SetuPro\Services\Pro::history($leadId, auth()->id(), 'group_removed', 'WhatsApp group "'.$g->subject.'" removed from the CRM'.($deleteLead ? ' (lead deleted)' : ''));
             }

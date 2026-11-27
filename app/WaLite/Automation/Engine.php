@@ -412,7 +412,8 @@ class Engine
         if ((int) $lead->stage_id === $stageId) {
             return 'Already in '.$stage->name;
         }
-        DB::table('leads')->where('id', $leadId)->update(['stage_id' => $stageId, 'updated_at' => now()]);
+        \App\BulkGate\Changes\Raw::update(\App\Models\Lead::class, [$leadId],
+            fn () => DB::table('leads')->where('id', $leadId)->update(['stage_id' => $stageId, 'updated_at' => now()]));
         self::history($leadId, $userId ?: (int) $lead->admin_id, 'stage_changed', 'Moved to '.$stage->name.' by Salesbot "'.$botName.'"');
 
         return 'Moved to '.$stage->name;
@@ -424,7 +425,8 @@ class Engine
         if (! $user) {
             return 'Assign step skipped: user not found';
         }
-        DB::table('leads')->where('id', $leadId)->update(['assigned_to' => $userId, 'updated_at' => now()]);
+        \App\BulkGate\Changes\Raw::update(\App\Models\Lead::class, [$leadId],
+            fn () => DB::table('leads')->where('id', $leadId)->update(['assigned_to' => $userId, 'updated_at' => now()]));
         self::history($leadId, $userId, 'assigned', 'Assigned to '.$user->name.' by Salesbot "'.$botName.'"');
 
         return 'Assigned to '.$user->name;

@@ -6,7 +6,9 @@ use App\BulkGate\Flags;
 use App\Models\Contact;
 use App\Models\Followup;
 use App\Models\Lead;
+use App\Models\LeadHistory;
 use App\Models\Notes;
+use App\WaLite\Models\WaLiteMessage;
 
 /**
  * Feeds the change log from the models. These observers sit next to the legacy
@@ -27,6 +29,8 @@ class Observers
         Contact::observe(ContactChanges::class);
         Notes::observe(NoteChanges::class);
         Followup::observe(FollowupChanges::class);
+        LeadHistory::observe(CallChanges::class);
+        WaLiteMessage::observe(WaLiteChanges::class);
     }
 
     /** Company of a lead, including deleted and Data Source leads. */

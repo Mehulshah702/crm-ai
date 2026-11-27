@@ -1442,8 +1442,9 @@ class PipelineController extends Controller
                 ->first();
 
             if ($fallbackStage) {
-                \App\Models\Lead::whereIn('stage_id', $orphanIds)
-                    ->update(['stage_id' => $fallbackStage->id]);
+                $moved = \App\Models\Lead::whereIn('stage_id', $orphanIds)->pluck('id');
+                \App\BulkGate\Changes\Raw::update(\App\Models\Lead::class, $moved, fn () => \App\Models\Lead::whereIn('id', $moved)
+                    ->update(['stage_id' => $fallbackStage->id]));
             }
 
             PiplelineStages::whereIn('id', $orphanIds)->delete();
@@ -1515,8 +1516,9 @@ class PipelineController extends Controller
 
                 foreach ($orphanStages as $orphan) {
                     if ($fallbackStage && $fallbackStage->id !== $orphan->id) {
-                        \App\Models\Lead::where('stage_id', $orphan->id)
-                            ->update(['stage_id' => $fallbackStage->id]);
+                        $moved = \App\Models\Lead::where('stage_id', $orphan->id)->pluck('id');
+                        \App\BulkGate\Changes\Raw::update(\App\Models\Lead::class, $moved, fn () => \App\Models\Lead::whereIn('id', $moved)
+                            ->update(['stage_id' => $fallbackStage->id]));
                     }
                     $orphan->delete();
                 }

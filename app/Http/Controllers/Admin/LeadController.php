@@ -1869,7 +1869,8 @@ class LeadController extends Controller
 
         // Sync with Notes table if applicable
         if ($log->action === 'note_added' && isset($log->meta['note_id'])) {
-            Notes::where('id', $log->meta['note_id'])->update(['note' => $request->content]);
+            \App\BulkGate\Changes\Raw::update(Notes::class, [(int) $log->meta['note_id']],
+                fn () => Notes::where('id', $log->meta['note_id'])->update(['note' => $request->content]));
         }
 
         return response()->json(['success' => true]);

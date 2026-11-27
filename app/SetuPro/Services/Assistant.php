@@ -229,8 +229,9 @@ TXT;
                 return 'Moved to '.$a['stage_name'].'.';
             case 'add_note':
                 $lead = DB::table('leads')->where('id', $leadId)->first(['contact_id', 'pipeline_id']);
-                DB::table('notes')->insert(['lead_id' => $leadId, 'contact_id' => $lead->contact_id, 'pipeline_id' => $lead->pipeline_id, 'created_by' => $user->id,
+                $noteId = DB::table('notes')->insertGetId(['lead_id' => $leadId, 'contact_id' => $lead->contact_id, 'pipeline_id' => $lead->pipeline_id, 'created_by' => $user->id,
                     'note' => $a['text'], 'created_at' => now(), 'updated_at' => now()]);
+                \App\BulkGate\Changes\Raw::created(\App\Models\Notes::class, (int) $noteId);
                 Activity::touch($leadId);
 
                 return 'Note added.';

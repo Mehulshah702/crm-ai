@@ -168,7 +168,7 @@ Indexes:
   - `lead.deleted` / `contact.deleted`: already observed
   - `note.updated`: new `updated` hook on the Notes observer
   - `followup.created` / `.completed` / `.missed`: already observed
-  - `call.logged`: observers on `CallReport`, `TelecallerCall` and SetuPro `setu_calls` (whichever exists for the call, de-duplicated per call)
+  - `call.logged`: (as built in step 3) Telecaller and Callyzer both file a call as a call card (`lead_histories` row whose meta has `call_duration`); Telecaller reuses Callyzer's card for the same call, so observing card **creation** gives exactly one event per call. Setu Pro app calls (`setu_calls`, raw SQL) are logged from `Calls::log()` for new rows. A call report filled in later on an existing card is not a new call.
   - `walite.message.received` / `.sent`: existing WaLiteMessage observer
   - `walite.message.delivered` / `.read` / `.failed`: in `MessageIngestor::applyStatus()`, which already moves ticks forward only, so each fires once
   - `walite.group.message.received`: the group ingest path
@@ -186,6 +186,12 @@ Indexes:
   | `Activity::touch` (only `last_activity_at`) | Deliberately **not** an event |
 
   Anything I find later that I cannot cover safely goes into a "known gaps" list in `docs/webhooks-v2.md`.
+
+  **Known gaps after step 3** (to be listed in `docs/webhooks-v2.md`):
+  - Tags are a separate pivot table: adding or removing a tag is not a `lead.updated` (same as v1). A tag added right after a raw-SQL lead insert may be missing from that `lead.created`.
+  - Follow-up `pending → in_progress` (nightly job) and Telecaller restoring a cancelled follow-up are not events: the catalogue has only created / completed / missed.
+  - Follow-up deletes (stage ladder clean-up) have no event type.
+  - `lead.merged` stays reserved: there is no merge feature.
 
 **v2 payload** (built by `App\BulkGate\Changes\PayloadV2`, which reuses the existing `WebhookPayload` builders and adds to them):
 
@@ -474,7 +480,7 @@ Each step is one or more small commits with tests and leaves the suite green.
 |---|---|---|
 | 1 ✅ | Foundations: `config/bulkgate.php`, `Flags`, `Origin` (route-inferred defaults, queue carry-over), service provider | Everything depends on it |
 | 2 ✅ | Part 1 core: migration 1, `ChangeLog`, `PayloadV2`, `Catalogue`, observer hooks for lead/contact/note/followup | The durable log is the base for 3, 2 and 5 |
-| 3 | Part 1 rest: call.logged, WaLite received/sent/delivered/read/failed and group, status_changed, raw-SQL sites | Completes coverage |
+| 3 ✅ | Part 1 rest: call.logged, WaLite received/sent/delivered/read/failed and group, raw-SQL sites (`Raw::update` / `Raw::created`) | Completes coverage |
 | 4 | Part 3: `sync_changes` (REST + MCP), purge command | The automation server can stop polling `list_leads` as soon as this lands, which cuts the 99k/day calls |
 | 5 | Part 4: `get_leads_batch` | Independent and quick; replaces N × `get_lead` |
 | 6 | Step A tagging of all bulk paths, plus migrations 3 and 9, plus the legacy `WEBHOOKS_BULK_QUEUE` split | Fixes the jam for existing receivers with zero format change |
