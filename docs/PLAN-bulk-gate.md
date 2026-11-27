@@ -311,6 +311,7 @@ X-Setu-Event / X-Setu-Timestamp / X-Setu-Attempt   (kept, same meaning as today)
 
 - **Input:** `{lead_ids: ≤100, include: [notes, chats, followups, contact], per_lead_limit: default 20, max 50}`
 - **Output:** `{leads: [{lead, contact, notes, last_messages, followups}], missing_ids}`
+- **As built (step 5):** `last_messages` merges WhatsApp Lite chat messages and WhatsApp (Cloud API) messages, newest first, each with `channel`. Follow-ups list open ones first, then the latest. Leads come back in the order asked; duplicates collapse. `LeadTools::summary()` was made public (no other change) so the lead block is literally `get_lead`'s.
 - `lead` uses the same summary shape as `get_lead`, so there is no new format to learn.
 - **Fixed number of queries, whatever the count:**
   - 1 query for leads, with stage, pipeline, assignee and tags eager-loaded
@@ -487,7 +488,7 @@ Each step is one or more small commits with tests and leaves the suite green.
 | 2 ✅ | Part 1 core: migration 1, `ChangeLog`, `PayloadV2`, `Catalogue`, observer hooks for lead/contact/note/followup | The durable log is the base for 3, 2 and 5 |
 | 3 ✅ | Part 1 rest: call.logged, WaLite received/sent/delivered/read/failed and group, raw-SQL sites (`Raw::update` / `Raw::created`) | Completes coverage |
 | 4 ✅ | Part 3: `sync_changes` (REST + MCP), purge command (daily 02:40) | The automation server can stop polling `list_leads` as soon as this lands, which cuts the 99k/day calls |
-| 5 | Part 4: `get_leads_batch` | Independent and quick; replaces N × `get_lead` |
+| 5 ✅ | Part 4: `get_leads_batch` (`App\BulkGate\Leads\LeadBatch`, reused later by the `read_leads` bulk job) | Independent and quick; replaces N × `get_lead` |
 | 6 | Step A tagging of all bulk paths, plus migrations 3 and 9, plus the legacy `WEBHOOKS_BULK_QUEUE` split | Fixes the jam for existing receivers with zero format change |
 | 7 | Part 2: migrations 2, 4 and 5, fan-out, scheduler, sender, signing, retries, batch, summary + `bulk.completed` + result file, admin UI | The main v2 feature |
 | 8 | Part 5: migrations 6 and 7, lane, handlers, MCP/REST tools, throttle, then Step B per path (imports, telecaller, sheets, bulk messages, bulk moves), one commit each | Biggest behaviour change, so it lands last and behind per-path flags |
