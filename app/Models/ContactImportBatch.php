@@ -23,6 +23,7 @@ class ContactImportBatch extends Model
         'issues',
         'reverted_at',
         'reverted_by',
+        'bulk_batch_id',
     ];
 
     protected $casts = [

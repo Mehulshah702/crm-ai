@@ -333,6 +333,13 @@ class ContactImportService
      */
     public function importRows(array $rows, string $fileName, User $user, array $columnMapping, string $onDuplicate = self::ON_DUPLICATE_SKIP, array $tags = [], ?int $leadPipelineId = null, ?int $leadStageId = null, ?int $datasourceStageId = null): array
     {
+        // Bulk gate: an import is one bulk batch (a sheet sync or bulk action that calls this keeps its own).
+        if (! \App\BulkGate\Origin::isBulk()) {
+            $args = func_get_args();
+
+            return \App\BulkGate\Origin::runBatch(\App\BulkGate\Origin::IMPORT, fn () => $this->importRows(...$args));
+        }
+
         $map = $this->mapFromSelection($columnMapping);
 
         $adminId = $user->admin_id ?? $user->id;
@@ -474,7 +481,7 @@ class ContactImportService
                 'skipped_count' => count($issues),
                 'issues' => array_slice($issues, 0, self::MAX_REPORTED_ISSUES),
                 'status' => 'completed',
-            ]);
+            ] + (self::hasBulkBatchColumn() ? ['bulk_batch_id' => \App\BulkGate\Origin::bulkBatchId()] : []));
 
             // The same tags apply to every row, so they are resolved once —
             // not per row like Branding, which the sheet can vary per contact.
@@ -697,8 +704,20 @@ class ContactImportService
      *
      * @return array{reverted: int, kept: int}
      */
+    /** contact_import_batches.bulk_batch_id exists once the bulk gate migration has run. */
+    private static function hasBulkBatchColumn(): bool
+    {
+        static $has = null;
+
+        return $has ??= \Illuminate\Support\Facades\Schema::hasColumn('contact_import_batches', 'bulk_batch_id');
+    }
+
     public function revert(ContactImportBatch $batch): array
     {
+        if (! \App\BulkGate\Origin::isBulk()) {   // bulk gate: a revert is one bulk action
+            return \App\BulkGate\Origin::runBatch(\App\BulkGate\Origin::BULK_ACTION, fn () => $this->revert($batch));
+        }
+
         return DB::transaction(function () use ($batch) {
             $contacts = Contact::withTrashed()
                 ->where('import_batch_id', $batch->id)

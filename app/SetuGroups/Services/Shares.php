@@ -216,6 +216,8 @@ class Shares
             DB::table('lead_histories')->insert(['lead_id' => $id, 'user_id' => $owner ?: $adminId, 'action' => 'Lead Created',
                 'description' => 'Lead created for the WhatsApp group "'.$name.'".', 'created_at' => $now, 'updated_at' => $now]);
             DB::table('walite_groups')->where('id', $group->id)->update(['lead_id' => $id, 'updated_at' => $now]);
+            \App\BulkGate\Changes\Raw::created(\App\Models\Contact::class, $contactId);
+            \App\BulkGate\Changes\Raw::created(\App\Models\Lead::class, $id);
 
             return $id;
         });

@@ -46,6 +46,7 @@ class Calls
             $id = $existing->id;
         } else {
             $id = DB::table('setu_calls')->insertGetId($row + ['created_at' => now()]);
+            \App\BulkGate\Changes\CallChanges::setuCall((int) $id);
         }
         if (! empty($d['transcript'])) {      // the app (or a test) may send its own transcript
             DB::table('setu_calls')->where('id', $id)->update(['transcript' => mb_substr($d['transcript'], 0, 200000), 'ai_status' => 'pending']);
@@ -129,6 +130,8 @@ class Calls
             DB::table('lead_histories')->insert(['lead_id' => $leadId, 'user_id' => $user->id, 'action' => 'Lead Created',
                 'description' => ($direction === 'in' ? 'New caller' : 'New number called').' — lead created from a phone call with '.$user->name.'.',
                 'meta' => json_encode(['source' => 'setu-pro-call']), 'created_at' => $now, 'updated_at' => $now]);
+            \App\BulkGate\Changes\Raw::created(\App\Models\Contact::class, $contactId);
+            \App\BulkGate\Changes\Raw::created(\App\Models\Lead::class, $leadId);
 
             return $leadId;
         });

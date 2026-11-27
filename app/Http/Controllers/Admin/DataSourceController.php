@@ -277,9 +277,8 @@ class DataSourceController extends Controller
                 ->get()
                 ->each->delete();
 
-            $deletedCount = Contact::whereIn('id', $request->contact_ids)
-                ->where('admin_id', $adminId)
-                ->delete();
+            $deleteIds = Contact::whereIn('id', $request->contact_ids)->where('admin_id', $adminId)->pluck('id');
+            $deletedCount = \App\BulkGate\Changes\Raw::update(Contact::class, $deleteIds, fn () => Contact::whereIn('id', $deleteIds)->delete());
 
             DB::commit();
             return response()->json(['success' => true, 'message' => $deletedCount . ' contacts deleted successfully']);

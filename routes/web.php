@@ -80,6 +80,10 @@ Route::middleware(['auth', 'superadmin'])->prefix('superadmin')->name('superadmi
     Route::get('company-deletions/{deletion}/backup', [\App\Http\Controllers\SuperAdmin\CompanyDeletionController::class, 'download'])->name('company-deletions.backup');
     Route::post('company-deletions/{deletion}/final-delete', [\App\Http\Controllers\SuperAdmin\CompanyDeletionController::class, 'finalDelete'])->name('company-deletions.final');
     Route::resource('company', CompanyController::class);
+    // Bulk gate: webhook delivery, bulk lane and rate limits per company, and each company's switches.
+    Route::get('delivery-health', [\App\BulkGate\Http\DeliveryHealthController::class, 'index'])->name('delivery-health.index');
+    Route::get('delivery-health/{company}', [\App\BulkGate\Http\DeliveryHealthController::class, 'edit'])->whereNumber('company')->name('delivery-health.company');
+    Route::post('delivery-health/{company}', [\App\BulkGate\Http\DeliveryHealthController::class, 'update'])->whereNumber('company')->name('delivery-health.update');
     Route::get('/profile', [SuperAdminProfileController::class, 'index'])->name('profile.index');
     Route::post('/profile/update', [SuperAdminProfileController::class, 'update'])->name('profile.update');
     Route::delete('/profile/pic', [SuperAdminProfileController::class, 'deletePic'])->name('profile.pic.delete');
@@ -157,7 +161,7 @@ Route::middleware(['auth', 'admin'])->name('admin.')->group(function () {
 
     // Leads
     Route::post('/leads', [LeadController::class, 'store'])->name('leads.store');
-    Route::post('/leads/bulk-action', [LeadController::class, 'bulkAction'])->name('leads.bulk_action');
+    Route::post('/leads/bulk-action', [LeadController::class, 'bulkAction'])->name('leads.bulk_action')->middleware('bulkgate.bulk');
     Route::get('/leads/contact-search', [LeadController::class, 'searchContact'])->name('leads.contact_search');
     Route::get('/leads/contact-ajax-search', [LeadController::class, 'ajaxSearchContact'])->name('leads.ajax_search_contact');
     Route::get('/leads/company-search', [LeadController::class, 'searchCompany'])->name('leads.company_search');
@@ -212,7 +216,7 @@ Route::middleware(['auth', 'admin'])->name('admin.')->group(function () {
     Route::post('/contacts/export', [ContactController::class, 'export'])->name('contact.export');
     // Delete the rows ticked on the contact list. Declared before the resource
     // routes so DELETE contacts/{contact} does not take "bulk-delete" as an id.
-    Route::delete('/contacts/bulk-delete', [ContactController::class, 'bulkDestroy'])->name('contact.bulk_destroy');
+    Route::delete('/contacts/bulk-delete', [ContactController::class, 'bulkDestroy'])->name('contact.bulk_destroy')->middleware('bulkgate.bulk');
     // Bulk import from a sheet shaped like the contact export, with a one-click undo.
     Route::get('/contacts/import/sample', [ContactImportController::class, 'sample'])->name('contact.import.sample');
     Route::post('/contacts/import/preview', [ContactImportController::class, 'preview'])->name('contact.import.preview');
@@ -263,7 +267,7 @@ Route::middleware(['auth', 'admin'])->name('admin.')->group(function () {
     Route::post('/datasource/export', [DataSourceController::class, 'export'])->name('datasource.export');
     Route::patch('/datasource/contacts/{contact}/move', [DataSourceController::class, 'moveContact'])->name('datasource.move_contact');
     Route::delete('/datasource/contacts/bulk-delete', [DataSourceController::class, 'bulkDelete'])->name('datasource.bulk_delete');
-    Route::post('/datasource/contacts/bulk-convert', [DataSourceController::class, 'bulkConvertToLead'])->name('datasource.bulk_convert_to_lead');
+    Route::post('/datasource/contacts/bulk-convert', [DataSourceController::class, 'bulkConvertToLead'])->name('datasource.bulk_convert_to_lead')->middleware('bulkgate.bulk');
     Route::post('/datasource/contacts/{contact}/convert', [DataSourceController::class, 'convertToLead'])->name('datasource.convert_to_lead');
     Route::get('/datasource/contacts/{contact}', [DataSourceController::class, 'showContact'])->name('datasource.show_contact');
     // Open a Data Source contact as a full lead (timeline, notes, WhatsApp, …).
@@ -362,10 +366,10 @@ Route::middleware(['auth', 'admin'])->name('admin.')->group(function () {
         Route::post('/sms/preview', [BulkActionController::class, 'smsPreview'])->name('sms.preview');
         Route::post('/sms', [BulkActionController::class, 'smsStore'])->name('sms.store');
         Route::get('/sms/{batch}/status', [BulkActionController::class, 'smsStatus'])->name('sms.status');
-        Route::post('/sms/{batch}/start', [BulkActionController::class, 'smsStart'])->name('sms.start');
-        Route::post('/sms/{batch}/recipients/{recipient}/retry', [BulkActionController::class, 'smsRetryRecipient'])->name('sms.recipient.retry');
-        Route::post('/sms/{batch}/retry-failed', [BulkActionController::class, 'smsRetryFailed'])->name('sms.retry-failed');
-        Route::post('/sms/{batch}/resend', [BulkActionController::class, 'smsResend'])->name('sms.resend');
+        Route::post('/sms/{batch}/start', [BulkActionController::class, 'smsStart'])->name('sms.start')->middleware('bulkgate.bulk');
+        Route::post('/sms/{batch}/recipients/{recipient}/retry', [BulkActionController::class, 'smsRetryRecipient'])->name('sms.recipient.retry')->middleware('bulkgate.bulk');
+        Route::post('/sms/{batch}/retry-failed', [BulkActionController::class, 'smsRetryFailed'])->name('sms.retry-failed')->middleware('bulkgate.bulk');
+        Route::post('/sms/{batch}/resend', [BulkActionController::class, 'smsResend'])->name('sms.resend')->middleware('bulkgate.bulk');
         Route::delete('/sms/{batch}', [BulkActionController::class, 'smsDestroy'])->name('sms.destroy');
 
         // Bulk WhatsApp (UI phase — sending/batch actions land in the backend phase)
@@ -374,10 +378,10 @@ Route::middleware(['auth', 'admin'])->name('admin.')->group(function () {
         Route::post('/whatsapp/media', [BulkActionController::class, 'whatsappMediaUpload'])->name('whatsapp.media');
         Route::post('/whatsapp', [BulkActionController::class, 'whatsappStore'])->name('whatsapp.store');
         Route::get('/whatsapp/{batch}/status', [BulkActionController::class, 'whatsappStatus'])->name('whatsapp.status');
-        Route::post('/whatsapp/{batch}/start', [BulkActionController::class, 'whatsappStart'])->name('whatsapp.start');
-        Route::post('/whatsapp/{batch}/recipients/{recipient}/retry', [BulkActionController::class, 'whatsappRetryRecipient'])->name('whatsapp.recipient.retry');
-        Route::post('/whatsapp/{batch}/retry-failed', [BulkActionController::class, 'whatsappRetryFailed'])->name('whatsapp.retry-failed');
-        Route::post('/whatsapp/{batch}/resend', [BulkActionController::class, 'whatsappResend'])->name('whatsapp.resend');
+        Route::post('/whatsapp/{batch}/start', [BulkActionController::class, 'whatsappStart'])->name('whatsapp.start')->middleware('bulkgate.bulk');
+        Route::post('/whatsapp/{batch}/recipients/{recipient}/retry', [BulkActionController::class, 'whatsappRetryRecipient'])->name('whatsapp.recipient.retry')->middleware('bulkgate.bulk');
+        Route::post('/whatsapp/{batch}/retry-failed', [BulkActionController::class, 'whatsappRetryFailed'])->name('whatsapp.retry-failed')->middleware('bulkgate.bulk');
+        Route::post('/whatsapp/{batch}/resend', [BulkActionController::class, 'whatsappResend'])->name('whatsapp.resend')->middleware('bulkgate.bulk');
         Route::delete('/whatsapp/{batch}', [BulkActionController::class, 'whatsappDestroy'])->name('whatsapp.destroy');
 
         // Bulk Email (UI phase — sending/batch actions land in the backend phase)
@@ -385,10 +389,10 @@ Route::middleware(['auth', 'admin'])->name('admin.')->group(function () {
         Route::post('/email/preview', [BulkActionController::class, 'emailPreview'])->name('email.preview');
         Route::post('/email', [BulkActionController::class, 'emailStore'])->name('email.store');
         Route::get('/email/{batch}/status', [BulkActionController::class, 'emailStatus'])->name('email.status');
-        Route::post('/email/{batch}/start', [BulkActionController::class, 'emailStart'])->name('email.start');
-        Route::post('/email/{batch}/recipients/{recipient}/retry', [BulkActionController::class, 'emailRetryRecipient'])->name('email.recipient.retry');
-        Route::post('/email/{batch}/retry-failed', [BulkActionController::class, 'emailRetryFailed'])->name('email.retry-failed');
-        Route::post('/email/{batch}/resend', [BulkActionController::class, 'emailResend'])->name('email.resend');
+        Route::post('/email/{batch}/start', [BulkActionController::class, 'emailStart'])->name('email.start')->middleware('bulkgate.bulk');
+        Route::post('/email/{batch}/recipients/{recipient}/retry', [BulkActionController::class, 'emailRetryRecipient'])->name('email.recipient.retry')->middleware('bulkgate.bulk');
+        Route::post('/email/{batch}/retry-failed', [BulkActionController::class, 'emailRetryFailed'])->name('email.retry-failed')->middleware('bulkgate.bulk');
+        Route::post('/email/{batch}/resend', [BulkActionController::class, 'emailResend'])->name('email.resend')->middleware('bulkgate.bulk');
         Route::delete('/email/{batch}', [BulkActionController::class, 'emailDestroy'])->name('email.destroy');
     });
 

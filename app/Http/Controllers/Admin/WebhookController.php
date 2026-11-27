@@ -8,6 +8,8 @@ use App\Models\WebhookEndpoint;
 use App\Services\Webhooks\WebhookDispatcher;
 use App\Services\Webhooks\WebhookSender;
 use App\Services\Webhooks\WebhookUrlGuard;
+use App\BulkGate\Changes\Catalogue;
+use App\BulkGate\Flags;
 use App\Support\WebhookEventCatalogue;
 use Illuminate\Http\Request;
 use Illuminate\Validation\Rule;
@@ -50,6 +52,7 @@ class WebhookController extends Controller
         return view('admin.webhooks.create', [
             'endpoint' => new WebhookEndpoint(['events' => [], 'is_active' => true]),
             'groups' => WebhookEventCatalogue::grouped(),
+            'v2Allowed' => Flags::webhooksV2($this->adminId()),
         ]);
     }
 
@@ -102,6 +105,7 @@ class WebhookController extends Controller
         return view('admin.webhooks.edit', [
             'endpoint' => $this->findOrFail($id),
             'groups' => WebhookEventCatalogue::grouped(),
+            'v2Allowed' => Flags::webhooksV2($this->adminId()),
         ]);
     }
 
@@ -184,11 +188,11 @@ class WebhookController extends Controller
             'url' => ['required', 'string', 'max:2000', 'url'],
             'description' => ['nullable', 'string', 'max:500'],
             'all_events' => ['nullable', 'boolean'],
-            'events' => ['required_without:all_events', 'array'],
+            'events' => [Rule::requiredIf(fn () => ! $request->boolean('all_events') && (int) $request->input('api_version', 1) !== 2), 'array'],
             'events.*' => ['string', Rule::in(WebhookEventCatalogue::keys())],
             'is_active' => ['nullable', 'boolean'],
         ], [
-            'events.required_without' => 'Tick at least one event, or "All events".',
+            'events.required' => 'Tick at least one event, or "All events".',
         ]);
 
         try {
@@ -197,12 +201,57 @@ class WebhookController extends Controller
             throw ValidationException::withMessages(['url' => $e->getMessage()]);
         }
 
-        return [
+        $v1 = [
             'name' => $data['name'],
             'url' => $data['url'],
             'description' => $data['description'] ?? null,
-            'events' => $request->boolean('all_events') ? ['*'] : array_values(array_unique($data['events'])),
+            'events' => $request->boolean('all_events') ? ['*'] : array_values(array_unique($data['events'] ?? [])),
             'is_active' => $request->boolean('is_active'),
+        ];
+
+        // v2 settings (when given) replace the v1 event list with the v2 one.
+        return array_merge($v1, $this->validatedV2($request));
+    }
+
+    /**
+     * Webhooks v2 settings (bulk gate). Only read when v2 is switched on for the company;
+     * otherwise an endpoint's v2 columns are left as they are.
+     */
+    private function validatedV2(Request $request): array
+    {
+        if (! $request->has('api_version')) {
+            return [];
+        }
+        if (! Flags::webhooksV2($this->adminId())) {
+            if ((int) $request->input('api_version') === 2) {
+                throw ValidationException::withMessages(['api_version' => 'Webhooks v2 is not switched on for this account.']);
+            }
+
+            return [];
+        }
+        $d = $request->validate([
+            'api_version' => ['required', Rule::in([1, 2])],
+            'delivery_mode' => ['required_if:api_version,2', Rule::in(['single', 'batch'])],
+            'batch_interval_seconds' => ['required_if:api_version,2', 'integer', 'min:5', 'max:30'],
+            'batch_max' => ['required_if:api_version,2', 'integer', 'min:1', 'max:50'],
+            'bulk_events' => ['required_if:api_version,2', Rule::in(['per_record', 'summary'])],
+            'signature_scheme' => ['required_if:api_version,2', Rule::in(['legacy', 'v2'])],
+            'events_v2' => [Rule::requiredIf(fn () => (int) $request->input('api_version') === 2 && ! $request->boolean('all_events')), 'array'],
+            'events_v2.*' => ['string', Rule::in(Catalogue::keys())],
+        ], ['events_v2.required' => 'Tick at least one v2 event, or "All events".']);
+
+        if ((int) $d['api_version'] !== 2) {
+            return ['api_version' => 1];
+        }
+
+        return [
+            'api_version' => 2,
+            'delivery_mode' => $d['delivery_mode'],
+            'batch_interval_seconds' => (int) $d['batch_interval_seconds'],
+            'batch_max' => (int) $d['batch_max'],
+            'bulk_events' => $d['bulk_events'],
+            'signature_scheme' => $d['signature_scheme'],
+            'events' => $request->boolean('all_events') ? ['*'] : array_values(array_unique($d['events_v2'])),
         ];
     }
 

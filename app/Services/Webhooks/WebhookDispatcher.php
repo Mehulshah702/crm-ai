@@ -2,6 +2,7 @@
 
 namespace App\Services\Webhooks;
 
+use App\BulkGate\Origin;
 use App\Jobs\SendWebhookJob;
 use App\Models\WebhookDelivery;
 use App\Models\WebhookEndpoint;
@@ -52,8 +53,9 @@ class WebhookDispatcher
             // Written only once the surrounding transaction commits, so a
             // rolled-back lead never reaches anyone. Outside a transaction
             // this runs straight away.
-            DB::afterCommit(function () use ($endpointIds, $adminId, $event, $envelope, $subjectType, $subjectId) {
-                $this->createDeliveries($endpointIds, $adminId, $event, $envelope, $subjectType, $subjectId);
+            $origin = Origin::current();   // taken now: the commit may run outside the bulk context
+            DB::afterCommit(function () use ($endpointIds, $adminId, $event, $envelope, $subjectType, $subjectId, $origin) {
+                $this->createDeliveries($endpointIds, $adminId, $event, $envelope, $subjectType, $subjectId, $origin);
             });
         } catch (\Throwable $e) {
             Log::warning('Webhook dispatch failed', [
@@ -93,8 +95,9 @@ class WebhookDispatcher
 
             $envelope = WebhookPayload::envelope($adminId, $event, $data instanceof \Closure ? $data() : $data);
 
-            DB::afterCommit(function () use ($endpointIds, $adminId, $event, $envelope) {
-                $this->createDeliveries($endpointIds, $adminId, $event, $envelope, null, null);
+            $origin = Origin::current();
+            DB::afterCommit(function () use ($endpointIds, $adminId, $event, $envelope, $origin) {
+                $this->createDeliveries($endpointIds, $adminId, $event, $envelope, null, null, $origin);
             });
         } catch (\Throwable $e) {
             Log::warning('Webhook dispatch failed', [
@@ -124,8 +127,13 @@ class WebhookDispatcher
         ]);
     }
 
-    private function createDeliveries(array $endpointIds, int $adminId, string $event, array $envelope, ?string $subjectType, $subjectId): void
+    private function createDeliveries(array $endpointIds, int $adminId, string $event, array $envelope, ?string $subjectType, $subjectId, ?array $origin = null): void
     {
+        // Bulk gate: remember where the delivery came from, only to choose its queue (never sent).
+        $tags = self::hasOriginColumns() && $origin
+            ? ['origin' => $origin['origin'], 'bulk_batch_id' => $origin['bulk_batch_id']]
+            : [];
+
         try {
             foreach ($endpointIds as $endpointId) {
                 $delivery = WebhookDelivery::create([
@@ -139,14 +147,41 @@ class WebhookDispatcher
                     'refresh_on_send' => $subjectType !== null && str_ends_with($event, '.created'),
                     'payload' => $envelope,
                     'status' => WebhookDelivery::PENDING,
-                ]);
+                ] + $tags);
 
-                SendWebhookJob::dispatch($delivery->id)->onQueue(config('webhooks.queue'));
+                SendWebhookJob::dispatch($delivery->id)->onQueue(self::queueFor($origin['bulk_batch_id'] ?? null));
             }
         } catch (\Throwable $e) {
             // Rows already written are picked up by webhooks:work.
             Log::warning('Webhook delivery could not be queued', ['event' => $event, 'error' => $e->getMessage()]);
         }
+    }
+
+    /**
+     * The queue for a delivery: bulk ones (an import, a telecaller catch-up, a sheet sync,
+     * a bulk action) go to WEBHOOKS_BULK_QUEUE when it is set, so live events never wait
+     * behind them. Unset (the default): everything uses the normal webhooks queue.
+     */
+    public static function queueFor(?string $bulkBatchId): string
+    {
+        $bulkQueue = config('bulkgate.webhooks_bulk_queue');
+
+        return ($bulkBatchId !== null && $bulkQueue) ? (string) $bulkQueue : (string) config('webhooks.queue');
+    }
+
+    private static function hasV2Columns(): bool
+    {
+        static $has = null;
+
+        return $has ??= \Illuminate\Support\Facades\Schema::hasColumn('webhook_endpoints', 'api_version');
+    }
+
+    /** The origin columns exist once the bulk gate migration has run. */
+    private static function hasOriginColumns(): bool
+    {
+        static $has = null;
+
+        return $has ??= \Illuminate\Support\Facades\Schema::hasColumn('webhook_deliveries', 'bulk_batch_id');
     }
 
     /**
@@ -163,6 +198,8 @@ class WebhookDispatcher
             300,
             fn () => WebhookEndpoint::where('admin_id', $adminId)
                 ->where('is_active', true)
+                // A v2 endpoint gets the v2 format from App\BulkGate\Webhooks, never this one.
+                ->when(self::hasV2Columns(), fn ($q) => $q->where(fn ($q) => $q->whereNull('api_version')->orWhere('api_version', '<', 2)))
                 ->get(['id', 'events'])
                 ->map(fn ($e) => ['id' => $e->id, 'events' => $e->events ?? []])
                 ->all()

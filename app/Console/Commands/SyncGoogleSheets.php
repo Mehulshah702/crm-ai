@@ -103,7 +103,9 @@ class SyncGoogleSheets extends Command
                 }
 
                 try {
-                    $this->syncStage($stage->refresh(), $every ? min($deadline, microtime(true) + self::SECONDS_PER_TURN) : $deadline);
+                    // Bulk gate: each stage turn is one bulk batch, origin sheet_sync.
+                    \App\BulkGate\Origin::runBatch(\App\BulkGate\Origin::SHEET_SYNC,
+                        fn () => $this->syncStage($stage->refresh(), $every ? min($deadline, microtime(true) + self::SECONDS_PER_TURN) : $deadline));
                 } catch (\Throwable $e) {
                     $this->error("Failed to sync stage {$stage->name}: " . $e->getMessage());
                     Log::error("Google Sheet Sync Error (Stage ID: {$stage->id}): " . $e->getMessage());

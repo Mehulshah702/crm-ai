@@ -48,6 +48,12 @@ class CallyzerWebhookController extends Controller
      */
     public function handle(Request $request)
     {
+        // Bulk gate: one Callyzer request (many call logs) is one bulk batch, origin telecaller_sync.
+        return \App\BulkGate\Origin::runBatch(\App\BulkGate\Origin::TELECALLER_SYNC, fn () => $this->receive($request));
+    }
+
+    private function receive(Request $request)
+    {
         // Verify webhook secret only when one is configured
         $expectedSecret = config('services.callyzer.webhook_secret');
         if ($expectedSecret) {

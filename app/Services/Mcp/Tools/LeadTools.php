@@ -493,7 +493,8 @@ class LeadTools
             ?? throw new McpToolException("Lead {$leadId} was not found for this tenant.");
     }
 
-    private function summary(Lead $l): array
+    /** The lead block of list_leads / get_lead. Public so get_leads_batch returns the very same shape. */
+    public function summary(Lead $l): array
     {
         return [
             'id'          => $l->id,

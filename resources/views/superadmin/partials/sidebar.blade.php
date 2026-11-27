@@ -82,6 +82,12 @@
                       <span class="menu-label">Company</span>
                     </a>
                   </li>
+                  <li class="menu-item">
+                    <a class="menu-link" href="{{ route('superadmin.delivery-health.index') }}">
+                      <i class="fi fi-rr-pulse"></i>
+                      <span class="menu-label">Delivery health</span>
+                    </a>
+                  </li>
                 </ul>
               </nav>
             </div>

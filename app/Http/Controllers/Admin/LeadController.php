@@ -1200,6 +1200,11 @@ class LeadController extends Controller
             }
         }
 
+        // Bulk gate: a big selection runs in the bulk lane when bulk_lane.bulk_moves is on.
+        if ($queued = \App\BulkGate\Bulk\Routed\BoardBulkAction::maybeQueue($request, $currentUser, (int) $adminId)) {
+            return response()->json($queued);
+        }
+
         $leads = Lead::visibleTo($currentUser)
             ->whereIn('id', $request->lead_ids)
             ->get();
@@ -1869,7 +1874,8 @@ class LeadController extends Controller
 
         // Sync with Notes table if applicable
         if ($log->action === 'note_added' && isset($log->meta['note_id'])) {
-            Notes::where('id', $log->meta['note_id'])->update(['note' => $request->content]);
+            \App\BulkGate\Changes\Raw::update(Notes::class, [(int) $log->meta['note_id']],
+                fn () => Notes::where('id', $log->meta['note_id'])->update(['note' => $request->content]));
         }
 
         return response()->json(['success' => true]);

@@ -65,6 +65,10 @@ class McpToolRegistry
         SetuGroupsTools::class,
         // The per-lead AI switch
         \App\Services\Mcp\Tools\LeadAiTools::class,
+        // Bulk gate: sync_changes (change log)
+        \App\BulkGate\Mcp\ChangeTools::class,
+        \App\BulkGate\Mcp\LeadBatchTools::class,
+        \App\BulkGate\Mcp\BulkLaneTools::class,
     ];
 
     /** @var array<string, array{description: string, schema: array, handler: \Closure}>|null */
@@ -921,6 +925,11 @@ class McpToolRegistry
                 ?? throw new McpToolException("No admin account with email {$args['admin_email']}. Use list_admins.");
         }
         unset($args['admin_email']);
+
+        // Bulk gate: a tool that changes many records at once runs as one bulk batch.
+        if (in_array($name, (array) config('bulkgate.mcp_bulk_tools', []), true) && ! \App\BulkGate\Origin::isBulk()) {
+            return \App\BulkGate\Origin::runBatch(\App\BulkGate\Origin::BULK_ACTION, fn () => $this->call($name, $args, $admin, false));
+        }
 
         // A lead whose AI switch is off is read-only for AI: agents may read it and update the CRM, but may not
         // write to the customer themselves. A person's own message goes through with human_confirmed.

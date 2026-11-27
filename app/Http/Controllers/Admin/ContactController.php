@@ -475,7 +475,7 @@ class ContactController extends Controller
                 }
                 $allowed = $query->pluck('id')->all();
                 if ($allowed !== []) {
-                    Contact::whereIn('id', $allowed)->delete();
+                    \App\BulkGate\Changes\Raw::update(Contact::class, $allowed, fn () => Contact::whereIn('id', $allowed)->delete());
                     $deleted = array_merge($deleted, $allowed);
                 }
             }

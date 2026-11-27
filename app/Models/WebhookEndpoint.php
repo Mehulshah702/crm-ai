@@ -27,6 +27,13 @@ class WebhookEndpoint extends Model
         'last_delivery_at',
         'last_success_at',
         'last_failure_at',
+        // webhooks v2 (bulk gate); the defaults keep the legacy behaviour
+        'api_version',
+        'delivery_mode',
+        'batch_interval_seconds',
+        'batch_max',
+        'bulk_events',
+        'signature_scheme',
     ];
 
     protected $casts = [
@@ -36,6 +43,9 @@ class WebhookEndpoint extends Model
         'last_delivery_at' => 'datetime',
         'last_success_at' => 'datetime',
         'last_failure_at' => 'datetime',
+        'api_version' => 'integer',
+        'batch_interval_seconds' => 'integer',
+        'batch_max' => 'integer',
     ];
 
     protected $hidden = ['secret'];
@@ -44,7 +54,10 @@ class WebhookEndpoint extends Model
     {
         // The dispatcher caches each company's endpoint list; any change
         // to an endpoint clears that company's cache.
-        $forget = fn (self $endpoint) => Cache::forget(self::cacheKey($endpoint->admin_id));
+        $forget = function (self $endpoint) {
+            Cache::forget(self::cacheKey($endpoint->admin_id));
+            Cache::forget(self::v2CacheKey($endpoint->admin_id));
+        };
 
         static::saved($forget);
         static::deleted($forget);
@@ -54,6 +67,17 @@ class WebhookEndpoint extends Model
     public static function cacheKey(int $adminId): string
     {
         return "webhooks:endpoints:{$adminId}";
+    }
+
+    /** Cache of the company's active webhooks v2 endpoints (App\BulkGate\Webhooks\V2FanOut). */
+    public static function v2CacheKey(int $adminId): string
+    {
+        return "webhooks:v2endpoints:{$adminId}";
+    }
+
+    public function isV2(): bool
+    {
+        return (int) ($this->api_version ?? 1) === 2;
     }
 
     public static function generateSecret(): string

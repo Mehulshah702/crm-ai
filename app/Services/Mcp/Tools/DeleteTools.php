@@ -40,7 +40,7 @@ class DeleteTools
         $leadCount = DB::transaction(function () use ($contact) {
             $leadIds = Lead::where('contact_id', $contact->id)->pluck('id');
             if ($leadIds->isNotEmpty()) {
-                Lead::whereIn('id', $leadIds)->delete();
+                \App\BulkGate\Changes\Raw::update(Lead::class, $leadIds, fn () => Lead::whereIn('id', $leadIds)->delete());
             }
             $contact->delete();
 
@@ -78,9 +78,9 @@ class DeleteTools
         $leadCount = DB::transaction(function () use ($contactIds) {
             $leadIds = Lead::whereIn('contact_id', $contactIds)->pluck('id');
             if ($leadIds->isNotEmpty()) {
-                Lead::whereIn('id', $leadIds)->delete();
+                \App\BulkGate\Changes\Raw::update(Lead::class, $leadIds, fn () => Lead::whereIn('id', $leadIds)->delete());
             }
-            Contact::whereIn('id', $contactIds)->delete();
+            \App\BulkGate\Changes\Raw::update(Contact::class, $contactIds, fn () => Contact::whereIn('id', $contactIds)->delete());
 
             return $leadIds->count();
         });

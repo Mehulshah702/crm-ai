@@ -25,6 +25,8 @@ class WebhookDelivery extends Model
         'subject_type',
         'subject_id',
         'refresh_on_send',
+        'origin',          // bulk gate: only picks the queue, never sent
+        'bulk_batch_id',
         'payload',
         'status',
         'attempts',

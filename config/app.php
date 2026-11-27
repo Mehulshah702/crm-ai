@@ -176,6 +176,7 @@ return [
         App\SetuGroups\SetuGroupsServiceProvider::class,
         App\Telecaller\TelecallerServiceProvider::class,
         App\CallFollowups\CallFollowupsServiceProvider::class,
+        App\BulkGate\BulkGateServiceProvider::class,
     ])->toArray(),
 
     /*

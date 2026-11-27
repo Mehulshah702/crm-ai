@@ -64,6 +64,9 @@ class WaLiteWebhooks
                 return;
             }
 
+            // Change log (bulk gate); does nothing while it is switched off.
+            \App\BulkGate\Changes\WaLiteChanges::groupMessage($row, $group);
+
             app(WebhookDispatcher::class)->dispatchData(
                 (int) $group->admin_id,
                 $row->from_me ? 'walite.group.message.sent' : 'walite.group.message.received',

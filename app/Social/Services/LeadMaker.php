@@ -76,6 +76,8 @@ class LeadMaker
                 'contact_id' => $contactId, 'source_id' => $sourceId, 'pipeline_id' => $pipelineId, 'stage_id' => $stageId,
                 'assigned_to' => $userId, 'admin_id' => $adminId, 'status' => 'open', 'created_at' => $now, 'updated_at' => $now,
             ], fn ($v) => $v !== null));
+            \App\BulkGate\Changes\Raw::created(\App\Models\Contact::class, $contactId);
+            \App\BulkGate\Changes\Raw::created(\App\Models\Lead::class, $leadId);
             DB::table('lead_histories')->insert(['lead_id' => $leadId, 'user_id' => $owner, 'action' => 'Lead Created',
                 'description' => mb_substr($origin, 0, 1900), 'meta' => json_encode(['source' => 'social']), 'created_at' => $now, 'updated_at' => $now]);
             self::note($leadId, $contactId, $pipelineId, $owner, $origin, $p);
@@ -168,8 +170,9 @@ class LeadMaker
         if ($text === '') {
             return;
         }
-        DB::table('notes')->insert(['lead_id' => $leadId, 'contact_id' => $contactId ?: null, 'pipeline_id' => $pipelineId ?: null,
+        $noteId = DB::table('notes')->insertGetId(['lead_id' => $leadId, 'contact_id' => $contactId ?: null, 'pipeline_id' => $pipelineId ?: null,
             'created_by' => $userId, 'note' => mb_substr($origin."\n".$text, 0, 60000), 'created_at' => now(), 'updated_at' => now()]);
+        \App\BulkGate\Changes\Raw::created(\App\Models\Notes::class, (int) $noteId);
     }
 
     private static function answersText(array $p): string

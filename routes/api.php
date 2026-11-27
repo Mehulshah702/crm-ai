@@ -39,8 +39,34 @@ Route::middleware('auth:sanctum')->get('/user', function (Request $request) {
 // each with its own slug + bearer token. Full URL: POST /api/mcp/{slug}.
 // See config/mcp.php and app/Services/Mcp.
 Route::post('/mcp/{slug}', 'App\Http\Controllers\Api\McpController@handle')
-    ->middleware('mcp.auth')
+    ->middleware(['mcp.auth', 'bulkgate.ratelimit'])
     ->name('mcp.handle');
+
+// Bulk gate (docs/PLAN-bulk-gate.md): incremental sync from the change log, the REST
+// twin of the sync_changes MCP tool. Same bearer tokens as the MCP server; the master
+// token names the account with ?admin_email=.
+Route::get('/v2/changes', [\App\BulkGate\Http\ChangesController::class, 'index'])
+    ->defaults('slug', 'main')
+    ->middleware(['mcp.auth', 'bulkgate.ratelimit'])
+    ->name('api.v2.changes');
+
+// Bulk lane (bulk gate, part 5): REST twin of bulk_submit / bulk_status / bulk_result / bulk_cancel.
+Route::middleware(['mcp.auth', 'bulkgate.ratelimit'])->prefix('v2/bulk')->name('api.v2.bulk.')->group(function () {
+    Route::post('/', [\App\BulkGate\Http\BulkController::class, 'store'])->defaults('slug', 'main')->name('store');
+    Route::get('/{uuid}', [\App\BulkGate\Http\BulkController::class, 'show'])->defaults('slug', 'main')->whereUuid('uuid')->name('show');
+    Route::get('/{uuid}/result', [\App\BulkGate\Http\BulkController::class, 'result'])->defaults('slug', 'main')->whereUuid('uuid')->name('result');
+    Route::post('/{uuid}/cancel', [\App\BulkGate\Http\BulkController::class, 'cancel'])->defaults('slug', 'main')->whereUuid('uuid')->name('cancel');
+});
+Route::get('/v2/bulk/{uuid}/result.jsonl', [\App\BulkGate\Http\BulkController::class, 'resultFile'])
+    ->whereUuid('uuid')
+    ->middleware('signed')
+    ->name('api.v2.bulk.result_file');
+
+// Webhooks v2: the result_file_url of a bulk.completed event (signed, expiring link).
+Route::get('/v2/bulk-results/{batch}', [\App\BulkGate\Http\BulkResultFileController::class, 'show'])
+    ->whereNumber('batch')
+    ->middleware('signed')
+    ->name('api.v2.bulk_result_file');
 
 // Leads REST API — public on purpose (no auth). Optional ?admin_id= narrows it to one tenant.
 // GET /api/v1/leads?page=1&per_page=25 — newest created first, full contact included.
