@@ -45,6 +45,15 @@ return [
     // Change log retention for sync_changes.
     'change_log_retention_days' => (int) env('CHANGE_LOG_RETENTION_DAYS', 30),
 
+    // sync_changes never returns a change younger than this, so a change still being
+    // committed is not skipped (seconds).
+    'change_log_settle_seconds' => (int) env('CHANGE_LOG_SETTLE_SECONDS', 2),
+
+    // Markers of transactions that hold change events (see App\BulkGate\Changes\OpenWrites).
+    // The cache store must be shared by every PHP process (null = the default store).
+    'change_log_cache_store' => env('CHANGE_LOG_CACHE_STORE'),
+    'change_log_open_write_stale_seconds' => (int) env('CHANGE_LOG_OPEN_WRITE_STALE_SECONDS', 300),
+
     // Bulk lane limits.
     'bulk_lane' => [
         'chunk_size' => 50,

@@ -65,6 +65,8 @@ class McpToolRegistry
         SetuGroupsTools::class,
         // The per-lead AI switch
         \App\Services\Mcp\Tools\LeadAiTools::class,
+        // Bulk gate: sync_changes (change log)
+        \App\BulkGate\Mcp\ChangeTools::class,
     ];
 
     /** @var array<string, array{description: string, schema: array, handler: \Closure}>|null */

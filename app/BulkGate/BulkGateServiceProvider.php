@@ -4,6 +4,11 @@ namespace App\BulkGate;
 
 use App\BulkGate\Changes\ChangeLog;
 use App\BulkGate\Changes\Observers;
+use App\BulkGate\Changes\OpenWrites;
+use App\BulkGate\Console\PurgeChanges;
+use Illuminate\Console\Scheduling\Schedule;
+use Illuminate\Database\Events\TransactionCommitted;
+use Illuminate\Database\Events\TransactionRolledBack;
 use Illuminate\Queue\Events\JobExceptionOccurred;
 use Illuminate\Queue\Events\JobProcessed;
 use Illuminate\Queue\Events\JobProcessing;
@@ -59,5 +64,17 @@ class BulkGateServiceProvider extends ServiceProvider
         Event::listen(JobProcessed::class, $flush);
         Event::listen(JobExceptionOccurred::class, $flush);
         $this->app->terminating($flush);
+
+        // A transaction that wrote change events has ended: sync_changes may read past them now.
+        $ended = fn ($event) => OpenWrites::transactionEnded($event->connection->transactionLevel());
+        Event::listen(TransactionCommitted::class, $ended);
+        Event::listen(TransactionRolledBack::class, $ended);
+
+        $this->callAfterResolving(Schedule::class, function (Schedule $schedule) {
+            $schedule->command('changes:purge')->dailyAt('02:40')->withoutOverlapping(60)->runInBackground();
+        });
+        if ($this->app->runningInConsole()) {
+            $this->commands([PurgeChanges::class]);
+        }
     }
 }

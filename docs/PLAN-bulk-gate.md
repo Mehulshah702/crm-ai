@@ -301,6 +301,11 @@ X-Setu-Event / X-Setu-Timestamp / X-Setu-Attempt   (kept, same meaning as today)
 - **Retention:** a cursor older than the oldest kept row returns `cursor_expired` with a hint to resync from a time.
 - **Purge:** `changes:purge` runs daily and deletes rows older than `CHANGE_LOG_RETENTION_DAYS=30` in chunks of 5,000 by id.
 - **Rows exist only for companies with the change log on.** For other companies the tool returns an explanatory error, so callers do not mistake "off" for "no changes".
+- **Never skipping a change (added in step 4).** Ids are handed out at insert time, but a long transaction (a whole-file import) commits later, so a reader could see a later id before an earlier one. Two guards keep the cursor behind anything not yet committed:
+  - A transaction that writes change events leaves a marker (its first id) in the shared cache until it commits or rolls back. Readers never read past it. A marker not refreshed for 5 minutes (a dead process) is ignored.
+  - Readers stop just before the first change younger than `CHANGE_LOG_SETTLE_SECONDS` (default 2), which covers single-statement writes.
+- **Error codes:** `change_log_disabled` (403), `invalid_cursor` / `invalid_types` / `invalid_limit` (422), `cursor_expired` (410), `admin_email_required` (422), `unknown_admin` (404). MCP returns `isError` with text `<code>: <message>`.
+- **REST auth:** `GET /api/v2/changes` uses the MCP tokens (`mcp.auth`). The master token picks the account with `?admin_email=` or the `X-Setu-Admin-Email` header; only company owners (Admin role, no `admin_id`) can be chosen, as in MCP.
 
 ### 2.4 Part 4: `get_leads_batch` (MCP)
 
@@ -481,7 +486,7 @@ Each step is one or more small commits with tests and leaves the suite green.
 | 1 ✅ | Foundations: `config/bulkgate.php`, `Flags`, `Origin` (route-inferred defaults, queue carry-over), service provider | Everything depends on it |
 | 2 ✅ | Part 1 core: migration 1, `ChangeLog`, `PayloadV2`, `Catalogue`, observer hooks for lead/contact/note/followup | The durable log is the base for 3, 2 and 5 |
 | 3 ✅ | Part 1 rest: call.logged, WaLite received/sent/delivered/read/failed and group, raw-SQL sites (`Raw::update` / `Raw::created`) | Completes coverage |
-| 4 | Part 3: `sync_changes` (REST + MCP), purge command | The automation server can stop polling `list_leads` as soon as this lands, which cuts the 99k/day calls |
+| 4 ✅ | Part 3: `sync_changes` (REST + MCP), purge command (daily 02:40) | The automation server can stop polling `list_leads` as soon as this lands, which cuts the 99k/day calls |
 | 5 | Part 4: `get_leads_batch` | Independent and quick; replaces N × `get_lead` |
 | 6 | Step A tagging of all bulk paths, plus migrations 3 and 9, plus the legacy `WEBHOOKS_BULK_QUEUE` split | Fixes the jam for existing receivers with zero format change |
 | 7 | Part 2: migrations 2, 4 and 5, fan-out, scheduler, sender, signing, retries, batch, summary + `bulk.completed` + result file, admin UI | The main v2 feature |

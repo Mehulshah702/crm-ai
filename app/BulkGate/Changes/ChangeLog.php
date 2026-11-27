@@ -71,6 +71,7 @@ class ChangeLog
 
             return null;
         }
+        OpenWrites::recorded($id);
 
         if ($refresh) {
             self::$pendingRefresh[$id] = $refresh;

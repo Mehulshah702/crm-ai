@@ -42,6 +42,14 @@ Route::post('/mcp/{slug}', 'App\Http\Controllers\Api\McpController@handle')
     ->middleware('mcp.auth')
     ->name('mcp.handle');
 
+// Bulk gate (docs/PLAN-bulk-gate.md): incremental sync from the change log, the REST
+// twin of the sync_changes MCP tool. Same bearer tokens as the MCP server; the master
+// token names the account with ?admin_email=.
+Route::get('/v2/changes', [\App\BulkGate\Http\ChangesController::class, 'index'])
+    ->defaults('slug', 'main')
+    ->middleware('mcp.auth')
+    ->name('api.v2.changes');
+
 // Leads REST API — public on purpose (no auth). Optional ?admin_id= narrows it to one tenant.
 // GET /api/v1/leads?page=1&per_page=25 — newest created first, full contact included.
 Route::get('/v1/leads', 'App\Http\Controllers\Api\LeadApiController@index')->name('api.leads.index');
