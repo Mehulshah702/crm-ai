@@ -88,7 +88,20 @@ return [
     'bulk_lane' => [
         'chunk_size' => 50,
         'max_items_per_min' => (int) env('BULK_LANE_MAX_ITEMS_PER_MIN', 3000),          // whole server
-        'company_max_items_per_min' => (int) env('BULK_LANE_COMPANY_MAX_ITEMS_PER_MIN', 600),
+        'company_max_items_per_min' => (int) env('BULK_LANE_COMPANY_MAX_ITEMS_PER_MIN', 600), // per company (setting bulk_lane.max_items_per_min overrides)
+        'max_items_per_job' => (int) env('BULK_LANE_MAX_ITEMS_PER_JOB', 10000),
+        'max_open_jobs_per_company' => (int) env('BULK_LANE_MAX_OPEN_JOBS', 20),
+        'workers' => (int) env('BULK_LANE_WORKERS', 1),
+        // Adaptive throttle: when any of these is over its limit the chunk size halves (down to 10)
+        // and the worker pauses; it grows back by 10 per healthy chunk.
+        'throttle' => [
+            'webhook_backlog' => (int) env('BULK_LANE_MAX_WEBHOOK_BACKLOG', 2000),   // pending v1 deliveries + v2 items
+            'p95_chunk_ms' => (int) env('BULK_LANE_MAX_P95_CHUNK_MS', 20000),
+            'db_threads_running' => (int) env('BULK_LANE_MAX_DB_THREADS_RUNNING', 25),
+            'pause_seconds' => (int) env('BULK_LANE_PAUSE_SECONDS', 2),
+        ],
+        // How long a bulk_result link works.
+        'result_ttl_hours' => (int) env('BULK_LANE_RESULT_TTL_HOURS', 72),
     ],
 
     // Per-company settings (setu_settings keys) that switch features on for one account.
@@ -96,6 +109,7 @@ return [
     'company_settings' => [
         'change_log.enabled' => 'change_log',
         'webhooks_v2.enabled' => 'webhooks_v2',
+        'bulk_lane.api' => 'bulk_lane',            // bulk_submit / bulk_status / bulk_result / bulk_cancel
         'bulk_lane.imports' => 'bulk_lane',
         'bulk_lane.telecaller' => 'bulk_lane',
         'bulk_lane.sheets' => 'bulk_lane',

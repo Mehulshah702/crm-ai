@@ -68,6 +68,7 @@ class McpToolRegistry
         // Bulk gate: sync_changes (change log)
         \App\BulkGate\Mcp\ChangeTools::class,
         \App\BulkGate\Mcp\LeadBatchTools::class,
+        \App\BulkGate\Mcp\BulkLaneTools::class,
     ];
 
     /** @var array<string, array{description: string, schema: array, handler: \Closure}>|null */

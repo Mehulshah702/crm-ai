@@ -57,5 +57,13 @@ class PurgeChanges extends Command
             } while ($n === $chunk);
         }
         DB::table('webhook_v2_bulk_batches')->whereNotNull('completed_at')->where('last_event_at', '<', $before)->delete();
+
+        // Finished bulk lane jobs and their items.
+        if (Schema::hasTable('bulk_jobs')) {
+            foreach (DB::table('bulk_jobs')->whereIn('status', ['done', 'failed', 'cancelled'])->where('finished_at', '<', $before)->pluck('id')->chunk(200) as $ids) {
+                DB::table('bulk_job_items')->whereIn('bulk_job_id', $ids)->delete();
+                DB::table('bulk_jobs')->whereIn('id', $ids)->delete();
+            }
+        }
     }
 }

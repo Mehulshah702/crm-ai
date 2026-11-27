@@ -50,6 +50,18 @@ Route::get('/v2/changes', [\App\BulkGate\Http\ChangesController::class, 'index']
     ->middleware('mcp.auth')
     ->name('api.v2.changes');
 
+// Bulk lane (bulk gate, part 5): REST twin of bulk_submit / bulk_status / bulk_result / bulk_cancel.
+Route::middleware('mcp.auth')->prefix('v2/bulk')->name('api.v2.bulk.')->group(function () {
+    Route::post('/', [\App\BulkGate\Http\BulkController::class, 'store'])->defaults('slug', 'main')->name('store');
+    Route::get('/{uuid}', [\App\BulkGate\Http\BulkController::class, 'show'])->defaults('slug', 'main')->whereUuid('uuid')->name('show');
+    Route::get('/{uuid}/result', [\App\BulkGate\Http\BulkController::class, 'result'])->defaults('slug', 'main')->whereUuid('uuid')->name('result');
+    Route::post('/{uuid}/cancel', [\App\BulkGate\Http\BulkController::class, 'cancel'])->defaults('slug', 'main')->whereUuid('uuid')->name('cancel');
+});
+Route::get('/v2/bulk/{uuid}/result.jsonl', [\App\BulkGate\Http\BulkController::class, 'resultFile'])
+    ->whereUuid('uuid')
+    ->middleware('signed')
+    ->name('api.v2.bulk.result_file');
+
 // Webhooks v2: the result_file_url of a bulk.completed event (signed, expiring link).
 Route::get('/v2/bulk-results/{batch}', [\App\BulkGate\Http\BulkResultFileController::class, 'show'])
     ->whereNumber('batch')
