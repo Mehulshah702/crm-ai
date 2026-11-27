@@ -153,14 +153,26 @@ pushed straight back.
 
 ## Call from my phone
 
-Each card in the "Today's Call Follow-ups" panel has **Call from my phone**. It posts to
-`call-followup-dial/{followup}` (any user who can see the lead), which sends Telecaller a signed
-`POST /api/v1/crm/dial` with the signed-in user's phone (Telecaller finds their phone by it), the follow-up id and
-the customer's number. Telecaller queues a dial request for that person's own phone and answers with the device and
-whether it was seen lately; a second click within 30 seconds reuses the same request. The app picks the request up
-on its next poll (30-60 s while its service is alive) and dials at once if it is open, otherwise it shows a "Call X
-now" notification that dials on one tap. Real push (Firebase) would make it instant. The user's phone number must be
-on their SetuCRM profile.
+Each card in the "Today's Call Follow-ups" panel has a call button. It posts to `call-followup-dial/{followup}` (any user who
+can see the lead), which sends Telecaller a signed `POST /api/v1/crm/dial` with the customer's number, the follow-up id, who
+asked (`user`) and **whose phone may take the call** (`candidates`, best first). Telecaller queues a dial request for the
+best of those phones and answers with the person, the device and whether it is connected; a second click within 30 seconds
+reuses the same request. Telecaller finds each person's phone by their phone number, so every caller needs one on their
+SetuCRM profile and as a person in Telecaller.
+
+| Who clicks | Whose phone rings | Button |
+|---|---|---|
+| An **employee** | Their own. They need their phone number on their profile. | Call from my phone |
+| The **admin** (account owner) or a user with the **Manager** role | An **employee's**: the person the follow-up is for, else the lead's owner, else the other employees by id, the first whose phone is connected (Telecaller chooses). Managers and the owner are not in that list while there are employees; a company with none rings its other managers instead. The asker needs no phone. | Call from employee's phone |
+| The admin or manager of a company with **nobody else** | Their own. | Call from employee's phone |
+
+The employee's phone does not need the app open: while the Telecaller app's service is alive (it starts with the phone and
+shows the "Call sync active" notification) the app asks for dial requests every ~15 seconds and **places the call by itself**,
+screen on or off, as long as the app has the Phone permission. Without that permission, or if the call cannot be placed, the
+phone shows a "Call X now" notification and one tap dials. A request is good for 3 minutes. The button answers in plain words
+under the card: whose phone it went to ("Sent to Nikul's Redmi 9A. It will dial in a moment."), or what to fix (an employee
+with no phone number on their profile, a number Telecaller does not know, an app that never signed in, a phone not online
+lately). Real push (Firebase) would make it instant when the service has been killed.
 
 ## WhatsApp follow-ups
 
