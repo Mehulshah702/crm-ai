@@ -122,7 +122,7 @@ The default origin is inferred:
 | MCP request (set by `mcp.auth`) | `mcp` |
 | Console or queue | `system` |
 
-Bulk paths wrap themselves explicitly with `import`, `telecaller_sync`, `sheet_sync` or `bulk_action`. Queued jobs dispatched inside a context carry it with them through a small job middleware.
+The default is inferred from the current route, so no extra middleware is needed (done in step 1). Bulk paths wrap themselves explicitly with `import`, `telecaller_sync`, `sheet_sync` or `bulk_action`. Queued jobs dispatched inside a context carry it with them: a queue payload hook adds `setu_origin` to the job, and the worker restores it around the job. Jobs dispatched outside a context get nothing extra in their payload.
 
 **Rule used everywhere:** an event is *bulk* when it carries a `bulk_batch_id`. The origin is descriptive; the batch id drives suppression and queue routing.
 
@@ -404,7 +404,7 @@ There is a 1 h cooldown per company per alert type, held in cache.
 - `config/bulkgate.php`
 - `app/BulkGate/`:
   - `Flags.php`, `Origin.php`
-  - `Http/Middleware/SetOrigin.php`, `Http/Middleware/RateLimitApi.php`
+  - `Http/Middleware/RateLimitApi.php`
   - `Changes/ChangeLog.php`, `Changes/LegacyMap.php`, `Changes/PayloadV2.php`, `Changes/Catalogue.php`, `Changes/ChangeEvent.php` (model)
   - `Webhooks/V2FanOut.php`, `Webhooks/V2Scheduler.php`, `Webhooks/V2Sender.php`, `Webhooks/Models/{V2Item,V2Send}.php`, `Jobs/SendWebhookV2Job.php`
   - `Bulk/Models/{BulkJob,BulkJobItem}.php`, `Bulk/BulkLane.php`, `Bulk/Throttle.php`, `Bulk/Handlers/{ReadLeads,CreateNotes,UpdateLeads,ImportContacts,BulkMessages}.php`, `Bulk/ResultFile.php`
@@ -473,7 +473,7 @@ Each step is one or more small commits with tests and leaves the suite green.
 
 | Step | Work | Why this order |
 |---|---|---|
-| 1 | Foundations: `config/bulkgate.php`, `Flags`, `Origin` + middleware, service provider | Everything depends on it |
+| 1 ✅ | Foundations: `config/bulkgate.php`, `Flags`, `Origin` (route-inferred defaults, queue carry-over), service provider | Everything depends on it |
 | 2 | Part 1 core: migration 1, `ChangeLog`, `PayloadV2`, `Catalogue`, observer hooks for lead/contact/note/followup | The durable log is the base for 3, 2 and 5 |
 | 3 | Part 1 rest: call.logged, WaLite received/sent/delivered/read/failed and group, status_changed, raw-SQL sites | Completes coverage |
 | 4 | Part 3: `sync_changes` (REST + MCP), purge command | The automation server can stop polling `list_leads` as soon as this lands, which cuts the 99k/day calls |
