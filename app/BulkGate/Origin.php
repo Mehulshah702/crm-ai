@@ -21,12 +21,19 @@ use InvalidArgumentException;
 class Origin
 {
     public const USER = 'user';
+
     public const API = 'api';
+
     public const MCP = 'mcp';
+
     public const IMPORT = 'import';
+
     public const TELECALLER_SYNC = 'telecaller_sync';
+
     public const SHEET_SYNC = 'sheet_sync';
+
     public const BULK_ACTION = 'bulk_action';
+
     public const SYSTEM = 'system';
 
     public const ALL = [

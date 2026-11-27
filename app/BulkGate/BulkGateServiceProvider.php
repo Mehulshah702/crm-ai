@@ -2,6 +2,8 @@
 
 namespace App\BulkGate;
 
+use App\BulkGate\Changes\ChangeLog;
+use App\BulkGate\Changes\Observers;
 use Illuminate\Queue\Events\JobExceptionOccurred;
 use Illuminate\Queue\Events\JobProcessed;
 use Illuminate\Queue\Events\JobProcessing;
@@ -12,9 +14,11 @@ use Illuminate\Support\ServiceProvider;
 /**
  * Bulk gate: change log, webhooks v2, bulk lane and rate limits (docs/PLAN-bulk-gate.md).
  *
- * Step 1 only wires the change-origin context through the queue: a job dispatched inside
- * Origin::run() runs with the same origin and bulk batch id. Jobs dispatched outside a
- * run() get nothing extra in their payload, so existing jobs are untouched.
+ * - The change-origin context travels through the queue: a job dispatched inside
+ *   Origin::run() runs with the same origin and bulk batch id. Jobs dispatched outside a
+ *   run() get nothing extra in their payload, so existing jobs are untouched.
+ * - The change log observers (they do nothing while the change log is switched off), and
+ *   the end-of-work refresh of *.created events (end of request, job or command).
  */
 class BulkGateServiceProvider extends ServiceProvider
 {
@@ -23,7 +27,7 @@ class BulkGateServiceProvider extends ServiceProvider
     public function boot(): void
     {
         // Jobs whose context was pushed, so exactly those pop it again.
-        $pushed = new \WeakMap();
+        $pushed = new \WeakMap;
 
         Queue::createPayloadUsing(function () {
             if (! Origin::isExplicit()) {
@@ -49,5 +53,11 @@ class BulkGateServiceProvider extends ServiceProvider
         };
         Event::listen(JobProcessed::class, $restore);
         Event::listen(JobExceptionOccurred::class, $restore);
+
+        Observers::register();
+        $flush = fn () => ChangeLog::flushPending();
+        Event::listen(JobProcessed::class, $flush);
+        Event::listen(JobExceptionOccurred::class, $flush);
+        $this->app->terminating($flush);
     }
 }

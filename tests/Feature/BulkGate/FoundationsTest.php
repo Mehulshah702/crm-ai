@@ -6,6 +6,7 @@ use App\BulkGate\BulkGateServiceProvider;
 use App\BulkGate\Flags;
 use App\BulkGate\Origin;
 use App\Models\User;
+use App\SetuPro\Services\Settings;
 use Illuminate\Bus\Queueable;
 use Illuminate\Contracts\Queue\ShouldQueue;
 use Illuminate\Foundation\Bus\Dispatchable;
@@ -91,10 +92,10 @@ class FoundationsTest extends TestCase
         $admin = User::factory()->create();
         $this->assertSame(120, Flags::companyInt($admin->id, 'rate_limit.live_per_min', 120));
 
-        \App\SetuPro\Services\Settings::put($admin->id, ['rate_limit.live_per_min' => '300']);
+        Settings::put($admin->id, ['rate_limit.live_per_min' => '300']);
         $this->assertSame(300, Flags::companyInt($admin->id, 'rate_limit.live_per_min', 120));
 
-        \App\SetuPro\Services\Settings::put($admin->id, ['rate_limit.live_per_min' => 'abc']);
+        Settings::put($admin->id, ['rate_limit.live_per_min' => 'abc']);
         $this->assertSame(120, Flags::companyInt($admin->id, 'rate_limit.live_per_min', 120));
     }
 
@@ -167,9 +168,7 @@ class OriginProbeJob implements ShouldQueue
 
     public $tries = 1;
 
-    public function __construct(public string $name, public bool $fail = false)
-    {
-    }
+    public function __construct(public string $name, public bool $fail = false) {}
 
     public function handle(): void
     {

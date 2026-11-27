@@ -162,7 +162,7 @@ Indexes:
 
 **Hook points** (all call `ChangeLog`, and nothing else decides event names):
 
-- **Existing observers** (Lead, Contact, Followup, Notes, WaLiteMessage) get one extra line each. A new `App\BulkGate\Changes\LegacyMap` translates what they already detect into v2 types. The legacy `WebhookDispatcher` calls stay exactly as they are.
+- **Change-log observers** (`LeadChanges`, `ContactChanges`, `NoteChanges`, `FollowupChanges`, and later WaLite) are registered **next to** the legacy `*WebhookObserver` classes, which are not edited at all. The legacy `WebhookDispatcher` calls stay exactly as they are. (Changed in step 2 from "one extra line in each legacy observer": separate classes leave v1 code byte-for-byte untouched.)
 - **New types:**
   - `lead.status_changed`: `status` transitions open→won/lost, or won/lost→open (`reopened`)
   - `lead.deleted` / `contact.deleted`: already observed
@@ -405,7 +405,7 @@ There is a 1 h cooldown per company per alert type, held in cache.
 - `app/BulkGate/`:
   - `Flags.php`, `Origin.php`
   - `Http/Middleware/RateLimitApi.php`
-  - `Changes/ChangeLog.php`, `Changes/LegacyMap.php`, `Changes/PayloadV2.php`, `Changes/Catalogue.php`, `Changes/ChangeEvent.php` (model)
+  - `Changes/ChangeLog.php`, `Changes/PayloadV2.php`, `Changes/Catalogue.php`, `Changes/ChangeEvent.php` (model), `Changes/Observers.php` + `Changes/{Lead,Contact,Note,Followup}Changes.php`
   - `Webhooks/V2FanOut.php`, `Webhooks/V2Scheduler.php`, `Webhooks/V2Sender.php`, `Webhooks/Models/{V2Item,V2Send}.php`, `Jobs/SendWebhookV2Job.php`
   - `Bulk/Models/{BulkJob,BulkJobItem}.php`, `Bulk/BulkLane.php`, `Bulk/Throttle.php`, `Bulk/Handlers/{ReadLeads,CreateNotes,UpdateLeads,ImportContacts,BulkMessages}.php`, `Bulk/ResultFile.php`
   - `RateLimit/TokenBucket.php`
@@ -427,7 +427,6 @@ There is a 1 h cooldown per company per alert type, held in cache.
 All changes are small and additive.
 
 - `app/Providers/EventServiceProvider.php`: register new observers (CallReport, TelecallerCall, setu_calls)
-- `app/Observers/*WebhookObserver.php` (Lead, Contact, Followup, Notes, WaLiteMessage): one `ChangeLog` call each, plus `note.updated` and `lead.status_changed`
 - `app/Services/Webhooks/WebhookDispatcher.php`: queue routing by bulk context (only when `WEBHOOKS_BULK_QUEUE` is set), and `origin`/`bulk_batch_id` columns on delivery rows. **Envelope unchanged.**
 - `app/Http/Controllers/Admin/WebhookController.php` and `resources/views/admin/webhooks/{form,show}.blade.php`: v2 fields behind flags
 - `app/Mcp/McpToolRegistry.php`: register the 3 new modules. Existing tools are untouched.
@@ -474,7 +473,7 @@ Each step is one or more small commits with tests and leaves the suite green.
 | Step | Work | Why this order |
 |---|---|---|
 | 1 ✅ | Foundations: `config/bulkgate.php`, `Flags`, `Origin` (route-inferred defaults, queue carry-over), service provider | Everything depends on it |
-| 2 | Part 1 core: migration 1, `ChangeLog`, `PayloadV2`, `Catalogue`, observer hooks for lead/contact/note/followup | The durable log is the base for 3, 2 and 5 |
+| 2 ✅ | Part 1 core: migration 1, `ChangeLog`, `PayloadV2`, `Catalogue`, observer hooks for lead/contact/note/followup | The durable log is the base for 3, 2 and 5 |
 | 3 | Part 1 rest: call.logged, WaLite received/sent/delivered/read/failed and group, status_changed, raw-SQL sites | Completes coverage |
 | 4 | Part 3: `sync_changes` (REST + MCP), purge command | The automation server can stop polling `list_leads` as soon as this lands, which cuts the 99k/day calls |
 | 5 | Part 4: `get_leads_batch` | Independent and quick; replaces N × `get_lead` |
