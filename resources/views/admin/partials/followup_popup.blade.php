@@ -242,6 +242,10 @@
     }
     .fup-call-btn:hover { background: #0F766E; color: #fff; }
     .fup-call-btn:disabled { opacity: .6; cursor: default; }
+    /* What happened to a click on the button: shown under it (not inside the disabled button, where it was unreadable). */
+    .fup-call-msg { margin-top: 5px; font-size: 11px; line-height: 1.35; white-space: normal; font-weight: 600; }
+    .fup-call-msg.ok { color: #12998a; }
+    .fup-call-msg.err { color: #e0574a; }
     .fup-card-desc {
         font-size: 0.64rem;
         color: var(--fup-muted);
@@ -362,6 +366,8 @@
     // Set to 0 to show all. Change this value to set your limit.
     // 200, not 50: overdue follow-ups (still not called) are listed with today's, and must not push each other out.
     var FUP_LIMIT = 200;
+    // An employee's call starts on their own phone; an admin or manager's on an employee's (see App\CallFollowups\Http\DialController).
+    var FUP_CALL_LABEL = @json(\App\SetuPro\Services\Pro::isManager() ? "Call from employee's phone" : 'Call from my phone');
 
     // Priority ranking used to pick the "top N" (higher = more important).
     var FUP_PRIORITY_RANK = {
@@ -472,7 +478,7 @@
                 +   '<div class="fup-card-title">' + escapeHtml(f.title || 'Follow-up') + '</div>'
                 +   overdueLine
                 +   (whoLine ? '<div class="fup-card-desc">' + escapeHtml(whoLine) + '</div>' : '')
-                +   (f.type === 'call' ? '<button type="button" class="fup-call-btn" data-followup-id="' + escapeHtml(f.id) + '" title="Call from my phone">Call from my phone</button>' : '')
+                +   (f.type === 'call' ? '<button type="button" class="fup-call-btn" data-followup-id="' + escapeHtml(f.id) + '" title="' + escapeHtml(FUP_CALL_LABEL) + '">' + escapeHtml(FUP_CALL_LABEL) + '</button>' : '')
                 +   '<div class="fup-card-meta">'
                 +     '<span class="fup-card-desc">' + escapeHtml(f.description || '') + '</span>'
                 +     '<span class="fup-card-value">₹' + escapeHtml(String(f.lead_value || 0)) + '</span>'
@@ -483,25 +489,30 @@
         $body.innerHTML = html;
     }
 
-    // "Call from my phone": Telecaller starts the call on the signed-in person's own phone.
+    // "Call from my phone": Telecaller starts the call on a phone signed in to its app (see FUP_CALL_LABEL). The
+    // answer, good or bad, is written under the button in green or red; the button itself keeps its name.
     $body.addEventListener('click', function (e) {
         var btn = e.target.closest ? e.target.closest('.fup-call-btn') : null;
         if (!btn) return;
         e.preventDefault(); e.stopPropagation();
         var label = btn.textContent;
+        var msg = btn.parentNode.querySelector('.fup-call-msg');
+        if (!msg) { msg = document.createElement('div'); btn.insertAdjacentElement('afterend', msg); }
+        msg.className = 'fup-call-msg'; msg.textContent = '';
         btn.disabled = true; btn.textContent = 'Sending…';
+        function finish(ok, text) {
+            msg.className = 'fup-call-msg ' + (ok ? 'ok' : 'err');
+            msg.textContent = text;
+            btn.textContent = label;
+            // Asking again within 30 s only returns the same request, so a success keeps the button off for a few seconds.
+            if (ok) { setTimeout(function () { btn.disabled = false; }, 6000); } else { btn.disabled = false; }
+        }
         fetch('{{ url('call-followup-dial') }}/' + encodeURIComponent(btn.dataset.followupId), {
             method: 'POST',
             headers: { 'Accept': 'application/json', 'X-CSRF-TOKEN': '{{ csrf_token() }}' }
         }).then(function (r) { return r.json().catch(function () { return { message: 'Could not start the call.' }; }); })
-          .then(function (d) {
-              btn.textContent = d.message || (d.success ? 'Sent' : 'Could not start the call.');
-              setTimeout(function () { btn.disabled = false; btn.textContent = label; }, 6000);
-          })
-          .catch(function () {
-              btn.textContent = 'Could not reach SetuCRM.';
-              setTimeout(function () { btn.disabled = false; btn.textContent = label; }, 4000);
-          });
+          .then(function (d) { finish(!!d.success, d.message || (d.success ? 'Sent.' : 'Could not start the call.')); })
+          .catch(function () { finish(false, 'Could not reach SetuCRM.'); });
     });
 
     function applyFilter() {

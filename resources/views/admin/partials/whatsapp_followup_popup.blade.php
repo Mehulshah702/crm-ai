@@ -229,6 +229,10 @@
     }
     .wfup-wa-btn:hover { background: #128C7E; color: #fff; }
     .wfup-wa-btn:disabled { opacity: .6; cursor: default; }
+    /* What happened to a click on "WhatsApp from my phone": shown under the buttons, not inside the disabled one. */
+    .wfup-phone-msg { margin-top: 5px; font-size: 11px; line-height: 1.35; white-space: normal; font-weight: 600; }
+    .wfup-phone-msg.ok { color: #12998a; }
+    .wfup-phone-msg.err { color: #e0574a; }
     .wfup-card-message { font-size: 0.68rem; font-style: italic; color: #5b6275; margin-top: 4px; white-space: normal; }
     .wfup-card-title {
         font-size: 0.7rem;
@@ -352,6 +356,8 @@
     // Set to 0 to show all. Change this value to set your limit.
     // 200, not 50: overdue follow-ups (still not messaged) are listed with today's, and must not push each other out.
     var WFUP_LIMIT = 200;
+    // An employee's chat opens on their own phone; an admin or manager's on an employee's (see App\CallFollowups\Http\DialController).
+    var WFUP_PHONE_LABEL = @json(\App\SetuPro\Services\Pro::isManager() ? "WhatsApp from employee's phone" : 'WhatsApp from my phone');
 
     // Priority ranking used to pick the "top N" (higher = more important).
     var WFUP_PRIORITY_RANK = {
@@ -464,7 +470,7 @@
                 +   (whoLine ? '<div class="wfup-card-desc">' + escapeHtml(whoLine) + '</div>' : '')
                 +   (f.message ? '<div class="wfup-card-message">“' + escapeHtml(f.message) + '”</div>' : '')
                 +   '<div class="wfup-wa-actions">'
-                +     '<button type="button" class="wfup-wa-btn wfup-phone-btn" data-followup-id="' + escapeHtml(f.id) + '" title="Opens WhatsApp on your phone with the message filled in">WhatsApp from my phone</button>'
+                +     '<button type="button" class="wfup-wa-btn wfup-phone-btn" data-followup-id="' + escapeHtml(f.id) + '" title="Opens WhatsApp on the phone with the message filled in">' + escapeHtml(WFUP_PHONE_LABEL) + '</button>'
                 +     (web ? '<button type="button" class="wfup-wa-btn wfup-web-btn" data-url="' + escapeHtml(web) + '" title="Open the chat in WhatsApp Web">WhatsApp Web</button>' : '')
                 +   '</div>'
                 +   '<div class="wfup-card-meta">'
@@ -497,21 +503,26 @@
         var btn = e.target.closest ? e.target.closest('.wfup-phone-btn') : null;
         if (!btn) return;
         e.preventDefault(); e.stopPropagation();
-        // Telecaller opens WhatsApp on the signed-in person's own phone, with the message filled in.
+        // Telecaller opens WhatsApp on a phone signed in to its app (see WFUP_PHONE_LABEL), with the message filled in.
+        // The answer is written under the buttons in green or red; the button keeps its name.
         var label = btn.textContent;
+        var row = btn.parentNode;
+        var msg = row.parentNode.querySelector('.wfup-phone-msg');
+        if (!msg) { msg = document.createElement('div'); row.insertAdjacentElement('afterend', msg); }
+        msg.className = 'wfup-phone-msg'; msg.textContent = '';
         btn.disabled = true; btn.textContent = 'Sending…';
+        function finish(ok, text) {
+            msg.className = 'wfup-phone-msg ' + (ok ? 'ok' : 'err');
+            msg.textContent = text;
+            btn.textContent = label;
+            if (ok) { setTimeout(function () { btn.disabled = false; }, 6000); } else { btn.disabled = false; }
+        }
         fetch('{{ url('call-followup-dial') }}/' + encodeURIComponent(btn.dataset.followupId), {
             method: 'POST',
             headers: { 'Accept': 'application/json', 'X-CSRF-TOKEN': '{{ csrf_token() }}' }
         }).then(function (r) { return r.json().catch(function () { return { message: 'Could not open WhatsApp.' }; }); })
-          .then(function (d) {
-              btn.textContent = d.message || (d.success ? 'Sent' : 'Could not open WhatsApp.');
-              setTimeout(function () { btn.disabled = false; btn.textContent = label; }, 6000);
-          })
-          .catch(function () {
-              btn.textContent = 'Could not reach SetuCRM.';
-              setTimeout(function () { btn.disabled = false; btn.textContent = label; }, 4000);
-          });
+          .then(function (d) { finish(!!d.success, d.message || (d.success ? 'Sent.' : 'Could not open WhatsApp.')); })
+          .catch(function () { finish(false, 'Could not reach SetuCRM.'); });
     });
 
     function applyFilter() {
