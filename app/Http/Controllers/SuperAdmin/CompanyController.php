@@ -44,6 +44,7 @@ class CompanyController extends Controller
             'name' => $request->name,
             'email' => $request->email,
             'phone' => $request->phone,
+            'helper_token' => $request->filled('helper_token') ? trim($request->helper_token) : null,
             'password' => Hash::make($request->password),
             'created_by' => $request->created_by,
         ]);
@@ -82,6 +83,7 @@ class CompanyController extends Controller
             'name' => $request->name,
             'email' => $request->email,
             'phone' => $request->phone,
+            'helper_token' => $request->filled('helper_token') ? trim($request->helper_token) : null,
             'created_by' => $request->created_by,
         ];
 

@@ -25,6 +25,7 @@ class UpdateCompanyRequest extends FormRequest
             'name' => 'required|string|max:255',
             'email' => 'required|string|email|max:255|unique:users,email,' . $this->route('company'),
             'phone' => 'nullable|string|max:20|unique:users,phone,' . $this->route('company'),
+            'helper_token' => 'nullable|string|max:255',
             'password' => 'nullable|string|min:8|confirmed',
             'created_by' => 'required|exists:users,id',
         ];
