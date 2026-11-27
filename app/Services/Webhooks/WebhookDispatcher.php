@@ -169,6 +169,13 @@ class WebhookDispatcher
         return ($bulkBatchId !== null && $bulkQueue) ? (string) $bulkQueue : (string) config('webhooks.queue');
     }
 
+    private static function hasV2Columns(): bool
+    {
+        static $has = null;
+
+        return $has ??= \Illuminate\Support\Facades\Schema::hasColumn('webhook_endpoints', 'api_version');
+    }
+
     /** The origin columns exist once the bulk gate migration has run. */
     private static function hasOriginColumns(): bool
     {
@@ -191,6 +198,8 @@ class WebhookDispatcher
             300,
             fn () => WebhookEndpoint::where('admin_id', $adminId)
                 ->where('is_active', true)
+                // A v2 endpoint gets the v2 format from App\BulkGate\Webhooks, never this one.
+                ->when(self::hasV2Columns(), fn ($q) => $q->where(fn ($q) => $q->whereNull('api_version')->orWhere('api_version', '<', 2)))
                 ->get(['id', 'events'])
                 ->map(fn ($e) => ['id' => $e->id, 'events' => $e->events ?? []])
                 ->all()

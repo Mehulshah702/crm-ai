@@ -286,6 +286,14 @@ X-Setu-Event / X-Setu-Timestamp / X-Setu-Attempt   (kept, same meaning as today)
 
 **Legacy queue split (optional, format-neutral):** with `WEBHOOKS_BULK_QUEUE` set, `WebhookDispatcher` routes deliveries made inside a bulk context to that queue, and the scheduler starts one worker for it. This needs two nullable columns on `webhook_deliveries`: `origin` and `bulk_batch_id`. They never appear in the payload. This alone would have prevented the 80-minute jam for existing receivers, with no change on their side.
 
+**As built in step 7:**
+- A v2 endpoint needs the change log **and** webhooks v2 switched on (global + company). The legacy dispatcher skips v2 endpoints, so an endpoint never gets both formats.
+- In-flight cap is **per endpoint** (`WEBHOOKS_V2_ENDPOINT_INFLIGHT`, default 2), not per company: a dead URL retrying for hours then only holds up itself, not the company's other endpoints. Fairness between companies comes from the round-robin (one send per company per round, oldest-served first).
+- Every send stores its body on the first attempt; retries resend the same bytes with the same `X-Setu-Event-Id` / `X-Setu-Batch-Id`. A send that fails every attempt counts once toward the endpoint's auto switch-off (25 in a row, as v1).
+- Signature: you did not answer question 1, so the default proposed is built: `signature_scheme = v2` sends `X-Setu-Signature: t=…,v1=…` plus `X-Setu-Signature-Legacy: sha256=…`; `legacy` sends only `sha256=…`. v1 endpoints are untouched.
+- `bulk.completed` is written when a batch has had no new change for `WEBHOOKS_V2_BULK_IDLE_SECONDS` (60) and no open transaction holds its changes. A batch that grows later gets a second `bulk.completed` for the new changes only. `result_file_url` is a Laravel signed URL to `GET /api/v2/bulk-results/{batch}` (JSONL, `WEBHOOKS_V2_RESULT_FILE_TTL_DAYS` = 7).
+- `webhooks:v2-pump` runs every minute (55 s, one tick a second) only when `WEBHOOKS_V2_ENABLED`; workers on queue `webhooks-v2` (`QUEUE_WEBHOOK_V2_WORKERS`, 2). Finished outbox rows are purged with the change log (30 days).
+
 **Admin UI** (`resources/views/admin/webhooks/*`): a collapsed "Webhooks v2 (beta)" section in the endpoint form, shown only when the global and company flags are on. It has the version, mode, interval, bulk events, signature and v2 event checkboxes. The deliveries page gets a v2 tab listing sends and items, with a resend button.
 
 ### 2.3 Part 3: `sync_changes` (REST and MCP)
@@ -499,7 +507,7 @@ Each step is one or more small commits with tests and leaves the suite green.
 | 4 ✅ | Part 3: `sync_changes` (REST + MCP), purge command (daily 02:40) | The automation server can stop polling `list_leads` as soon as this lands, which cuts the 99k/day calls |
 | 5 ✅ | Part 4: `get_leads_batch` (`App\BulkGate\Leads\LeadBatch`, reused later by the `read_leads` bulk job) | Independent and quick; replaces N × `get_lead` |
 | 6 ✅ | Step A tagging of all bulk paths, plus migrations 3 and 9, plus the legacy `WEBHOOKS_BULK_QUEUE` split | Fixes the jam for existing receivers with zero format change |
-| 7 | Part 2: migrations 2, 4 and 5, fan-out, scheduler, sender, signing, retries, batch, summary + `bulk.completed` + result file, admin UI | The main v2 feature |
+| 7 ✅ | Part 2: migrations 2, 4 and 5 (+ `webhook_v2_bulk_batches`), fan-out, scheduler, sender, signing, retries, batch, summary + `bulk.completed` + result file, admin UI | The main v2 feature |
 | 8 | Part 5: migrations 6 and 7, lane, handlers, MCP/REST tools, throttle, then Step B per path (imports, telecaller, sheets, bulk messages, bulk moves), one commit each | Biggest behaviour change, so it lands last and behind per-path flags |
 | 9 | Part 6: migration 8, token bucket, middleware, headers, 429s, super-admin screen, alerts | Observe mode first |
 | 10 | Docs (webhooks-v2, bulk-lane, MCP tools v2, switch-on), CHANGELOG, flag report | Wrap-up |

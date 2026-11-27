@@ -4,6 +4,7 @@ namespace App\BulkGate\Changes;
 
 use App\BulkGate\Flags;
 use App\BulkGate\Origin;
+use App\BulkGate\Webhooks\V2FanOut;
 use Closure;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Log;
@@ -81,6 +82,14 @@ class ChangeLog
             if (count(self::$pendingRefresh) > 500) {
                 self::flushPending();   // a long import: keep memory flat
             }
+        }
+
+        // Webhooks v2: queue this event for the company's v2 endpoints once it is committed
+        // (registered after the refresh above, so a *.created event is refreshed first).
+        if (Flags::global('webhooks_v2')) {
+            $event = ['id' => $id, 'company_id' => $companyId, 'type' => $type, 'subject_type' => $subjectType,
+                'subject_id' => $subjectId, 'lead_id' => $leadId ?: null, 'bulk_batch_id' => $ctx['bulk_batch_id'], 'origin' => $ctx['origin']];
+            DB::afterCommit(fn () => V2FanOut::handle($event));
         }
 
         return $id;

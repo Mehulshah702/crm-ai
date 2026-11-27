@@ -54,6 +54,19 @@ return [
     'change_log_cache_store' => env('CHANGE_LOG_CACHE_STORE'),
     'change_log_open_write_stale_seconds' => (int) env('CHANGE_LOG_OPEN_WRITE_STALE_SECONDS', 300),
 
+    // Webhooks v2 delivery (only for endpoints switched to api_version 2).
+    'webhooks_v2' => [
+        'queue' => env('WEBHOOKS_V2_QUEUE', 'webhooks-v2'),
+        // POSTs one endpoint may have open (sending or waiting to retry) at once.
+        'endpoint_inflight' => (int) env('WEBHOOKS_V2_ENDPOINT_INFLIGHT', 2),
+        // Retry waits after a failed attempt (seconds); after the last one the send is failed.
+        'retry_seconds' => [30, 120, 600, 1800, 7200, 21600],
+        // A bulk batch with no new change for this long is summed up as bulk.completed.
+        'bulk_idle_seconds' => (int) env('WEBHOOKS_V2_BULK_IDLE_SECONDS', 60),
+        // How long a bulk.completed result_file_url works.
+        'result_file_ttl_days' => (int) env('WEBHOOKS_V2_RESULT_FILE_TTL_DAYS', 7),
+    ],
+
     // Telecaller sync: an event about something older than this many minutes is "catch-up"
     // (e.g. "Send older records"), and catch-up events of one company share a bulk batch
     // until none has arrived for batch_idle_seconds. Fresher events stay live (no batch).

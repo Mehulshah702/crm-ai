@@ -54,6 +54,11 @@ return [
         ],
         // Bulk gate: webhooks made by imports / syncs / bulk actions, kept apart from live
         // ones. Only runs when WEBHOOKS_BULK_QUEUE is set.
+        // Bulk gate: webhooks v2 sends (fairly scheduled by webhooks:v2-pump). Only with WEBHOOKS_V2_ENABLED.
+        'webhooks-v2' => [
+            'queues' => env('WEBHOOKS_V2_QUEUE', 'webhooks-v2'),
+            'processes' => env('WEBHOOKS_V2_ENABLED') ? (int) env('QUEUE_WEBHOOK_V2_WORKERS', 2) : 0,
+        ],
         'webhooks-bulk' => [
             'queues' => env('WEBHOOKS_BULK_QUEUE') ?: 'webhooks-bulk',
             'processes' => env('WEBHOOKS_BULK_QUEUE') ? (int) env('QUEUE_WEBHOOK_BULK_WORKERS', 1) : 0,

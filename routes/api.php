@@ -50,6 +50,12 @@ Route::get('/v2/changes', [\App\BulkGate\Http\ChangesController::class, 'index']
     ->middleware('mcp.auth')
     ->name('api.v2.changes');
 
+// Webhooks v2: the result_file_url of a bulk.completed event (signed, expiring link).
+Route::get('/v2/bulk-results/{batch}', [\App\BulkGate\Http\BulkResultFileController::class, 'show'])
+    ->whereNumber('batch')
+    ->middleware('signed')
+    ->name('api.v2.bulk_result_file');
+
 // Leads REST API — public on purpose (no auth). Optional ?admin_id= narrows it to one tenant.
 // GET /api/v1/leads?page=1&per_page=25 — newest created first, full contact included.
 Route::get('/v1/leads', 'App\Http\Controllers\Api\LeadApiController@index')->name('api.leads.index');
