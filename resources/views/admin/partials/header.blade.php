@@ -42,6 +42,15 @@
           </div>
           <div class="vr my-3"></div>
           <div class="d-flex align-items-center gap-sm-2 gap-0 px-lg-4 px-sm-2 px-1">
+            @if (auth()->user()->hasRole('Admin'))
+              {{-- SetuCRM Helper, opened with this company's helper token and name (same link as the super admin company list). --}}
+              <a href="https://helper.setucrm.com/?{{ http_build_query(array_filter(['helper_token' => auth()->user()->helper_token, 'company_name' => auth()->user()->name], 'strlen')) }}"
+                target="_blank" rel="noopener noreferrer"
+                class="btn btn-icon btn-action-gray rounded-circle waves-effect waves-light"
+                title="Open SetuCRM Helper" aria-label="Open SetuCRM Helper">
+                <i class="fi fi-rr-headset" style="font-size:20px;line-height:1;"></i>
+              </a>
+            @endif
             @include('admin.partials.notification_bell')
             {{-- <a href="email/inbox.html" class="btn btn-icon btn-action-gray rounded-circle waves-effect waves-light position-relative">
               <svg width="24" height="25" viewBox="0 0 24 25" fill="none" xmlns="http://www.w3.org/2000/svg">
