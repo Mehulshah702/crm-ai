@@ -237,9 +237,8 @@ class BulkActionController extends Controller
             'started_at' => $batch->started_at ?? now(),
         ]);
 
-        foreach ($pending as $id) {
-            SendBulkSmsJob::dispatch($id, $authKey, $senderId);
-        }
+        // One job per recipient, or one bulk lane job when bulk_lane.bulk_messages is on (bulk gate).
+        \App\BulkGate\Bulk\Routed\CampaignSend::queue($this->adminId(), $pending, fn (int $id) => new SendBulkSmsJob($id, $authKey, $senderId), auth()->id());
 
         return response()->json(['ok' => true, 'queued' => $pending->count()]);
     }
@@ -309,9 +308,8 @@ class BulkActionController extends Controller
         $batch->recipients()->whereIn('id', $failedIds)->update(['status' => 'pending', 'error' => null]);
         $batch->update(['status' => 'processing']);
 
-        foreach ($failedIds as $id) {
-            SendBulkSmsJob::dispatch($id, $authKey, $senderId);
-        }
+        // One job per recipient, or one bulk lane job when bulk_lane.bulk_messages is on (bulk gate).
+        \App\BulkGate\Bulk\Routed\CampaignSend::queue($this->adminId(), $failedIds, fn (int $id) => new SendBulkSmsJob($id, $authKey, $senderId), auth()->id());
 
         return response()->json(['ok' => true, 'queued' => $failedIds->count()]);
     }
@@ -345,9 +343,8 @@ class BulkActionController extends Controller
             'completed_at' => null,
         ]);
 
-        foreach ($ids as $id) {
-            SendBulkSmsJob::dispatch($id, $authKey, $senderId);
-        }
+        // One job per recipient, or one bulk lane job when bulk_lane.bulk_messages is on (bulk gate).
+        \App\BulkGate\Bulk\Routed\CampaignSend::queue($this->adminId(), $ids, fn (int $id) => new SendBulkSmsJob($id, $authKey, $senderId), auth()->id());
 
         return response()->json(['ok' => true, 'queued' => $ids->count()]);
     }
@@ -692,9 +689,8 @@ class BulkActionController extends Controller
             'started_at' => $batch->started_at ?? now(),
         ]);
 
-        foreach ($pending as $id) {
-            SendBulkWhatsappJob::dispatch($id, $authKey, $integratedNumber);
-        }
+        // One job per recipient, or one bulk lane job when bulk_lane.bulk_messages is on (bulk gate).
+        \App\BulkGate\Bulk\Routed\CampaignSend::queue($this->adminId(), $pending, fn (int $id) => new SendBulkWhatsappJob($id, $authKey, $integratedNumber), auth()->id());
 
         return response()->json(['ok' => true, 'queued' => $pending->count()]);
     }
@@ -764,9 +760,8 @@ class BulkActionController extends Controller
         $batch->recipients()->whereIn('id', $failedIds)->update(['status' => 'pending', 'error' => null]);
         $batch->update(['status' => 'processing']);
 
-        foreach ($failedIds as $id) {
-            SendBulkWhatsappJob::dispatch($id, $authKey, $integratedNumber);
-        }
+        // One job per recipient, or one bulk lane job when bulk_lane.bulk_messages is on (bulk gate).
+        \App\BulkGate\Bulk\Routed\CampaignSend::queue($this->adminId(), $failedIds, fn (int $id) => new SendBulkWhatsappJob($id, $authKey, $integratedNumber), auth()->id());
 
         return response()->json(['ok' => true, 'queued' => $failedIds->count()]);
     }
@@ -800,9 +795,8 @@ class BulkActionController extends Controller
             'completed_at' => null,
         ]);
 
-        foreach ($ids as $id) {
-            SendBulkWhatsappJob::dispatch($id, $authKey, $integratedNumber);
-        }
+        // One job per recipient, or one bulk lane job when bulk_lane.bulk_messages is on (bulk gate).
+        \App\BulkGate\Bulk\Routed\CampaignSend::queue($this->adminId(), $ids, fn (int $id) => new SendBulkWhatsappJob($id, $authKey, $integratedNumber), auth()->id());
 
         return response()->json(['ok' => true, 'queued' => $ids->count()]);
     }
@@ -1223,9 +1217,8 @@ class BulkActionController extends Controller
             'started_at' => $batch->started_at ?? now(),
         ]);
 
-        foreach ($pending as $id) {
-            SendBulkEmailJob::dispatch($id, $baseUrl);
-        }
+        // One job per recipient, or one bulk lane job when bulk_lane.bulk_messages is on (bulk gate).
+        \App\BulkGate\Bulk\Routed\CampaignSend::queue($this->adminId(), $pending, fn (int $id) => new SendBulkEmailJob($id, $baseUrl), auth()->id());
 
         return response()->json(['ok' => true, 'queued' => $pending->count()]);
     }
@@ -1295,9 +1288,8 @@ class BulkActionController extends Controller
         $batch->recipients()->whereIn('id', $failedIds)->update(['status' => 'pending', 'error' => null]);
         $batch->update(['status' => 'processing']);
 
-        foreach ($failedIds as $id) {
-            SendBulkEmailJob::dispatch($id, $baseUrl);
-        }
+        // One job per recipient, or one bulk lane job when bulk_lane.bulk_messages is on (bulk gate).
+        \App\BulkGate\Bulk\Routed\CampaignSend::queue($this->adminId(), $failedIds, fn (int $id) => new SendBulkEmailJob($id, $baseUrl), auth()->id());
 
         return response()->json(['ok' => true, 'queued' => $failedIds->count()]);
     }
@@ -1331,9 +1323,8 @@ class BulkActionController extends Controller
             'completed_at' => null,
         ]);
 
-        foreach ($ids as $id) {
-            SendBulkEmailJob::dispatch($id, $baseUrl);
-        }
+        // One job per recipient, or one bulk lane job when bulk_lane.bulk_messages is on (bulk gate).
+        \App\BulkGate\Bulk\Routed\CampaignSend::queue($this->adminId(), $ids, fn (int $id) => new SendBulkEmailJob($id, $baseUrl), auth()->id());
 
         return response()->json(['ok' => true, 'queued' => $ids->count()]);
     }

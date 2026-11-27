@@ -1200,6 +1200,11 @@ class LeadController extends Controller
             }
         }
 
+        // Bulk gate: a big selection runs in the bulk lane when bulk_lane.bulk_moves is on.
+        if ($queued = \App\BulkGate\Bulk\Routed\BoardBulkAction::maybeQueue($request, $currentUser, (int) $adminId)) {
+            return response()->json($queued);
+        }
+
         $leads = Lead::visibleTo($currentUser)
             ->whereIn('id', $request->lead_ids)
             ->get();

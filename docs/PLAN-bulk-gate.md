@@ -388,7 +388,14 @@ X-Setu-Event / X-Setu-Timestamp / X-Setu-Attempt   (kept, same meaning as today)
 - MCP: the tools in `config('bulkgate.mcp_bulk_tools')` run as one `bulk_action` batch per call.
 - Legacy webhooks: `webhook_deliveries.origin` / `bulk_batch_id` (never sent). With `WEBHOOKS_BULK_QUEUE` set, deliveries with a batch id, and their retries, go to that queue and the scheduler starts `QUEUE_WEBHOOK_BULK_WORKERS` (1) worker for it. Unset: nothing changes.
 
-Step A alone gives every bulk event its origin and batch id. That is enough for summary mode and for the legacy queue split. Step B moves the heavy work itself off the request path.
+Step A alone gives every bulk event its origin and batch id.
+
+**As built in step 8 (Step B):**
+- `bulk_lane.api`: `bulk_submit` / `bulk_status` / `bulk_result` / `bulk_cancel` (MCP) and `/api/v2/bulk` (REST). An `import_contacts` job has origin `import`, the other types `bulk_action`.
+- `bulk_lane.bulk_messages`: campaign start / retry failed / resend become one lane job (`campaign_send`) whose items are the existing per-recipient jobs (encrypted at rest), run with their own `handle()`; counts and the progress screen are unchanged. A single-recipient retry still goes straight to the queue.
+- `bulk_lane.bulk_moves`: a board bulk action on more than `BULK_LANE_BOARD_THRESHOLD` (200) leads is answered at once with `{success: true, queued: true, job_id, message}`; the lane runs the same `LeadController::bulkAction` 50 leads at a time as the person who asked. Only the web route is routed: the MCP tools (`bulk_update_leads`, `change_leads_pipeline`) behave exactly as before.
+- `bulk_lane.telecaller`: catch-up events are acknowledged at once and appended to the company's open catch-up job (one per catch-up batch); the lane files them in order and completes their `telecaller_events` log rows. Fresh events still file at once.
+- **Not routed (on purpose):** the contact import screen (no answer to question 4, and "UI progress unchanged": it stays synchronous; big imports can use `bulk_submit`), the MCP `import_contacts` tool (existing tool, unchanged), and the Google Sheet syncs (already scheduler-run, time-boxed and read-budgeted; tagged since step 6). `bulk_lane.imports` / `bulk_lane.sheets` stay reserved. That is enough for summary mode and for the legacy queue split. Step B moves the heavy work itself off the request path.
 
 ### 2.6 Part 6: rate limiting and operations
 
@@ -508,7 +515,7 @@ Each step is one or more small commits with tests and leaves the suite green.
 | 5 ✅ | Part 4: `get_leads_batch` (`App\BulkGate\Leads\LeadBatch`, reused later by the `read_leads` bulk job) | Independent and quick; replaces N × `get_lead` |
 | 6 ✅ | Step A tagging of all bulk paths, plus migrations 3 and 9, plus the legacy `WEBHOOKS_BULK_QUEUE` split | Fixes the jam for existing receivers with zero format change |
 | 7 ✅ | Part 2: migrations 2, 4 and 5 (+ `webhook_v2_bulk_batches`), fan-out, scheduler, sender, signing, retries, batch, summary + `bulk.completed` + result file, admin UI | The main v2 feature |
-| 8 | Part 5: migrations 6 and 7, lane, handlers, MCP/REST tools, throttle, then Step B per path (imports, telecaller, sheets, bulk messages, bulk moves), one commit each | Biggest behaviour change, so it lands last and behind per-path flags |
+| 8 ✅ | Part 5: migrations 6 and 7, lane, handlers, MCP/REST tools, throttle, then Step B per path | Biggest behaviour change, so it lands last and behind per-path flags |
 | 9 | Part 6: migration 8, token bucket, middleware, headers, 429s, super-admin screen, alerts | Observe mode first |
 | 10 | Docs (webhooks-v2, bulk-lane, MCP tools v2, switch-on), CHANGELOG, flag report | Wrap-up |
 

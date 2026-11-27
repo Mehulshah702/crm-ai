@@ -81,6 +81,11 @@ class Receiver
             throw new Refusal('Telecaller sync is paused in SetuCRM (Integrations → Telecaller sync).', 409);
         }
 
+        // Bulk gate: catch-up events go to the bulk lane when bulk_lane.telecaller is on.
+        if ($queued = \App\BulkGate\Bulk\Routed\TelecallerEvents::maybeQueue((int) $admin->id, $this->envelope)) {
+            return $queued;
+        }
+
         // Bulk gate: origin telecaller_sync; catch-up (older) events share one bulk batch.
         $status = \App\BulkGate\Bulk\TelecallerBatch::run((int) $admin->id, $this->envelope, fn () => DB::transaction(fn () => match ($event) {
             'call.created', 'call.updated' => $this->call($data, $event === 'call.created'),

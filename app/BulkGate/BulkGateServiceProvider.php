@@ -2,6 +2,10 @@
 
 namespace App\BulkGate;
 
+use App\BulkGate\Bulk\BulkLane;
+use App\BulkGate\Bulk\Routed\BoardBulkAction;
+use App\BulkGate\Bulk\Routed\CampaignSend;
+use App\BulkGate\Bulk\Routed\TelecallerEvents;
 use App\BulkGate\Changes\ChangeLog;
 use App\BulkGate\Changes\Observers;
 use App\BulkGate\Changes\OpenWrites;
@@ -62,6 +66,11 @@ class BulkGateServiceProvider extends ServiceProvider
         Event::listen(JobExceptionOccurred::class, $restore);
 
         Observers::register();
+
+        // Existing bulk processes that can run in the bulk lane (per-company settings bulk_lane.*).
+        BulkLane::registerType(CampaignSend::TYPE, CampaignSend::class);
+        BulkLane::registerType(BoardBulkAction::TYPE, BoardBulkAction::class);
+        BulkLane::registerType(TelecallerEvents::TYPE, TelecallerEvents::class);
         $flush = fn () => ChangeLog::flushPending();
         Event::listen(JobProcessed::class, $flush);
         Event::listen(JobExceptionOccurred::class, $flush);

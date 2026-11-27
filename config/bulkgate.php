@@ -90,6 +90,8 @@ return [
         'max_items_per_min' => (int) env('BULK_LANE_MAX_ITEMS_PER_MIN', 3000),          // whole server
         'company_max_items_per_min' => (int) env('BULK_LANE_COMPANY_MAX_ITEMS_PER_MIN', 600), // per company (setting bulk_lane.max_items_per_min overrides)
         'max_items_per_job' => (int) env('BULK_LANE_MAX_ITEMS_PER_JOB', 10000),
+        // Board bulk actions on more leads than this go to the lane (company setting bulk_lane.bulk_moves).
+        'board_threshold' => (int) env('BULK_LANE_BOARD_THRESHOLD', 200),
         'max_open_jobs_per_company' => (int) env('BULK_LANE_MAX_OPEN_JOBS', 20),
         'workers' => (int) env('BULK_LANE_WORKERS', 1),
         // Adaptive throttle: when any of these is over its limit the chunk size halves (down to 10)
