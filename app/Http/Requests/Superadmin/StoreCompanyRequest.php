@@ -25,6 +25,7 @@ class StoreCompanyRequest extends FormRequest
             'name' => 'required|string|max:255',
             'email' => 'required|string|email|max:255|unique:users',
             'phone' => 'nullable|string|max:20|unique:users,phone',
+            'helper_token' => 'nullable|string|max:255',
             'password' => 'required|string|min:8|confirmed',
             'created_by' => 'required|exists:users,id',
         ];

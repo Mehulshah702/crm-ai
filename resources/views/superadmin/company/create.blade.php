@@ -67,6 +67,14 @@
                             <label for="password_confirmation" class="form-label">Confirm Password <span class="text-danger">*</span></label>
                             <input type="password" class="form-control" id="password_confirmation" name="password_confirmation" placeholder="Confirm password">
                         </div>
+
+                        <div class="col-md-6 mb-3">
+                            <label for="helper_token" class="form-label">Helper Token</label>
+                            <input type="text" class="form-control @error('helper_token') is-invalid @enderror" id="helper_token" name="helper_token" value="{{ old('helper_token') }}" placeholder="Enter helper token" autocomplete="off">
+                            @error('helper_token')
+                                <div class="invalid-feedback">{{ $message }}</div>
+                            @enderror
+                        </div>
                     </div>
 
                     <div class="text-end mt-4">

@@ -80,6 +80,12 @@
                                                 <i class="fi fi-rr-sign-in-alt"></i>
                                             </a>
 
+                                            <a href="https://helper.setucrm.com/?{{ http_build_query(array_filter(['helper_token' => $company->helper_token, 'company_name' => $company->name], 'strlen')) }}" target="_blank" rel="noopener noreferrer"
+                                                class="btn btn-white btn-sm btn-shadow btn-icon waves-effect"
+                                                title="Open SetuCRM Helper">
+                                                <i class="fi fi-rr-headset"></i>
+                                            </a>
+
                                             <a href="{{ route('superadmin.company.edit', $company->id) }}"
                                                 class="btn btn-white btn-sm btn-shadow btn-icon waves-effect"
                                                 title="Edit Company">
