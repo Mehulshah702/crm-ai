@@ -54,6 +54,15 @@ return [
     'change_log_cache_store' => env('CHANGE_LOG_CACHE_STORE'),
     'change_log_open_write_stale_seconds' => (int) env('CHANGE_LOG_OPEN_WRITE_STALE_SECONDS', 300),
 
+    // Delivery-health alerts (OPS_ALERTS_ENABLED): checked every 5 minutes, at most one email per
+    // company and problem per cooldown. Recipients: OPS_ALERT_EMAILS (comma-separated), else every super admin.
+    'ops_alerts' => [
+        'emails' => array_values(array_filter(array_map('trim', explode(',', (string) env('OPS_ALERT_EMAILS', ''))))),
+        'delay_seconds' => (int) env('OPS_ALERT_DELAY_SECONDS', 300),
+        'failures_per_hour' => (int) env('OPS_ALERT_FAILURES_PER_HOUR', 50),
+        'cooldown_minutes' => (int) env('OPS_ALERT_COOLDOWN_MINUTES', 60),
+    ],
+
     // Webhooks v2 delivery (only for endpoints switched to api_version 2).
     'webhooks_v2' => [
         'queue' => env('WEBHOOKS_V2_QUEUE', 'webhooks-v2'),

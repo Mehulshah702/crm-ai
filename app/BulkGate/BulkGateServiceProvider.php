@@ -9,6 +9,7 @@ use App\BulkGate\Bulk\Routed\TelecallerEvents;
 use App\BulkGate\Changes\ChangeLog;
 use App\BulkGate\Changes\Observers;
 use App\BulkGate\Changes\OpenWrites;
+use App\BulkGate\Console\CheckDeliveryHealth;
 use App\BulkGate\Console\PumpWebhooksV2;
 use App\BulkGate\Console\PurgeChanges;
 use App\BulkGate\Console\WorkBulkLane;
@@ -83,6 +84,9 @@ class BulkGateServiceProvider extends ServiceProvider
 
         $this->callAfterResolving(Schedule::class, function (Schedule $schedule) {
             $schedule->command('changes:purge')->dailyAt('02:40')->withoutOverlapping(60)->runInBackground();
+            if (config('bulkgate.flags.ops_alerts')) {
+                $schedule->command('ops:delivery-health')->everyFiveMinutes()->withoutOverlapping(10)->runInBackground();
+            }
             if (config('bulkgate.flags.bulk_lane')) {
                 for ($i = 1; $i <= max(1, (int) config('bulkgate.bulk_lane.workers', 1)); $i++) {
                     $schedule->command("bulk:work --seconds=55 --name={$i}")->everyMinute()->withoutOverlapping(10)->runInBackground();
@@ -93,7 +97,7 @@ class BulkGateServiceProvider extends ServiceProvider
             }
         });
         if ($this->app->runningInConsole()) {
-            $this->commands([PurgeChanges::class, PumpWebhooksV2::class, WorkBulkLane::class]);
+            $this->commands([PurgeChanges::class, PumpWebhooksV2::class, WorkBulkLane::class, CheckDeliveryHealth::class]);
         }
     }
 }

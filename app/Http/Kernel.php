@@ -72,5 +72,6 @@ class Kernel extends HttpKernel
         'role_or_permission' => \Spatie\Permission\Middleware\RoleOrPermissionMiddleware::class,
         'mcp.auth' => \App\Http\Middleware\AuthenticateMcpToken::class,
         'bulkgate.bulk' => \App\BulkGate\Http\BulkRequest::class,
+        'bulkgate.ratelimit' => \App\BulkGate\RateLimit\RateLimitApi::class,
     ];
 }

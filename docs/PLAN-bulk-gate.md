@@ -411,6 +411,12 @@ Step A alone gives every bulk event its origin and batch id.
 - In `enforce` mode, an empty bucket returns HTTP **429** with `Retry-After: N`. MCP gets a JSON-RPC error: `{"code": -32029, "message": "Rate limit exceeded: retry after N s", "data": {"retry_after": N}}`.
 - `observe` mode only logs and counts hits. I suggest running observe for a week before enforcing, because the automation server averages ~69 calls/min and its peak is unknown.
 
+**As built in step 9:**
+- No answer on Redis, so `RATE_LIMIT_STORE=database` is the default (one atomic `UPDATE` on the database clock plus one read per call); `redis` uses an atomic Lua script instead. Mode is global (`RATE_LIMIT_MODE` off/observe/enforce); the limit can be raised or lowered per company (`rate_limit.live_per_min` on the Delivery health page).
+- Applied to `POST /api/mcp/{slug}`, `/api/v2/changes` and `/api/v2/bulk*`, after authentication. Calls that name no account (e.g. `list_admins`, handshakes) are not counted. If the limiter itself fails, the call goes through.
+- Super admin → **Delivery health** (`/superadmin/delivery-health`, auto-refresh 30 s) plus a per-company page with that company's switches (change log, webhooks v2, bulk lane paths) and numbers (calls a minute, bulk items a minute). This is where accounts are switched on.
+- `ops:delivery-health` every 5 min (with `OPS_ALERTS_ENABLED`): oldest waiting webhook > `OPS_ALERT_DELAY_SECONDS` (300), more than `OPS_ALERT_FAILURES_PER_HOUR` (50) failed in the last hour, or an endpoint switched off automatically → email to `OPS_ALERT_EMAILS` (else every super admin), at most once per company and problem per `OPS_ALERT_COOLDOWN_MINUTES` (60).
+
 **Hit counter:** `rate_limit_hits` (`company_id, day, bucket, hits, observed_only`), unique `(company_id, day, bucket)`.
 
 **Super-admin screen:** `superadmin/delivery-health`, a new sidebar item. One row per company shows:
@@ -516,7 +522,7 @@ Each step is one or more small commits with tests and leaves the suite green.
 | 6 ✅ | Step A tagging of all bulk paths, plus migrations 3 and 9, plus the legacy `WEBHOOKS_BULK_QUEUE` split | Fixes the jam for existing receivers with zero format change |
 | 7 ✅ | Part 2: migrations 2, 4 and 5 (+ `webhook_v2_bulk_batches`), fan-out, scheduler, sender, signing, retries, batch, summary + `bulk.completed` + result file, admin UI | The main v2 feature |
 | 8 ✅ | Part 5: migrations 6 and 7, lane, handlers, MCP/REST tools, throttle, then Step B per path | Biggest behaviour change, so it lands last and behind per-path flags |
-| 9 | Part 6: migration 8, token bucket, middleware, headers, 429s, super-admin screen, alerts | Observe mode first |
+| 9 ✅ | Part 6: migration 8, token bucket, middleware, headers, 429s, super-admin screen, alerts | Observe mode first |
 | 10 | Docs (webhooks-v2, bulk-lane, MCP tools v2, switch-on), CHANGELOG, flag report | Wrap-up |
 
 **Test environment:** MariaDB locally (`setu_test` database), because migrations do not run on SQLite. Every step runs the full suite. Some `WebhookDeliveryTest` fixtures already fail on MySQL (missing `contacts.created_by` / `leads.contact_id` in fixtures). I will list them separately and not mask them.

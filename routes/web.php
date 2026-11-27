@@ -80,6 +80,10 @@ Route::middleware(['auth', 'superadmin'])->prefix('superadmin')->name('superadmi
     Route::get('company-deletions/{deletion}/backup', [\App\Http\Controllers\SuperAdmin\CompanyDeletionController::class, 'download'])->name('company-deletions.backup');
     Route::post('company-deletions/{deletion}/final-delete', [\App\Http\Controllers\SuperAdmin\CompanyDeletionController::class, 'finalDelete'])->name('company-deletions.final');
     Route::resource('company', CompanyController::class);
+    // Bulk gate: webhook delivery, bulk lane and rate limits per company, and each company's switches.
+    Route::get('delivery-health', [\App\BulkGate\Http\DeliveryHealthController::class, 'index'])->name('delivery-health.index');
+    Route::get('delivery-health/{company}', [\App\BulkGate\Http\DeliveryHealthController::class, 'edit'])->whereNumber('company')->name('delivery-health.company');
+    Route::post('delivery-health/{company}', [\App\BulkGate\Http\DeliveryHealthController::class, 'update'])->whereNumber('company')->name('delivery-health.update');
     Route::get('/profile', [SuperAdminProfileController::class, 'index'])->name('profile.index');
     Route::post('/profile/update', [SuperAdminProfileController::class, 'update'])->name('profile.update');
     Route::delete('/profile/pic', [SuperAdminProfileController::class, 'deletePic'])->name('profile.pic.delete');

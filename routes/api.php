@@ -39,7 +39,7 @@ Route::middleware('auth:sanctum')->get('/user', function (Request $request) {
 // each with its own slug + bearer token. Full URL: POST /api/mcp/{slug}.
 // See config/mcp.php and app/Services/Mcp.
 Route::post('/mcp/{slug}', 'App\Http\Controllers\Api\McpController@handle')
-    ->middleware('mcp.auth')
+    ->middleware(['mcp.auth', 'bulkgate.ratelimit'])
     ->name('mcp.handle');
 
 // Bulk gate (docs/PLAN-bulk-gate.md): incremental sync from the change log, the REST
@@ -47,11 +47,11 @@ Route::post('/mcp/{slug}', 'App\Http\Controllers\Api\McpController@handle')
 // token names the account with ?admin_email=.
 Route::get('/v2/changes', [\App\BulkGate\Http\ChangesController::class, 'index'])
     ->defaults('slug', 'main')
-    ->middleware('mcp.auth')
+    ->middleware(['mcp.auth', 'bulkgate.ratelimit'])
     ->name('api.v2.changes');
 
 // Bulk lane (bulk gate, part 5): REST twin of bulk_submit / bulk_status / bulk_result / bulk_cancel.
-Route::middleware('mcp.auth')->prefix('v2/bulk')->name('api.v2.bulk.')->group(function () {
+Route::middleware(['mcp.auth', 'bulkgate.ratelimit'])->prefix('v2/bulk')->name('api.v2.bulk.')->group(function () {
     Route::post('/', [\App\BulkGate\Http\BulkController::class, 'store'])->defaults('slug', 'main')->name('store');
     Route::get('/{uuid}', [\App\BulkGate\Http\BulkController::class, 'show'])->defaults('slug', 'main')->whereUuid('uuid')->name('show');
     Route::get('/{uuid}/result', [\App\BulkGate\Http\BulkController::class, 'result'])->defaults('slug', 'main')->whereUuid('uuid')->name('result');
