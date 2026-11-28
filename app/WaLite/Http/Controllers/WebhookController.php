@@ -22,7 +22,9 @@ class WebhookController extends Controller
 
         $raw = $request->getContent();
         $signature = (string) $request->header('X-WaLite-Signature');
-        if ($signature === '' || ! hash_equals(hash_hmac('sha256', $raw, $secret), $signature)) {
+        $signatureOk = $signature !== '' && hash_equals(hash_hmac('sha256', $raw, $secret), $signature);
+        \App\TransactionLog\TxLog::signature($signatureOk);   // shown on the Transaction logs page
+        if (! $signatureOk) {
             Log::warning('[WaLite] webhook rejected: bad signature. WALITE_WEBHOOK_SECRET must equal WEBHOOK_SECRET in wa-gateway/.env.');
             abort(401, 'Bad signature');
         }
@@ -43,6 +45,8 @@ class WebhookController extends Controller
 
             return response()->json(['ok' => true, 'ignored' => 'unknown session']);
         }
+
+        \App\TransactionLog\TxLog::company((int) $account->admin_id);
 
         try {
             $ingestor->handle($account, (string) $payload['event'], (array) ($payload['data'] ?? []));

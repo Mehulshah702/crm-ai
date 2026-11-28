@@ -177,6 +177,7 @@ return [
         App\Telecaller\TelecallerServiceProvider::class,
         App\CallFollowups\CallFollowupsServiceProvider::class,
         App\BulkGate\BulkGateServiceProvider::class,
+        App\TransactionLog\TransactionLogServiceProvider::class,
     ])->toArray(),
 
     /*

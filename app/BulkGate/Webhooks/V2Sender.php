@@ -62,6 +62,12 @@ class V2Sender
             $response = Http::timeout((int) config('webhooks.timeout', 10))
                 ->connectTimeout((int) config('webhooks.connect_timeout', 5))
                 ->withoutRedirecting()
+                // hints for the Transaction logs page (ignored by Guzzle, and by everything when logging is off)
+                ->withOptions(['setu_log' => [
+                    'integration' => 'customer-webhook', 'company_id' => $send->company_id, 'ref_type' => 'webhook_v2_sends',
+                    'ref_id' => $send->id, 'attempt' => $send->attempts,
+                    'summary' => 'Webhook v2 '.($send->kind === 'batch' ? 'batch of '.$send->item_count : (string) $send->event).' → '.parse_url((string) $endpoint->url, PHP_URL_HOST),
+                ]])
                 ->withHeaders($headers)
                 ->withBody($send->body, 'application/json')
                 ->post($endpoint->url);

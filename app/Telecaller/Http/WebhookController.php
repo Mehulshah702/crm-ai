@@ -31,7 +31,9 @@ class WebhookController extends Controller
         $raw = $request->getContent();
         $ts = (int) $request->header('X-Telecaller-Timestamp');
         $expected = 'sha256='.hash_hmac('sha256', $ts.'.'.$raw, $secret);
-        if (! hash_equals($expected, (string) $request->header('X-Telecaller-Signature'))) {
+        $signatureOk = hash_equals($expected, (string) $request->header('X-Telecaller-Signature'));
+        \App\TransactionLog\TxLog::signature($signatureOk);   // shown on the Transaction logs page
+        if (! $signatureOk) {
             return $this->answer(401, false, 'Bad signature: SETUCRM_WEBHOOK_SECRET in Telecaller must equal TELECALLER_WEBHOOK_SECRET in SetuCRM.');
         }
         if (abs(time() - $ts) > (int) config('telecaller.max_clock_skew', 300)) {
@@ -75,6 +77,10 @@ class WebhookController extends Controller
             'status' => $result['status'], 'message' => mb_substr($result['message'], 0, 500) ?: null,
             'admin_id' => $result['admin_id'], 'lead_id' => $result['lead_id'],
         ])->save();
+
+        \App\TransactionLog\TxLog::company($result['admin_id'] ?? null);
+        \App\TransactionLog\TxLog::ref('telecaller_events', $log?->id);
+        \App\TransactionLog\TxLog::summary('Telecaller '.$envelope['event'].' → '.$result['status'].($result['lead_id'] ? ' (lead #'.$result['lead_id'].')' : ''));
 
         return $this->answer(200, true, $result['message'], $result['lead_id'], $result['status']);
     }

@@ -2,6 +2,29 @@
 
 All notable changes to SetuCRM. Newest first.
 
+## Unreleased: transaction log (branch `feature/transaction-log`)
+
+**Off by default** (`TXLOG_ENABLED=false`). With the switch off nothing is recorded; the only visible changes are a sidebar link and a page that says logging is off. How to switch it on, what is kept and what is hidden: [docs/transaction-log.md](docs/transaction-log.md).
+
+### Added
+
+- **Super admin → Transaction logs** (`/superadmin/transaction-logs`): one row for every request that comes in (API, webhooks, MCP, and the saves people make in the app), every call SetuCRM makes out (WhatsApp, SMS, AI, Meta, Google sign-in, customers' webhooks v1 and v2), every email sent (recipients and subject, never the body) and every failed queue job. Rows of one transaction share a trace id, returned as the `X-Setu-Trace-Id` response header; a job keeps the trace id, person and company of the request that queued it.
+- **Filters:** time, company, employee, who did it, direction, type, integration, result, status, method, IP, trace id, slow only, entry points only, free-text search and **rows per page** (25 / 50 / 100 / 200 / 500, default 50). A summary strip and a top-8 breakdown follow the filters; the detail page shows the request, the response, a cURL command for outgoing calls and the records the transaction touched. **Export CSV** gives the filtered rows (up to 10,000).
+- Passwords, tokens, API keys, secrets, OTPs, PAN / Aadhaar, signatures, `Authorization`, cookies and secrets inside URLs are masked before anything is stored.
+- `php artisan txlog:purge`, daily at 03:10: bodies of successful calls after 14 days, whole rows after 90 days.
+- Two tables: `transaction_logs` and `transaction_log_bodies` (run `php artisan migrate`).
+
+### Changed (no behaviour change while the switch is off)
+
+- A global middleware, one hook on the HTTP client, mail and queue listeners and model observers (leads, contacts, notes, follow-ups) were added; each returns at once when the switch is off. Rows are written after the response has gone out, never inside a database transaction, and a failure to write is swallowed.
+- The Telecaller, Callyzer, WhatsApp Lite, Meta, IndiaMART, stage-webhook, website-events and WhatsApp webhook handlers tell the log which company a call belongs to and whether its signature was valid. Outgoing customer webhooks (v1 and v2) describe themselves to the log.
+- `phpunit.xml` pins `TXLOG_ENABLED=false`, so a developer's local `.env` cannot change test results.
+
+### Known gaps
+
+- Google Sheets / Drive calls (raw Guzzle) are not captured yet; Meta (Facebook / Instagram) webhooks are not tied to a company yet; changes that were rolled back are still listed under "records touched".
+- After deploy on a server that caches routes, run `php artisan route:clear && php artisan route:cache` as the web user, or every super-admin page fails with `Route [superadmin.transaction-logs.index] not defined`.
+
 ## Unreleased: bulk gate and webhooks v2 (branch `feature/bulk-gate-webhooks-v2`)
 
 Everything below is **off by default** and backward compatible. Existing webhooks keep their format, event names, signature and retries. Existing MCP tools keep their exact behaviour and output. How to switch it on: [docs/switch-on.md](docs/switch-on.md). Design: [docs/PLAN-bulk-gate.md](docs/PLAN-bulk-gate.md).
