@@ -43,6 +43,7 @@ class WebhookController extends Controller
         try {
             // 4. Create Contact
             $adminId = $stage->pipeline->admin_id;
+            \App\TransactionLog\TxLog::company($adminId ? (int) $adminId : null);   // shown on the Transaction logs page
 
             if (!$adminId) {
                 Log::error('Webhook Import Error: Pipeline ' . $stage->pipeline->id . ' has no admin_id');

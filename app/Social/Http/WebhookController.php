@@ -28,7 +28,9 @@ class WebhookController extends Controller
         $raw = $request->getContent();
         $sig = (string) $request->header('X-Hub-Signature-256');
         $secret = (string) config('social.meta.app_secret');
-        if ($secret === '' || ! hash_equals('sha256='.hash_hmac('sha256', $raw, $secret), $sig)) {
+        $signatureOk = $secret !== '' && hash_equals('sha256='.hash_hmac('sha256', $raw, $secret), $sig);
+        \App\TransactionLog\TxLog::signature($signatureOk);   // shown on the Transaction logs page
+        if (! $signatureOk) {
             return response('Bad signature', 403);
         }
         Meta::handle((array) json_decode($raw, true));
@@ -44,6 +46,7 @@ class WebhookController extends Controller
         if (! $account) {
             return response()->json(['CODE' => 404, 'STATUS' => 'FAILURE', 'MESSAGE' => 'Unknown push URL'], 404);
         }
+        \App\TransactionLog\TxLog::company($account->admin_id ? (int) $account->admin_id : null);   // shown on the Transaction logs page
         if ($request->isMethod('get')) {      // IndiaMART checks the URL before switching push on
             return response()->json(['CODE' => 200, 'STATUS' => 'SUCCESS']);
         }

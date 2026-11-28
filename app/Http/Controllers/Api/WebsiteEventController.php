@@ -56,6 +56,8 @@ class WebsiteEventController extends Controller
             return $error;
         }
 
+        \App\TransactionLog\TxLog::company($integration->admin_id ? (int) $integration->admin_id : null);   // shown on the Transaction logs page
+
         if (!$integration->is_active) {
             return $this->fail(403, 'integration_disabled', 'This website is switched off in SetuCRM.');
         }

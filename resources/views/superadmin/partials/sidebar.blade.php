@@ -88,6 +88,12 @@
                       <span class="menu-label">Delivery health</span>
                     </a>
                   </li>
+                  <li class="menu-item">
+                    <a class="menu-link" href="{{ route('superadmin.transaction-logs.index') }}">
+                      <i class="fi fi-rr-list-check"></i>
+                      <span class="menu-label">Transaction logs</span>
+                    </a>
+                  </li>
                 </ul>
               </nav>
             </div>

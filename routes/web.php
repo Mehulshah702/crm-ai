@@ -81,6 +81,10 @@ Route::middleware(['auth', 'superadmin'])->prefix('superadmin')->name('superadmi
     Route::post('company-deletions/{deletion}/final-delete', [\App\Http\Controllers\SuperAdmin\CompanyDeletionController::class, 'finalDelete'])->name('company-deletions.final');
     Route::resource('company', CompanyController::class);
     // Bulk gate: webhook delivery, bulk lane and rate limits per company, and each company's switches.
+    // Transaction log: every request in and call out. Super admin only (this group's middleware).
+    Route::get('transaction-logs', [\App\TransactionLog\Http\TransactionLogController::class, 'index'])->name('transaction-logs.index');
+    Route::get('transaction-logs/export', [\App\TransactionLog\Http\TransactionLogController::class, 'export'])->name('transaction-logs.export');
+    Route::get('transaction-logs/{id}', [\App\TransactionLog\Http\TransactionLogController::class, 'show'])->whereNumber('id')->name('transaction-logs.show');
     Route::get('delivery-health', [\App\BulkGate\Http\DeliveryHealthController::class, 'index'])->name('delivery-health.index');
     Route::get('delivery-health/{company}', [\App\BulkGate\Http\DeliveryHealthController::class, 'edit'])->whereNumber('company')->name('delivery-health.company');
     Route::post('delivery-health/{company}', [\App\BulkGate\Http\DeliveryHealthController::class, 'update'])->whereNumber('company')->name('delivery-health.update');

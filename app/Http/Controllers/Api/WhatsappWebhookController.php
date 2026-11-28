@@ -68,6 +68,7 @@ class WhatsappWebhookController extends Controller
             $when        = $this->parseTimestamp($p['ts'] ?? $p['requestedAt'] ?? null);
 
             $adminId = $this->resolveAdminId($integrated);
+            \App\TransactionLog\TxLog::company($adminId ? (int) $adminId : null);   // shown on the Transaction logs page
 
             // The tenant is resolved from the business number alone, so a number
             // that matches no WhatsAppAccount silently orphans every reply on it.

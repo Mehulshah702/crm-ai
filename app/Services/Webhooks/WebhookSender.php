@@ -72,6 +72,11 @@ class WebhookSender
             $response = Http::timeout((int) config('webhooks.timeout', 10))
                 ->connectTimeout((int) config('webhooks.connect_timeout', 5))
                 ->withoutRedirecting()
+                // hints for the Transaction logs page (ignored by Guzzle, and by everything when logging is off)
+                ->withOptions(['setu_log' => [
+                    'integration' => 'customer-webhook', 'company_id' => $delivery->admin_id, 'ref_type' => 'webhook_deliveries',
+                    'ref_id' => $delivery->id, 'attempt' => $delivery->attempts, 'summary' => 'Webhook v1 '.$delivery->event.' → '.parse_url((string) $endpoint->url, PHP_URL_HOST),
+                ]])
                 ->withHeaders([
                     'User-Agent' => config('webhooks.user_agent'),
                     'X-Setu-Event' => $delivery->event,

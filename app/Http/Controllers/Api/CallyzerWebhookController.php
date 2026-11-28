@@ -105,6 +105,7 @@ class CallyzerWebhookController extends Controller
             }
 
             $adminId = $agentUser->admin_id ?? $agentUser->id;
+            \App\TransactionLog\TxLog::company($adminId);   // shown on the Transaction logs page
 
             foreach ($callLogs as $log) {
                 $result = $this->processCallLog($log, $empNumber, $agentUser, $adminId);
