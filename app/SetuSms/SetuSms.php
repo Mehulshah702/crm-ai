@@ -1,0 +1,106 @@
+<?php
+
+namespace App\SetuSms;
+
+use App\Jobs\SendStageChangeSmsJob;
+use App\Models\Lead;
+use App\Models\SmsTemplate;
+use Carbon\Carbon;
+use Illuminate\Support\Facades\Http;
+use Illuminate\Support\Facades\Log;
+
+/**
+ * The link to Setu-SMS, the separate SMS website and app that share this database (docs/setu-sms.md).
+ *
+ * A stage rule can send its SMS step through the employees' own phones instead of MSG91: give the SMS template the provider "Setu-SMS
+ * (employee phones)". The rule fills the template in for the lead and asks Setu-SMS to send it from the phone of the lead's employee.
+ * Setu-SMS owns everything after that (which phone, spacing, daily limit, quiet hours, opt-outs, delivery, the lead's timeline row).
+ *
+ * Server to server, signed: headers X-SetuCRM-Timestamp (unix seconds) and X-SetuCRM-Signature (hex hmac-sha256 of "{timestamp}.{body}"
+ * with SETU_SMS_SECRET). With SETU_SMS_URL or SETU_SMS_SECRET empty the whole link is off and nothing changes for existing rules.
+ */
+class SetuSms
+{
+    /** The name a template's "provider" carries when its SMS must go out through Setu-SMS. */
+    public const PROVIDER = 'Setu-SMS (employee phones)';
+
+    public static function enabled(): bool
+    {
+        return filled(config('services.setu_sms.url')) && filled(config('services.setu_sms.secret'));
+    }
+
+    public static function isProvider(?string $name): bool
+    {
+        return $name === self::PROVIDER;
+    }
+
+    public static function sign(string $timestamp, string $body, string $secret): string
+    {
+        return hash_hmac('sha256', $timestamp.'.'.$body, $secret);
+    }
+
+    /** ##placeholders## of an SMS template filled with the lead's and contact's data (the keys of SmsTemplateController::leadVariables()/contactVariables()). */
+    public static function renderTemplate(Lead $lead, SmsTemplate $template): string
+    {
+        $lead = Lead::with(['contact', 'assignee', 'source', 'stage', 'pipeline'])->find($lead->id) ?? $lead;
+        $data = SendStageChangeSmsJob::buildCrmData($lead);
+        $text = preg_replace_callback('/##([\w.]+)##/', fn ($m) => (string) ($data[$m[1]] ?? ''), (string) $template->message);
+
+        return trim(preg_replace('/[ \t]{2,}/', ' ', $text));
+    }
+
+    /**
+     * Ask Setu-SMS to send $text to the lead from its employee's phone. $ref names this SMS: asking twice with the same ref texts the customer once.
+     *
+     * @return array{0: bool, 1: string} [ok, a line for the log]
+     */
+    public static function send(int $adminId, int $leadId, string $text, string $ref, ?Carbon $notBefore = null): array
+    {
+        if (! self::enabled()) {
+            return [false, 'Setu-SMS is not set up here (SETU_SMS_URL and SETU_SMS_SECRET are empty)'];
+        }
+        $body = json_encode(array_filter(['admin_id' => $adminId, 'lead_id' => $leadId, 'message' => $text, 'ref' => $ref, 'not_before' => $notBefore?->toIso8601String()], fn ($v) => $v !== null));
+        $ts = (string) now()->timestamp;
+        try {
+            $res = Http::connectTimeout(4)->timeout(10)->acceptJson()->withHeaders(['X-SetuCRM-Timestamp' => $ts, 'X-SetuCRM-Signature' => self::sign($ts, $body, (string) config('services.setu_sms.secret'))])
+                ->withBody($body, 'application/json')->post(rtrim((string) config('services.setu_sms.url'), '/').'/api/crm/v1/send');
+        } catch (\Throwable $e) {
+            Log::warning('SetuSms: Setu-SMS not reachable: '.$e->getMessage());
+
+            return [false, 'Setu-SMS could not be reached: '.$e->getMessage()];
+        }
+        if ($res->successful()) {
+            return [true, ($res->json('duplicate') ? 'Setu-SMS already had this SMS' : 'Queued in Setu-SMS').($res->json('scheduled_at') ? ' for '.$res->json('scheduled_at') : '')];
+        }
+        $why = $res->json('message') ?: 'HTTP '.$res->status();
+        Log::warning("SetuSms: Setu-SMS refused lead #{$leadId}: {$why}");
+
+        return [false, 'Setu-SMS refused: '.$why];
+    }
+
+    /**
+     * The SMS step of a stage rule. Fills the template in for the lead and queues it in Setu-SMS (after $delayMinutes when the step is delayed).
+     * Never throws: the rule goes on; the answer is the line written to the rule's log.
+     */
+    public static function fromRule(Lead $lead, SmsTemplate $template, int $ruleId, int $stepId, int $delayMinutes = 0): string
+    {
+        try {
+            if (! self::enabled()) {
+                return "Skipped SMS - provider \"{$template->provider}\" is not set up (SETU_SMS_URL / SETU_SMS_SECRET)";
+            }
+            $text = self::renderTemplate($lead, $template);
+            if ($text === '') {
+                return "Skipped SMS - template #{$template->id} is empty for lead #{$lead->id}";
+            }
+            // one name per stage change: a retry of the same rule run is the same SMS, the lead entering the stage again later is a new one
+            $ref = "rule:{$ruleId}:step:{$stepId}:lead:{$lead->id}:".now()->format('YmdHi');
+            [$ok, $line] = self::send((int) $lead->admin_id, (int) $lead->id, $text, $ref, $delayMinutes > 0 ? now()->addMinutes($delayMinutes) : null);
+
+            return ($ok ? 'SMS through Setu-SMS: ' : 'SMS through Setu-SMS FAILED: ').$line.($delayMinutes > 0 ? " (after {$delayMinutes} total minutes)" : '');
+        } catch (\Throwable $e) {
+            Log::error('SetuSms::fromRule failed: '.$e->getMessage());
+
+            return 'SMS through Setu-SMS FAILED: '.$e->getMessage();
+        }
+    }
+}

@@ -119,7 +119,8 @@ class SmsTemplateController extends Controller
         return $request->validate([
             'name'        => 'required|string|max:255',
             'provider'    => 'required|string|max:255',
-            'template_id' => [$isUpdate ? 'required' : 'nullable', 'string', 'max:255'],
+            // a template sent through Setu-SMS goes out from a SIM, so it has no gateway Template ID
+            'template_id' => [$isUpdate && ! \App\SetuSms\SetuSms::isProvider($request->input('provider')) ? 'required' : 'nullable', 'string', 'max:255'],
             'message'     => 'required|string',
         ], [
             'provider.required'    => 'Please select an SMS provider.',
@@ -131,11 +132,15 @@ class SmsTemplateController extends Controller
     {
         return [
             'template'         => $template,
-            'providers'        => SmsProvider::where('admin_id', $this->adminId())
-                ->where('is_active', true)
-                ->orderBy('name')
-                ->pluck('name')
-                ->all(),
+            'providers'        => array_merge(
+                SmsProvider::where('admin_id', $this->adminId())
+                    ->where('is_active', true)
+                    ->orderBy('name')
+                    ->pluck('name')
+                    ->all(),
+                // sent from the employees' own phones through Setu-SMS (only when the link is set up)
+                \App\SetuSms\SetuSms::enabled() ? [\App\SetuSms\SetuSms::PROVIDER] : []
+            ),
             'leadVariables'    => self::leadVariables(),
             'contactVariables' => self::contactVariables(),
         ];
