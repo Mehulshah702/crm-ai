@@ -162,15 +162,19 @@ class FollowUpController extends Controller
             $query->whereDate('followup_date', $today)->whereNotIn('status', ['cancelled', 'completed']);
         }
 
-        // Data Source leads (opened from the Data Source page) are called too.
-        $followups = $query->whereHas('lead', function ($q) use ($user) {
-            $q->withoutGlobalScope(\App\Models\Lead::DATASOURCE_SCOPE)->visibleTo($user);
-        })
-            ->orderBy('followup_date', 'asc')
-            ->get()
-            ->map(function ($f) {
+        // One follow-up as the popups' card. $group says which heading it sits under ("today", "overdue", "missed",
+        // "not_answered"); left out, it is worked out from the date. $happenedAt: when a "not answered" call was reported.
+        $card = function ($f, ?string $group = null, ?string $happenedAt = null) {
             $lead = $f->lead;
             $contactName = $lead && $lead->contact ? $lead->contact->name : ($lead->title ?? 'Lead');
+            // The number the Call / WhatsApp button uses (App\CallFollowups\Http\DialController takes the contact's first
+            // phone too), so the card always shows who will be rung.
+            $phone = $lead?->contact?->phones->first()?->phone;
+            // The contact's own name. A contact made from a bare number is named after it ("+91 79485 08309"): that is
+            // not a name, and the phone line already says it, so it goes out as null and the card says "No name saved".
+            $realName = trim((string) ($lead?->contact?->name ?? ''));
+            $tail = fn ($s) => substr((string) preg_replace('/\D+/', '', (string) $s), -10);
+            $nameIsNumber = $realName !== '' && ! preg_match('/\p{L}/u', $realName) && $tail($realName) === $tail($phone);
             $date = \Carbon\Carbon::parse($f->followup_date);
             $status = $f->status;
             $badge = 'today';
@@ -180,6 +184,8 @@ class FollowUpController extends Controller
             elseif ($date->isPast() && !$date->isToday()) {
                 $badge = 'overdue';
             }
+            // A "missed" or "not answered" card is long past its date, but it is not "overdue": that is a follow-up still open.
+            $group = $group ?? $badge;
 
             return [
             'id' => $f->id,
@@ -191,7 +197,8 @@ class FollowUpController extends Controller
                 : null,
             'pipeline_name' => $lead && $lead->pipeline ? $lead->pipeline->name : null,
             'stage_name' => $f->stage->name ?? null,
-            'contact_name' => $contactName,
+            // The contact's real name, or null when there is none (the card shows the phone and the lead title beside it).
+            'contact_name' => ($realName === '' || $nameIsNumber) ? null : $realName,
             'lead_title' => $lead->title ?? null,
             'title' => $f->title ?? 'Follow-up',
             'description' => $f->description,
@@ -199,18 +206,23 @@ class FollowUpController extends Controller
             'time' => $date->format('g:i A'),
             // The day it was due, for the ones from before today ("overdue"): the card says since when.
             'date' => $date->format('j M'),
-            'overdue' => $badge === 'overdue',
+            'overdue' => $group === 'overdue',
             'status' => $status,
             'badge' => $badge,
+            // Which heading the popup puts it under: today, overdue, missed or not_answered.
+            'group' => $group,
+            // Not answered: when that call was reported ("27 Nov, 3:10 PM").
+            'happened_at' => $happenedAt,
             'priority' => $f->priority ?? ($lead->priority ?? null),
             // Who it is for, and whether a rule booked it (app/CallFollowups).
             'assignee_name' => ($f->assignee ?? ($lead ? $lead->assignee : null))->name ?? null,
             'assign_reason' => $f->assign_reason,
             'auto' => in_array($f->source, [\App\Models\Followup::SOURCE_RULE, \App\Models\Followup::SOURCE_RETRY], true),
             'attempt_no' => $f->attempt_no,
-            // For a WhatsApp follow-up: the text to send (rule-made ones only) and the number to send it to.
+            // For a WhatsApp follow-up: the text to send (rule-made ones only).
             'message' => $f->whatsappMessage(),
-            'phone' => $f->type === 'whatsapp' ? $lead?->contact?->phones->first()?->phone : null,
+            // The number, for every follow-up (call and WhatsApp): the cards show it and the WhatsApp Web link uses it.
+            'phone' => $phone,
             'lead_value' => $lead->value ?? 0,
             // mb_*: a name that starts with a Hindi / Gujarati letter or an emoji is several bytes long, and cutting
             // it with substr() leaves invalid UTF-8, which makes json_encode (and so the whole list) fail.
@@ -220,18 +232,107 @@ class FollowUpController extends Controller
             ->map(fn($p) => mb_strtoupper(mb_substr($p, 0, 1)))
             ->implode(''),
             ];
+        };
+
+        // Data Source leads (opened from the Data Source page) are called too.
+        $followups = $query->whereHas('lead', function ($q) use ($user) {
+            $q->withoutGlobalScope(\App\Models\Lead::DATASOURCE_SCOPE)->visibleTo($user);
         })
+            ->orderBy('followup_date', 'asc')
+            ->get()
+            ->map(fn ($f) => $card($f))
             ->sortBy(function ($f) {
             $order = ['urgent_high' => 0, 'very_high' => 1, 'high' => 2, 'medium' => 3, 'low' => 4, 'very_low' => 5];
             return $order[$f['priority']] ?? 6;
         })
             ->values();
 
+        // After today's and the overdue ones, two lists of what has already happened (the popup shows them last):
+        //   "missed"       follow-ups nobody got to by their day (status missed)
+        //   "not_answered" calls that went out and were not answered (reported as CNR / No answer), call popup only
+        // They only make sense on today's list, and only reach back HISTORY_DAYS days.
+        $missed = collect();
+        $notAnswered = collect();
+        if (\Carbon\Carbon::parse($today)->isToday()) {
+            $from = \Carbon\Carbon::parse($today)->startOfDay()->subDays(self::HISTORY_DAYS);
+            $missed = $this->missedFollowups($user, $type, $paused ?? [], $from)->map(fn ($f) => $card($f, 'missed'));
+            if (! $type || $type === 'call') {
+                $notAnswered = $this->notAnsweredFollowups($user, $paused ?? [], $from, $card);
+            }
+        }
+
+        $all = $followups->concat($missed)->concat($notAnswered)->values();
+
         return response()->json([
             'success' => true,
-            'count' => $followups->count(),
-            'followups' => $followups,
+            'count' => $all->count(),
+            'counts' => [
+                'today' => $followups->where('group', 'today')->count(),
+                'overdue' => $followups->where('group', 'overdue')->count(),
+                'missed' => $missed->count(),
+                'not_answered' => $notAnswered->count(),
+            ],
+            'followups' => $all,
         ]);
+    }
+
+    /** How far back the popups' "Missed" and "Not answered" lists reach, and the most cards each one shows. */
+    private const HISTORY_DAYS = 7;
+    private const HISTORY_LIMIT = 100;
+    private const CARD_RELATIONS = ['lead.contact.phones', 'lead.pipeline', 'lead.assignee:id,name', 'assignee:id,name', 'stage'];
+
+    /**
+     * Follow-ups nobody got to by their day: status "missed", set by the nightly job (which also books a fresh copy for
+     * today, so the lead may be in Today's list too). One per lead, the latest, so a lead missed night after night is
+     * one card, not seven.
+     */
+    private function missedFollowups($user, ?string $type, array $paused, \Carbon\Carbon $from)
+    {
+        // ($from is a start of day, so a plain >= is the same as whereDate and can use an index on followup_date)
+        $latestPerLead = Followup::query()->where('status', 'missed')->where('followup_date', '>=', $from->toDateTimeString())
+            ->when($type, fn ($q) => $q->where('type', $type))
+            ->selectRaw('MAX(id)')->groupBy('lead_id');
+
+        return $this->historyRows(Followup::with(self::CARD_RELATIONS)->whereIn('id', $latestPerLead), $user, $paused);
+    }
+
+    /**
+     * Calls that went out and were not answered: a call follow-up whose report says CNR / No answer / ... (see
+     * Followup::NOT_ANSWERED_OUTCOMES). One per lead, the latest report. Its card says when that call was reported.
+     */
+    private function notAnsweredFollowups($user, array $paused, \Carbon\Carbon $from, \Closure $card)
+    {
+        $reports = fn () => FollowupReport::query()
+            ->where('channel', 'call')->where('source', FollowupReport::SOURCE_FOLLOWUP)->whereNotNull('followup_id')
+            ->whereRaw('LOWER(TRIM(outcome_type)) IN ('.implode(',', array_fill(0, count(Followup::NOT_ANSWERED_OUTCOMES), '?')).')', Followup::NOT_ANSWERED_OUTCOMES)
+            ->whereRaw('COALESCE(reported_at, created_at) >= ?', [$from->toDateTimeString()]);
+
+        $latestReportPerLead = $reports()->selectRaw('MAX(id)')->groupBy('lead_id');
+        $followupIds = FollowupReport::query()->whereIn('id', $latestReportPerLead)->select('followup_id');
+
+        $rows = $this->historyRows(Followup::with(self::CARD_RELATIONS)->where('type', 'call')->whereIn('id', $followupIds), $user, $paused);
+        // When each of those calls was reported (the last matching report of the follow-up).
+        $reportedAt = $reports()->whereIn('followup_id', $rows->pluck('id'))->orderBy('id')->get()
+            ->mapWithKeys(fn ($r) => [$r->followup_id => ($r->reported_at ?? $r->created_at)->format('j M, g:i A')]);
+
+        return $rows->map(fn ($f) => $card($f, 'not_answered', $reportedAt[$f->id] ?? null));
+    }
+
+    /** Same visibility as the main list, highest priority first then newest, at most HISTORY_LIMIT. */
+    private function historyRows($query, $user, array $paused)
+    {
+        if ($paused) {
+            // A lead in a paused pipeline is on holiday: out of the lists, as in the main one.
+            $query->whereNotIn('lead_id', Lead::withTrashed()->whereIn('pipeline_id', $paused)->select('id'));
+        }
+
+        return $query->whereHas('lead', function ($q) use ($user) {
+            $q->withoutGlobalScope(Lead::DATASOURCE_SCOPE)->visibleTo($user);
+        })
+            ->orderByRaw("CASE priority WHEN 'urgent_high' THEN 0 WHEN 'very_high' THEN 1 WHEN 'high' THEN 2 WHEN 'medium' THEN 3 WHEN 'low' THEN 4 WHEN 'very_low' THEN 5 ELSE 6 END")
+            ->orderByDesc('followup_date')
+            ->limit(self::HISTORY_LIMIT)
+            ->get();
     }
 
     public function type()

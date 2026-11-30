@@ -176,6 +176,32 @@
     .fup-body::-webkit-scrollbar-thumb { background: var(--fup-border); border-radius: 6px; }
     .fup-body::-webkit-scrollbar-thumb:hover { background: var(--fup-primary-soft); }
 
+    /* Heading above each group of cards: "Today", "Overdue" */
+    .fup-group {
+        display: flex;
+        align-items: center;
+        gap: 6px;
+        padding: 8px 4px 4px;
+        font-size: 0.64rem;
+        font-weight: 700;
+        letter-spacing: 0.06em;
+        text-transform: uppercase;
+        color: var(--fup-muted);
+    }
+    .fup-group.is-overdue, .fup-group.is-missed { color: #c0392b; }
+    .fup-group.is-not_answered { color: #b9770e; }
+    /* the history groups get a rule above them, so they read as a separate part of the list */
+    .fup-group.is-missed, .fup-group.is-not_answered { margin-top: 6px; padding-top: 12px; border-top: 1px dashed var(--fup-border); }
+    .fup-group-count {
+        font-size: 0.6rem;
+        padding: 0 6px;
+        border-radius: 8px;
+        background: var(--fup-primary-soft);
+        color: var(--fup-primary);
+    }
+    .fup-group.is-overdue .fup-group-count, .fup-group.is-missed .fup-group-count { background: rgba(192, 57, 43, 0.12); color: #c0392b; }
+    .fup-group.is-not_answered .fup-group-count { background: rgba(185, 119, 14, 0.14); color: #b9770e; }
+
     /* Lead card - compact */
     .fup-lead-card {
         background: var(--fup-surface);
@@ -220,6 +246,25 @@
         text-transform: lowercase;
         flex-shrink: 0;
         line-height: 1.5;
+    }
+    /* The number: always on the card, never cut off (it is what the Call button rings). */
+    .fup-card-phone {
+        font-size: 0.7rem;
+        font-weight: 600;
+        color: var(--fup-text);
+        line-height: 1.5;
+        white-space: nowrap;
+    }
+    .fup-card-phone i { font-size: 0.62rem; color: var(--fup-muted); margin-right: 3px; vertical-align: -1px; }
+    .fup-card-nophone { color: #c0392b; font-weight: 600; }
+    .fup-card-noname { color: var(--fup-muted); font-style: italic; font-weight: 500; }
+    /* Lead title and pipeline › stage: may wrap onto a second line rather than be cut. */
+    .fup-card-about {
+        font-size: 0.64rem;
+        color: var(--fup-muted);
+        line-height: 1.35;
+        white-space: normal;
+        overflow-wrap: anywhere;
     }
     .fup-card-title {
         font-size: 0.7rem;
@@ -344,7 +389,7 @@
         </div>
         <div class="fup-search">
             <i class="fi fi-rr-search"></i>
-            <input type="text" id="fupSearchInput" placeholder="Search call follow-ups..." autocomplete="off">
+            <input type="text" id="fupSearchInput" placeholder="Search name, phone, lead, follow-up..." autocomplete="off">
         </div>
     </div>
 
@@ -379,13 +424,33 @@
         very_low:    1
     };
 
-    // Sort by priority (high → low) then keep only the top FUP_LIMIT.
+    // The groups, in the order they are listed:
+    //   today         due today
+    //   overdue       due before today, still open
+    //   missed        status "missed": nobody got to it by its day (last 7 days, one per lead, from the server)
+    //   not_answered  the call went out and was not answered (reported CNR / No answer; last 7 days, one per lead)
+    // A card with no group (an older server) counts as today's or overdue.
+    var FUP_GROUP_RANK = { today: 0, overdue: 1, missed: 2, not_answered: 3 };
+    var FUP_GROUP_LABEL = { today: 'Today', overdue: 'Overdue', missed: 'Missed', not_answered: 'Not answered' };
+    function groupOf(f) {
+        return FUP_GROUP_RANK.hasOwnProperty(f.group) ? f.group : (f.overdue ? 'overdue' : 'today');
+    }
+    // Still to be done: today's and overdue. Missed and not-answered are history (no Call button, not in the badge).
+    function isOpenGroup(g) { return g === 'today' || g === 'overdue'; }
+
+    // Order: by group, then inside a group the highest priority first, then the order the server sent them in (earliest
+    // due first for today / overdue, newest first for missed / not answered). The limit counts only today's and overdue
+    // follow-ups and is applied after the ordering, so a long overdue list can never push today's out.
     function applyLimit(list) {
-        var sorted = (list || []).slice().sort(function (a, b) {
-            return (FUP_PRIORITY_RANK[b.priority] || 0) - (FUP_PRIORITY_RANK[a.priority] || 0);
-        });
-        if (FUP_LIMIT > 0 && sorted.length > FUP_LIMIT) {
-            sorted = sorted.slice(0, FUP_LIMIT);
+        var sorted = (list || []).map(function (f, i) { return { f: f, i: i }; }).sort(function (a, b) {
+            var ga = FUP_GROUP_RANK[groupOf(a.f)], gb = FUP_GROUP_RANK[groupOf(b.f)];
+            if (ga !== gb) return ga - gb;
+            var byPriority = (FUP_PRIORITY_RANK[b.f.priority] || 0) - (FUP_PRIORITY_RANK[a.f.priority] || 0);
+            return byPriority !== 0 ? byPriority : a.i - b.i;
+        }).map(function (x) { return x.f; });
+        if (FUP_LIMIT > 0) {
+            var open = 0;
+            sorted = sorted.filter(function (f) { return !isOpenGroup(groupOf(f)) || ++open <= FUP_LIMIT; });
         }
         return sorted;
     }
@@ -453,6 +518,18 @@
             return;
         }
 
+        // A heading (Today / Overdue / Missed / Not answered, with how many) above the first card of each group; the list arrives in that order.
+        var groupCount = { today: 0, overdue: 0, missed: 0, not_answered: 0 };
+        list.forEach(function (f) { groupCount[groupOf(f)]++; });
+        var lastGroup = null;
+        function groupHead(f) {
+            var g = groupOf(f);
+            if (g === lastGroup) return '';
+            lastGroup = g;
+            return '<div class="fup-group is-' + g + '">' + FUP_GROUP_LABEL[g]
+                + ' <span class="fup-group-count">' + groupCount[g] + '</span></div>';
+        }
+
         var html = list.map(function (f) {
             var params = [];
             if (f.pipeline_id) params.push('pipeline_id=' + encodeURIComponent(f.pipeline_id));
@@ -465,20 +542,35 @@
             var priorityLabel = f.priority ? f.priority.replace(/_/g, ' ') : '';
 
             // An overdue one was due before today and nobody has called yet: say since when, in red, above the rest.
-            var overdueLine = f.overdue ? '<div class="fup-card-desc" style="color:#c0392b;font-weight:600;">Overdue · was due ' + escapeHtml(f.date) + ', ' + escapeHtml(f.time) + '</div>' : '';
-            var whoLine = [f.overdue ? '' : f.time, f.assignee_name ? 'For ' + f.assignee_name : '', f.auto ? ('Auto' + (f.attempt_no > 1 ? ', attempt ' + f.attempt_no : '')) : ''].filter(Boolean).join(' · ');
+            // What the group means for this card, in colour: overdue and missed say since when, not answered says when the call was reported.
+            var g = groupOf(f);
+            var overdueLine = g === 'overdue' ? '<div class="fup-card-desc" style="color:#c0392b;font-weight:600;">Overdue · was due ' + escapeHtml(f.date) + ', ' + escapeHtml(f.time) + '</div>'
+                : g === 'missed' ? '<div class="fup-card-desc" style="color:#c0392b;font-weight:600;">Missed · was due ' + escapeHtml(f.date) + ', ' + escapeHtml(f.time) + '</div>'
+                : g === 'not_answered' ? '<div class="fup-card-desc" style="color:#b9770e;font-weight:600;">Call not answered' + (f.happened_at ? ' · ' + escapeHtml(f.happened_at) : '') + '</div>'
+                : '';
+            var whoLine = [g === 'today' ? f.time : '',f.assignee_name ? 'For ' + f.assignee_name : '', f.auto ? ('Auto' + (f.attempt_no > 1 ? ', attempt ' + f.attempt_no : '')) : ''].filter(Boolean).join(' · ');
 
-            return ''
+            // All of these are shown on every card, whichever of them is missing: the contact's name, the phone, the
+            // follow-up's title, the lead's title and where the lead sits.
+            var nameHtml = f.contact_name ? escapeHtml(f.contact_name) : '<span class="fup-card-noname">No name saved</span>';
+            var phoneHtml = f.phone ? '<i class="fi fi-rr-phone-call"></i>' + escapeHtml(f.phone) : '<span class="fup-card-nophone">No phone number</span>';
+            // (some lead titles already start with "Lead", e.g. "Lead: +91 94181 37137": no second label then)
+            var aboutLine = [f.lead_title ? (/^lead\b/i.test(f.lead_title) ? '' : 'Lead: ') + f.lead_title : '',[f.pipeline_name, f.stage_name].filter(Boolean).join(' › ')].filter(Boolean).join(' · ');
+
+            return groupHead(f)
                 + '<a href="' + href + '" class="fup-lead-card" data-lead-id="' + escapeHtml(f.lead_id) + '"' + (f.assign_reason ? ' title="' + escapeHtml(f.assign_reason) + '"' : '') + '>'
                 +   '<div class="fup-priority-ribbon" style="background-color:' + priorityColor + ';"></div>'
                 +   '<div class="fup-card-top">'
-                +     '<span class="fup-card-contact">' + escapeHtml(f.contact_name || f.lead_title || 'Lead') + '</span>'
+                +     '<span class="fup-card-contact">' + nameHtml + '</span>'
                 +     '<span class="fup-card-priority" style="color:' + priorityColor + ';">' + escapeHtml(priorityLabel) + '</span>'
                 +   '</div>'
+                +   '<div class="fup-card-phone">' + phoneHtml + '</div>'
                 +   '<div class="fup-card-title">' + escapeHtml(f.title || 'Follow-up') + '</div>'
+                +   (aboutLine ? '<div class="fup-card-about">' + escapeHtml(aboutLine) + '</div>' : '')
                 +   overdueLine
                 +   (whoLine ? '<div class="fup-card-desc">' + escapeHtml(whoLine) + '</div>' : '')
-                +   (f.type === 'call' ? '<button type="button" class="fup-call-btn" data-followup-id="' + escapeHtml(f.id) + '" title="' + escapeHtml(FUP_CALL_LABEL) + '">' + escapeHtml(FUP_CALL_LABEL) + '</button>' : '')
+                // (a missed or not-answered follow-up is closed: Telecaller refuses to dial it, so no button on those)
+                +   (f.type === 'call' && isOpenGroup(g) ? '<button type="button" class="fup-call-btn" data-followup-id="' + escapeHtml(f.id) + '" title="' + escapeHtml(FUP_CALL_LABEL) + '">' + escapeHtml(FUP_CALL_LABEL) + '</button>' : '')
                 +   '<div class="fup-card-meta">'
                 +     '<span class="fup-card-desc">' + escapeHtml(f.description || '') + '</span>'
                 +     '<span class="fup-card-value">₹' + escapeHtml(String(f.lead_value || 0)) + '</span>'
@@ -518,8 +610,12 @@
     function applyFilter() {
         var q = ($search.value || '').trim().toLowerCase();
         if (!q) { render(followupsCache); return; }
+        // A number is matched by its digits, so "79485" finds "+91 79485-08309".
+        var qDigits = q.replace(/\D+/g, '');
         var filtered = followupsCache.filter(function (f) {
             return (
+                (qDigits && String(f.phone || '').replace(/\D+/g, '').indexOf(qDigits) !== -1) ||
+                (f.phone || '').toLowerCase().indexOf(q) !== -1 ||
                 (f.contact_name || '').toLowerCase().indexOf(q) !== -1 ||
                 (f.assignee_name || '').toLowerCase().indexOf(q) !== -1 ||
                 (f.lead_title   || '').toLowerCase().indexOf(q) !== -1 ||
@@ -552,7 +648,8 @@
             .then(function (data) {
                 loaded = true;
                 followupsCache = applyLimit((data && data.followups) || []);
-                updateBadge(followupsCache.length);
+                // The number on the button and in the title: what is still to be done (today's + overdue), not the history.
+                updateBadge(followupsCache.filter(function (f) { return isOpenGroup(groupOf(f)); }).length);
                 render(followupsCache);
             })
             .catch(function () {
