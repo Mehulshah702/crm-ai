@@ -177,6 +177,32 @@
     .wfup-body::-webkit-scrollbar-thumb { background: var(--wfup-border); border-radius: 6px; }
     .wfup-body::-webkit-scrollbar-thumb:hover { background: var(--wfup-primary-soft); }
 
+    /* Heading above each group of cards: "Today", "Overdue" */
+    .wfup-group {
+        display: flex;
+        align-items: center;
+        gap: 6px;
+        padding: 8px 4px 4px;
+        font-size: 0.64rem;
+        font-weight: 700;
+        letter-spacing: 0.06em;
+        text-transform: uppercase;
+        color: var(--wfup-muted);
+    }
+    .wfup-group.is-overdue, .wfup-group.is-missed { color: #c0392b; }
+    .wfup-group.is-not_answered { color: #b9770e; }
+    /* the history groups get a rule above them, so they read as a separate part of the list */
+    .wfup-group.is-missed, .wfup-group.is-not_answered { margin-top: 6px; padding-top: 12px; border-top: 1px dashed var(--wfup-border); }
+    .wfup-group-count {
+        font-size: 0.6rem;
+        padding: 0 6px;
+        border-radius: 8px;
+        background: var(--wfup-primary-soft);
+        color: var(--wfup-primary);
+    }
+    .wfup-group.is-overdue .wfup-group-count, .wfup-group.is-missed .wfup-group-count { background: rgba(192, 57, 43, 0.12); color: #c0392b; }
+    .wfup-group.is-not_answered .wfup-group-count { background: rgba(185, 119, 14, 0.14); color: #b9770e; }
+
     /* Lead card - compact */
     .wfup-lead-card {
         background: var(--wfup-surface);
@@ -234,6 +260,25 @@
     .wfup-phone-msg.ok { color: #12998a; }
     .wfup-phone-msg.err { color: #e0574a; }
     .wfup-card-message { font-size: 0.68rem; font-style: italic; color: #5b6275; margin-top: 4px; white-space: normal; }
+    /* The number: always on the card, never cut off (it is who the message goes to). */
+    .wfup-card-phone {
+        font-size: 0.7rem;
+        font-weight: 600;
+        color: var(--wfup-text);
+        line-height: 1.5;
+        white-space: nowrap;
+    }
+    .wfup-card-phone i { font-size: 0.62rem; color: var(--wfup-muted); margin-right: 3px; vertical-align: -1px; }
+    .wfup-card-nophone { color: #c0392b; font-weight: 600; }
+    .wfup-card-noname { color: var(--wfup-muted); font-style: italic; font-weight: 500; }
+    /* Lead title and pipeline › stage: may wrap onto a second line rather than be cut. */
+    .wfup-card-about {
+        font-size: 0.64rem;
+        color: var(--wfup-muted);
+        line-height: 1.35;
+        white-space: normal;
+        overflow-wrap: anywhere;
+    }
     .wfup-card-title {
         font-size: 0.7rem;
         font-weight: 600;
@@ -334,7 +379,7 @@
         </div>
         <div class="wfup-search">
             <i class="fi fi-rr-search"></i>
-            <input type="text" id="wfupSearchInput" placeholder="Search WhatsApp follow-ups..." autocomplete="off">
+            <input type="text" id="wfupSearchInput" placeholder="Search name, phone, lead, follow-up..." autocomplete="off">
         </div>
     </div>
 
@@ -369,13 +414,33 @@
         very_low:    1
     };
 
-    // Sort by priority (high → low) then keep only the top WFUP_LIMIT.
+    // The groups, in the order they are listed:
+    //   today    due today
+    //   overdue  due before today, still open
+    //   missed   status "missed": nobody got to it by its day (last 7 days, one per lead, from the server)
+    // (A WhatsApp message has no "call not answered" group: that one is for the call popup.)
+    // A card with no group (an older server) counts as today's or overdue.
+    var WFUP_GROUP_RANK = { today: 0, overdue: 1, missed: 2, not_answered: 3 };
+    var WFUP_GROUP_LABEL = { today: 'Today', overdue: 'Overdue', missed: 'Missed', not_answered: 'Not answered' };
+    function groupOf(f) {
+        return WFUP_GROUP_RANK.hasOwnProperty(f.group) ? f.group : (f.overdue ? 'overdue' : 'today');
+    }
+    // Still to be done: today's and overdue. Missed is history (no "from my phone" button, not in the badge).
+    function isOpenGroup(g) { return g === 'today' || g === 'overdue'; }
+
+    // Order: by group, then inside a group the highest priority first, then the order the server sent them in (earliest
+    // due first for today / overdue, newest first for missed). The limit counts only today's and overdue follow-ups and
+    // is applied after the ordering, so a long overdue list can never push today's out.
     function applyLimit(list) {
-        var sorted = (list || []).slice().sort(function (a, b) {
-            return (WFUP_PRIORITY_RANK[b.priority] || 0) - (WFUP_PRIORITY_RANK[a.priority] || 0);
-        });
-        if (WFUP_LIMIT > 0 && sorted.length > WFUP_LIMIT) {
-            sorted = sorted.slice(0, WFUP_LIMIT);
+        var sorted = (list || []).map(function (f, i) { return { f: f, i: i }; }).sort(function (a, b) {
+            var ga = WFUP_GROUP_RANK[groupOf(a.f)], gb = WFUP_GROUP_RANK[groupOf(b.f)];
+            if (ga !== gb) return ga - gb;
+            var byPriority = (WFUP_PRIORITY_RANK[b.f.priority] || 0) - (WFUP_PRIORITY_RANK[a.f.priority] || 0);
+            return byPriority !== 0 ? byPriority : a.i - b.i;
+        }).map(function (x) { return x.f; });
+        if (WFUP_LIMIT > 0) {
+            var open = 0;
+            sorted = sorted.filter(function (f) { return !isOpenGroup(groupOf(f)) || ++open <= WFUP_LIMIT; });
         }
         return sorted;
     }
@@ -443,6 +508,18 @@
             return;
         }
 
+        // A heading (Today / Overdue / Missed, with how many) above the first card of each group; the list arrives in that order.
+        var groupCount = { today: 0, overdue: 0, missed: 0, not_answered: 0 };
+        list.forEach(function (f) { groupCount[groupOf(f)]++; });
+        var lastGroup = null;
+        function groupHead(f) {
+            var g = groupOf(f);
+            if (g === lastGroup) return '';
+            lastGroup = g;
+            return '<div class="wfup-group is-' + g + '">' + WFUP_GROUP_LABEL[g]
+                + ' <span class="wfup-group-count">' + groupCount[g] + '</span></div>';
+        }
+
         var html = list.map(function (f) {
             var params = [];
             if (f.pipeline_id) params.push('pipeline_id=' + encodeURIComponent(f.pipeline_id));
@@ -454,23 +531,37 @@
             var priorityLabel = f.priority ? f.priority.replace(/_/g, ' ') : '';
 
             // An overdue one was due before today and nobody has messaged yet: say since when, in red, above the rest.
-            var overdueLine = f.overdue ? '<div class="wfup-card-desc" style="color:#c0392b;font-weight:600;">Overdue · was due ' + escapeHtml(f.date) + ', ' + escapeHtml(f.time) + '</div>' : '';
-            var whoLine = [f.overdue ? '' : f.time, f.assignee_name ? 'For ' + f.assignee_name : '', f.auto ? 'Auto' : ''].filter(Boolean).join(' · ');
+            // What the group means for this card, in red: overdue and missed say since when.
+            var g = groupOf(f);
+            var overdueLine = g === 'overdue' ? '<div class="wfup-card-desc" style="color:#c0392b;font-weight:600;">Overdue · was due ' + escapeHtml(f.date) + ', ' + escapeHtml(f.time) + '</div>'
+                : g === 'missed' ? '<div class="wfup-card-desc" style="color:#c0392b;font-weight:600;">Missed · was due ' + escapeHtml(f.date) + ', ' + escapeHtml(f.time) + '</div>'
+                : '';
+            var whoLine = [g === 'today' ? f.time : '',f.assignee_name ? 'For ' + f.assignee_name : '', f.auto ? 'Auto' : ''].filter(Boolean).join(' · ');
             var web = waLink(f);
 
-            return ''
+            // All of these are shown on every card, whichever of them is missing: the contact's name, the phone, the
+            // follow-up's title, the lead's title and where the lead sits.
+            var nameHtml = f.contact_name ? escapeHtml(f.contact_name) : '<span class="wfup-card-noname">No name saved</span>';
+            var phoneHtml = f.phone ? '<i class="fi fi-rr-phone-call"></i>' + escapeHtml(f.phone) : '<span class="wfup-card-nophone">No phone number</span>';
+            // (some lead titles already start with "Lead", e.g. "Lead: +91 94181 37137": no second label then)
+            var aboutLine = [f.lead_title ? (/^lead\b/i.test(f.lead_title) ? '' : 'Lead: ') + f.lead_title : '',[f.pipeline_name, f.stage_name].filter(Boolean).join(' › ')].filter(Boolean).join(' · ');
+
+            return groupHead(f)
                 + '<a href="' + href + '" class="wfup-lead-card" data-lead-id="' + escapeHtml(f.lead_id) + '"' + (f.assign_reason ? ' title="' + escapeHtml(f.assign_reason) + '"' : '') + '>'
                 +   '<div class="wfup-priority-ribbon" style="background-color:' + priorityColor + ';"></div>'
                 +   '<div class="wfup-card-top">'
-                +     '<span class="wfup-card-contact">' + escapeHtml(f.contact_name || f.lead_title || 'Lead') + '</span>'
+                +     '<span class="wfup-card-contact">' + nameHtml + '</span>'
                 +     '<span class="wfup-card-priority" style="color:' + priorityColor + ';">' + escapeHtml(priorityLabel) + '</span>'
                 +   '</div>'
+                +   '<div class="wfup-card-phone">' + phoneHtml + '</div>'
                 +   '<div class="wfup-card-title">' + escapeHtml(f.title || 'WhatsApp Follow-up') + '</div>'
+                +   (aboutLine ? '<div class="wfup-card-about">' + escapeHtml(aboutLine) + '</div>' : '')
                 +   overdueLine
                 +   (whoLine ? '<div class="wfup-card-desc">' + escapeHtml(whoLine) + '</div>' : '')
                 +   (f.message ? '<div class="wfup-card-message">“' + escapeHtml(f.message) + '”</div>' : '')
                 +   '<div class="wfup-wa-actions">'
-                +     '<button type="button" class="wfup-wa-btn wfup-phone-btn" data-followup-id="' + escapeHtml(f.id) + '" title="Opens WhatsApp on the phone with the message filled in">' + escapeHtml(WFUP_PHONE_LABEL) + '</button>'
+                // ("from my phone" asks Telecaller, which refuses a closed follow-up: a missed one has only the WhatsApp Web link)
+                +     (isOpenGroup(g) ? '<button type="button" class="wfup-wa-btn wfup-phone-btn" data-followup-id="' + escapeHtml(f.id) + '" title="Opens WhatsApp on the phone with the message filled in">' + escapeHtml(WFUP_PHONE_LABEL) + '</button>' : '')
                 +     (web ? '<button type="button" class="wfup-wa-btn wfup-web-btn" data-url="' + escapeHtml(web) + '" title="Open the chat in WhatsApp Web">WhatsApp Web</button>' : '')
                 +   '</div>'
                 +   '<div class="wfup-card-meta">'
@@ -528,8 +619,13 @@
     function applyFilter() {
         var q = ($search.value || '').trim().toLowerCase();
         if (!q) { render(followupsCache); return; }
+        // A number is matched by its digits, so "79485" finds "+91 79485-08309".
+        var qDigits = q.replace(/\D+/g, '');
         var filtered = followupsCache.filter(function (f) {
             return (
+                (qDigits && String(f.phone || '').replace(/\D+/g, '').indexOf(qDigits) !== -1) ||
+                (f.phone || '').toLowerCase().indexOf(q) !== -1 ||
+                (f.assignee_name || '').toLowerCase().indexOf(q) !== -1 ||
                 (f.contact_name || '').toLowerCase().indexOf(q) !== -1 ||
                 (f.lead_title   || '').toLowerCase().indexOf(q) !== -1 ||
                 (f.title        || '').toLowerCase().indexOf(q) !== -1 ||
@@ -561,7 +657,8 @@
             .then(function (data) {
                 loaded = true;
                 followupsCache = applyLimit((data && data.followups) || []);
-                updateBadge(followupsCache.length);
+                // The number on the button and in the title: what is still to be done (today's + overdue), not the history.
+                updateBadge(followupsCache.filter(function (f) { return isOpenGroup(groupOf(f)); }).length);
                 render(followupsCache);
             })
             .catch(function () {

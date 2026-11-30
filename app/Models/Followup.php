@@ -23,6 +23,14 @@ class Followup extends Model
     /** Statuses that still need somebody to act. */
     public const OPEN = ['pending', 'in_progress'];
 
+    /**
+     * Call outcomes (the name chosen in the report, any case) that mean the call went out and was not answered. The same
+     * words App\Telecaller\Models\TelecallerSetting uses to find a "not answered" stage; 'No answer' is what the auto
+     * retry rule writes (App\CallFollowups\Services\Planner::NO_ANSWER). Outcome types are only names a company makes up,
+     * so a name outside this list (say "Not Reachable") is not counted.
+     */
+    public const NOT_ANSWERED_OUTCOMES = ['cnr', 'call not received', 'not received', 'no answer', 'not answered'];
+
     protected $fillable = [
         'lead_id',
         'stage_id',
