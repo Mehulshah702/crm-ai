@@ -401,7 +401,22 @@ class DataSourceController extends Controller
             'google_service_account_json' => 'required_if:connection_type,google_sheet',
             'webhook_url' => 'required_if:connection_type,webhook',
             'webhook_secret' => 'required_if:connection_type,webhook',
+            'target_pipeline_id' => 'nullable|integer',
+            'target_stage_id' => 'nullable|integer|required_with:target_pipeline_id',
         ]);
+
+        // Optional: send every incoming contact straight to a sales pipeline stage.
+        $targetPipelineId = $request->filled('target_pipeline_id') ? (int) $request->target_pipeline_id : null;
+        $targetStageId = $targetPipelineId && $request->filled('target_stage_id') ? (int) $request->target_stage_id : null;
+        if ($targetPipelineId) {
+            $targetPipeline = Pipeline::where('admin_id', $adminId)->find($targetPipelineId);
+            $targetStage = $targetPipeline
+                ? \App\Models\PiplelineStages::where('pipeline_id', $targetPipeline->id)->find($targetStageId)
+                : null;
+            if (!$targetPipeline || !$targetStage) {
+                return response()->json(['success' => false, 'message' => 'Choose a stage of the selected pipeline.'], 422);
+            }
+        }
 
         $data = $request->only([
             'connection_type',
@@ -445,6 +460,9 @@ class DataSourceController extends Controller
             }
         }
 
+        $data['target_pipeline_id'] = $targetPipelineId;
+        $data['target_stage_id'] = $targetStageId;
+
         $stage->update($data);
 
         return response()->json(['success' => true, 'message' => 'Connection settings saved successfully']);
@@ -472,6 +490,8 @@ class DataSourceController extends Controller
                 'webhook_secret',
                 'webhook_column_mapping',
                 'meta_detail_key',
+                'target_pipeline_id',
+                'target_stage_id',
             ])
         ]);
     }

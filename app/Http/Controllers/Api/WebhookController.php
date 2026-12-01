@@ -158,9 +158,18 @@ class WebhookController extends Controller
 
             event(new ContactDatasourceStageChanged($contact));
 
+            // Stage connected to a pipeline stage: the contact becomes a lead there.
+            $lead = null;
+            try {
+                $lead = \App\Services\DataSourceLeads::sendToConnectedStage($contact->fresh(), $stage, 'Webhook');
+            } catch (\Throwable $e) {
+                Log::error('Webhook Import: could not send contact ' . $contact->id . ' to its connected pipeline stage: ' . $e->getMessage());
+            }
+
             return response()->json([
                 'success' => true,
-                'message' => 'Contact created successfully via webhook'
+                'message' => 'Contact created successfully via webhook',
+                'lead_id' => $lead?->id,
             ], 201);
 
         } catch (\Exception $e) {
