@@ -221,6 +221,29 @@ class PageTest extends TestCase
         $this->assertSame(['MARK-OLD'], $this->marks($this->list($custom)));
     }
 
+    public function test_date_and_time_of_day_filters(): void
+    {
+        $y = now()->subDay()->format('Y-m-d');
+        $d2 = now()->subDays(2)->format('Y-m-d');
+        $this->row(['summary' => 'MARK-TIME-Y1015', 'started_at' => $y.' 10:15:30.000']);
+        $this->row(['summary' => 'MARK-TIME-Y2330', 'started_at' => $y.' 23:30:00.000']);
+        $this->row(['summary' => 'MARK-TIME-D1045', 'started_at' => $d2.' 10:45:00.000']);
+        $only = fn (array $q) => array_values(array_filter($this->marks($this->list($q + ['q' => 'MARK-TIME'])), fn ($m) => str_starts_with($m, 'MARK-TIME')));
+
+        $this->assertSame(['MARK-TIME-Y1015', 'MARK-TIME-Y2330'], $only(['date_from' => $y]), 'one day');
+        $this->assertSame(['MARK-TIME-Y1015', 'MARK-TIME-Y2330'], $only(['date_to' => $y]), 'just the end date also means that one day');
+        $this->assertSame(['MARK-TIME-D1045', 'MARK-TIME-Y1015', 'MARK-TIME-Y2330'], $only(['date_from' => $d2, 'date_to' => $y]), 'a date range');
+        $this->assertSame(['MARK-TIME-D1045', 'MARK-TIME-Y1015', 'MARK-TIME-Y2330'], $only(['date_from' => $y, 'date_to' => $d2]), 'dates given the wrong way round');
+        $this->assertSame(['MARK-TIME-Y1015', 'MARK-TIME-Y2330'], $only(['range' => '15m', 'date_from' => $y]), 'a date wins over the period');
+
+        $this->assertSame(['MARK-TIME-Y1015'], $only(['date_from' => $y, 'time_from' => '10:00', 'time_to' => '11:00']), 'date + time');
+        $this->assertSame(['MARK-TIME-D1045', 'MARK-TIME-Y1015'], $only(['range' => '7d', 'time_from' => '10:00', 'time_to' => '10:59']), 'time of day on every day of the period');
+        $this->assertSame(['MARK-TIME-Y1015'], $only(['range' => '7d', 'time_from' => '10:15', 'time_to' => '10:15']), 'the "to" minute is included');
+        $this->assertSame(['MARK-TIME-Y2330'], $only(['range' => '7d', 'time_from' => '23:00', 'time_to' => '01:00']), 'a range across midnight');
+        $this->assertSame(['MARK-TIME-D1045', 'MARK-TIME-Y2330'], $only(['range' => '7d', 'time_from' => '10:30']), 'just a start time');
+        $this->assertSame(['MARK-TIME-D1045', 'MARK-TIME-Y1015', 'MARK-TIME-Y2330'], $only(['range' => '7d', 'time_from' => 'nonsense', 'date_from' => 'bad']), 'junk is ignored');
+    }
+
     public function test_filters_combine(): void
     {
         $this->assertSame(['MARK-A2-meta-out'], $this->marks($this->list(['company_id' => $this->alpha->id, 'direction' => 'out', 'outcome' => 'errors'])));
