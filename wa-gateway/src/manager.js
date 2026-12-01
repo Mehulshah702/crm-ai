@@ -1,6 +1,6 @@
 import fs from 'node:fs';
 import path from 'node:path';
-import { fetchLatestBaileysVersion } from 'baileys';
+import { fetchLatestBaileysVersion, fetchLatestWaWebVersion } from 'baileys';
 import { hasSavedLogin } from './auth-state.js';
 import { config, mediaDir, sessionsDir, stateFile } from './config.js';
 import { logger } from './logger.js';
@@ -52,9 +52,18 @@ class Manager {
     }
   }
 
-  async refreshVersion() {
+ async refreshVersion() {
+    let result = null;
     try {
-      const { version, isLatest } = await fetchLatestBaileysVersion();
+      // live version from web.whatsapp.com (same source as the purchase gateway)
+      result = await fetchLatestWaWebVersion();
+      if (!Array.isArray(result?.version) || result.version.length !== 3) result = null;
+    } catch (err) {
+      logger.warn({ err: err.message }, 'web.whatsapp.com version lookup failed, trying Baileys list');
+    }
+    try {
+      if (!result) result = await fetchLatestBaileysVersion();
+      const { version, isLatest } = result;
       if (Array.isArray(version) && version.length === 3) {
         const changed = String(version) !== String(this.waVersion);
         this.waVersion = version;
