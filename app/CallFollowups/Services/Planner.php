@@ -62,8 +62,17 @@ class Planner
     // ----------------------------------------------------------------------------- entry points
 
     /** A lead was assigned, entered a stage, … : apply every active rule for $trigger. */
+    /** Auto follow-ups are switched off for now (config/features.php → AUTO_FOLLOWUPS). */
+    public static function enabled(): bool
+    {
+        return (bool) config('features.auto_followups');
+    }
+
     public function run(string $trigger, Lead $lead): array
     {
+        if (! self::enabled()) {
+            return [];
+        }
         $rules = CallFollowupRule::active()->where('admin_id', $lead->admin_id)->forTrigger($trigger)->orderBy('id')->get();
 
         return $rules->map(fn ($rule) => $this->apply($rule, $lead, $trigger, $this->keyFor($trigger, $lead)))->filter()->values()->all();
@@ -72,7 +81,7 @@ class Planner
     /** Hook for LeadHistory::saved: an outgoing call that was not answered. */
     public static function fromHistory(LeadHistory $history): void
     {
-        if ($history->action !== 'call_missed' || ! $history->lead_id || self::$busy) {
+        if (! self::enabled() || $history->action !== 'call_missed' || ! $history->lead_id || self::$busy) {
             return;
         }
         if (! $history->wasRecentlyCreated && ! $history->wasChanged('action')) {
@@ -88,6 +97,9 @@ class Planner
     /** One more attempt after a call that was not answered, or the end of the line. */
     public function callNotAnswered(LeadHistory $history): array
     {
+        if (! self::enabled()) {
+            return [];
+        }
         $lead = Lead::withoutGlobalScopes()->find($history->lead_id);
         if (! $lead || $lead->status !== 'open' || $this->pipelineIsPaused($lead)) {
             return [];
@@ -167,6 +179,9 @@ class Planner
      */
     public function sweepNewLeads(): int
     {
+        if (! self::enabled()) {
+            return 0;
+        }
         $handled = 0;
         $paused = Pipeline::pausedIds();
         $rules = CallFollowupRule::active()->forTrigger(CallFollowupRule::NEW_LEAD)->orderBy('id')->get()->groupBy('admin_id');
@@ -214,6 +229,9 @@ class Planner
      */
     public function sweepBackfill(): int
     {
+        if (! self::enabled()) {
+            return 0;
+        }
         $handled = 0;
         $started = microtime(true);
         $paused = Pipeline::pausedIds();
@@ -285,6 +303,9 @@ class Planner
     /** Idle leads: no activity for the rule's number of days. Run once a day by followups:plan --idle. */
     public function sweepIdleLeads(): int
     {
+        if (! self::enabled()) {
+            return 0;
+        }
         $handled = 0;
         $paused = Pipeline::pausedIds();
         $rules = CallFollowupRule::active()->forTrigger(CallFollowupRule::IDLE)->whereNotNull('idle_days')->orderBy('id')->get();
@@ -333,6 +354,9 @@ class Planner
      */
     public function apply(CallFollowupRule $rule, Lead $lead, string $trigger, string $key): ?array
     {
+        if (! self::enabled()) {
+            return null;
+        }
         if ($lead->status !== 'open' || ! $rule->matches($lead) || $this->pipelineIsPaused($lead)) {
             return null;
         }

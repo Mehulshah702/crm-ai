@@ -25,7 +25,8 @@ class HandleTemplateCreation
             ? $setting->call_followup_template_id
             : $setting->whatsapp_followup_template_id;
 
-        if (!$templateId) {
+        // Automatic follow-ups are off for now (config/features.php → AUTO_FOLLOWUPS).
+        if (!$templateId || !config('features.auto_followups')) {
             return;
         }
 

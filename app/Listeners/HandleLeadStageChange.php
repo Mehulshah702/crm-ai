@@ -33,6 +33,12 @@ class HandleLeadStageChange
         // 1. Always cancel existing pending follow-ups when stage changes
         $this->cancelPendingFollowups($lead);
 
+        // Automatic follow-ups are off for now (config/features.php → AUTO_FOLLOWUPS):
+        // follow-ups are added by the AI only, so no stage template is applied.
+        if (! config('features.auto_followups')) {
+            return;
+        }
+
         // 2. Find followup settings for the NEW stage
         $stage = PiplelineStages::find($lead->stage_id);
         if (!$stage) {

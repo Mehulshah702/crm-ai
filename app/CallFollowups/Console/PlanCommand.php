@@ -19,6 +19,11 @@ class PlanCommand extends Command
 
     public function handle(Planner $planner): int
     {
+        if (! Planner::enabled()) {
+            $this->info('Auto follow-ups are switched off (AUTO_FOLLOWUPS=false). Nothing to do.');
+
+            return self::SUCCESS;
+        }
         if ($this->option('idle')) {
             $count = $planner->sweepIdleLeads();
         } else {
