@@ -1,27 +1,22 @@
 {
   "name": "setucrm-wa-gateway",
-  "version": "1.0.0",
-  "description": "SetuCRM WhatsApp Lite gateway (linked-device sessions)",
-  "main": "index.js",
-  "scripts": {
-    "test": "echo \"Error: no test specified\" && exit 1",
-    "start": "node src/index.js",
-    "postinstall": "node scripts/patch-baileys.mjs",
-    "check:baileys": "node scripts/patch-baileys.mjs --check"
-  },
-  "keywords": [],
-  "author": "",
-  "license": "ISC",
+  "version": "2.0.0",
+  "description": "SetuCRM WhatsApp Lite gateway v2 (linked-device sessions, self-healing)",
   "type": "module",
-  "dependencies": {
-    "baileys": "^7.0.0-rc14",
-    "dotenv": "^18.0.9",
-    "express": "^5.3.0",
-    "link-preview-js": "^3.2.0",
-    "pino": "^10.4.0",
-    "qrcode": "^1.5.4"
+  "main": "src/index.js",
+  "private": true,
+  "scripts": {
+    "start": "node src/index.js",
+    "check": "for f in src/*.js; do node --check $f || exit 1; done"
   },
   "engines": {
     "node": ">=20"
+  },
+  "dependencies": {
+    "baileys": "7.0.0-rc14",
+    "dotenv": "16.4.7",
+    "express": "4.21.2",
+    "pino": "9.6.0",
+    "qrcode": "1.5.4"
   }
 }
