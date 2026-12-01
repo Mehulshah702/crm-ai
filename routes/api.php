@@ -23,6 +23,11 @@ Route::post('/v1/callyzer/webhook', 'App\Http\Controllers\Api\CallyzerWebhookCon
 // Full URL: POST /api/msg91/webhook
 Route::post('/msg91/webhook', 'App\Http\Controllers\Api\WhatsappWebhookController@handle')->name('msg91.webhook');
 
+// Setu-SMS (the separate SMS website + app on this database) announces a customer's text. Signed with the shared secret, no session.
+// Full URL: POST /api/setusms/events
+Route::post('/setusms/events', [\App\Http\Controllers\Api\SetuSmsEventController::class, 'receive'])
+    ->middleware([\App\Http\Middleware\VerifySetuSmsSignature::class, 'throttle:240,1'])->name('setusms.events');
+
 // Ecommerce website events: a shopper action on the site moves their lead.
 // Public on purpose — websites call these directly with no app session. The
 // token identifies the website, the X-Webhook-Secret header authenticates it.

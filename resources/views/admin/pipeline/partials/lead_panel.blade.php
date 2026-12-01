@@ -4148,7 +4148,7 @@
                         <div class="lr-tab" id="tabWhatsapp" onclick="switchRightTab('whatsapp')"><i class="fab fa-whatsapp" style="color:#25d366;margin-right:3px;"></i>WhatsApp <span id="whatsappTabBadge" style="display:none;background:#25d366;color:#fff;font-size:0.65rem;font-weight:700;border-radius:999px;padding:1px 6px;margin-left:3px;vertical-align:middle;"></span></div>
                         <div class="lr-tab" id="tabWaLite" onclick="switchRightTab('walite')"><i class="fab fa-whatsapp" style="color:#25d366;margin-right:3px;"></i>WA Lite</div>
                         {{-- Setu-SMS: hidden until its partial (setusms.partials.lead-panel) is on the page and the link + permission allow it --}}
-                        <div class="lr-tab" id="tabSms" onclick="switchRightTab('sms')" style="display:none;"><i class="fi fi-rr-comment-sms" style="margin-right:3px;"></i>SMS</div>
+                        <div class="lr-tab" id="tabSms" onclick="switchRightTab('sms')" style="display:none;" title="SMS conversation with this customer, from the employee's own phone (Setu-SMS)"><i class="fi fi-rr-comment-sms" style="margin-right:3px;"></i>Messenger <span id="smsTabBadge" style="display:none;background:#4f46e5;color:#fff;font-size:0.65rem;font-weight:700;border-radius:999px;padding:1px 6px;margin-left:3px;vertical-align:middle;"></span></div>
                         <div class="lr-tab" id="tabUpcoming" onclick="switchRightTab('upcoming')"><i class="fi fi-rr-calendar" style="margin-right:3px;"></i>Followups <span id="upcomingTabBadge" style="display:none;background:var(--bs-primary);color:#fff;font-size:0.65rem;font-weight:700;border-radius:999px;padding:1px 6px;margin-left:3px;vertical-align:middle;"></span></div>
                         <div class="lr-tab" id="tabReports" onclick="switchRightTab('reports')"><i class="fi fi-rr-clipboard-list" style="margin-right:3px;"></i>Reports <span id="reportsTabBadge" style="display:none;background:var(--bs-primary);color:#fff;font-size:0.65rem;font-weight:700;border-radius:999px;padding:1px 6px;margin-left:3px;vertical-align:middle;"></span></div>
                         <div class="lr-tab" id="tabCallRecords" onclick="switchRightTab('callrecords')"><i class="fi fi-rr-phone-call" style="margin-right:3px;"></i>Call Record <span id="callRecordsTabBadge" style="display:none;background:var(--bs-primary);color:#fff;font-size:0.65rem;font-weight:700;border-radius:999px;padding:1px 6px;margin-left:3px;vertical-align:middle;"></span></div>
@@ -4891,6 +4891,11 @@
             if (waEmpty) waEmpty.style.display = leadId ? 'none' : 'flex';
             if (window.resetWhatsappPaging) window.resetWhatsappPaging();
             if (window.resetWhatsappComposer) window.resetWhatsappComposer();
+
+            // Messenger (SMS) tab: forget the previous lead's unread badge, then ask for this lead's.
+            var smsBadge = document.getElementById('smsTabBadge');
+            if (smsBadge) smsBadge.style.display = 'none';
+            if (leadId && window.SetuSmsLead) window.SetuSmsLead.refreshBadge(leadId);
 
             // Recompute tab scroll-arrow visibility once the pane is laid out.
             if (window.updateLeadTabArrows) {

@@ -286,8 +286,8 @@ class AiReplyResolver
         return $decision;
     }
 
-    /** The configured provider, or null when the driver name is unknown. */
-    private static function client(): ?ReplyChoiceClient
+    /** The configured provider, or null when the driver name is unknown. Also used by the SMS AI (App\SetuSms\SmsAiChooser, SmsAiDraft). */
+    public static function client(): ?ReplyChoiceClient
     {
         return match ((string) config('services.ai_reply.driver', 'openai')) {
             // Every OpenAI-compatible provider shares this one driver.

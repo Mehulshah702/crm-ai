@@ -25,7 +25,7 @@ class Notification extends Model
      */
     public const CHANNEL_TAB = [
         'whatsapp' => 'whatsapp',
-        // 'sms'   => 'whatsapp',
+        'sms'      => 'sms',   // the lead panel's Messenger tab (Setu-SMS)
         // 'email' => 'notes',
     ];
 

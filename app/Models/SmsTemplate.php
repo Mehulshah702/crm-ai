@@ -15,6 +15,7 @@ class SmsTemplate extends Model
         'provider',
         'template_id',
         'message',
+        'ai_hint',   // "use this when…": what the Setu-SMS AI auto-reply reads to pick this template
     ];
 
     public function admin()

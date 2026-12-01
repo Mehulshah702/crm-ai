@@ -63,7 +63,37 @@ class SmsTemplateController extends Controller
         $templates = SmsTemplate::where('admin_id', $this->adminId())
             ->latest()
             ->get();
-        return view('admin.sms_template.index', compact('templates'));
+        $ai = null;
+        if (\App\SetuSms\SetuSms::enabled()) {
+            $adminId = $this->adminId();
+            $ai = [
+                'settings'   => \App\SetuSms\SmsAiSettings::forAdmin($adminId),
+                'library'    => \App\SetuSms\SmsAutoReply::library($adminId)->count(),
+                'configured' => \App\Services\AiReplyResolver::isConfigured(),
+                'recent'     => \App\SetuSms\SmsInboundEvent::where('admin_id', $adminId)->whereNotNull('ai_outcome')->latest('id')->limit(10)->get(),
+            ];
+            $ai['titles'] = \App\Models\Lead::whereIn('id', $ai['recent']->pluck('lead_id')->filter()->all())->pluck('title', 'id');
+        }
+
+        return view('admin.sms_template.index', compact('templates', 'ai'));
+    }
+
+    /** Save "AI replies by SMS" (the Messenger tab's AI draft and auto-reply). Same permission as editing a template. */
+    public function saveAiSettings(Request $request)
+    {
+        $this->authorizePermission('sms.edit');
+        $v = $request->validate([
+            'auto_max_per_day'        => 'required|integer|min:0|max:10',
+            'auto_delay_seconds'      => 'required|integer|min:10|max:900',
+            'human_cooldown_minutes'  => 'required|integer|min:0|max:1440',
+            'instructions'            => 'nullable|string|max:2000',
+        ]);
+        \App\SetuSms\SmsAiSettings::updateOrCreate(['admin_id' => $this->adminId()], $v + [
+            'draft_enabled' => $request->boolean('draft_enabled'),
+            'auto_reply'    => $request->boolean('auto_reply'),
+        ]);
+
+        return redirect()->route('admin.sms-template.index')->with('success', 'AI replies by SMS saved.');
     }
 
     public function create()
@@ -122,6 +152,7 @@ class SmsTemplateController extends Controller
             // a template sent through Setu-SMS goes out from a SIM, so it has no gateway Template ID
             'template_id' => [$isUpdate && ! \App\SetuSms\SetuSms::isProvider($request->input('provider')) ? 'required' : 'nullable', 'string', 'max:255'],
             'message'     => 'required|string',
+            'ai_hint'     => 'nullable|string|max:300',
         ], [
             'provider.required'    => 'Please select an SMS provider.',
             'template_id.required' => 'Template ID is required. Copy it from your SMS provider and paste it here.',

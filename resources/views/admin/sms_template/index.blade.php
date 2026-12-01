@@ -28,6 +28,10 @@
         </div>
     @endif
 
+    @if ($ai)
+        @include('admin.sms_template.partials.ai_settings', ['ai' => $ai])
+    @endif
+
     <div class="row">
         <div class="col-lg-12">
             <div class="card overflow-hidden">

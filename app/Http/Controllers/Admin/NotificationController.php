@@ -69,6 +69,23 @@ class NotificationController extends Controller
         return response()->json(['success' => true, 'lead_ids' => $leadIds]);
     }
 
+    /** Lead ids with an unread SMS reply (Messenger tab): the board lights those cards, as it does for WhatsApp. */
+    public function smsUnreadLeads(Request $request): JsonResponse
+    {
+        $this->authorizeView();
+        $user = $request->user();
+
+        $leadIds = Notification::visibleTo($user)
+            ->where('channel', 'sms')
+            ->whereNotNull('lead_id')
+            ->whereDoesntHave('reads', fn ($q) => $q->where('user_id', $user->id))
+            ->distinct()
+            ->pluck('lead_id')
+            ->all();
+
+        return response()->json(['success' => true, 'lead_ids' => $leadIds]);
+    }
+
     /** Mark one notification read for the current user. */
     public function markRead(Request $request, Notification $notification): JsonResponse
     {
