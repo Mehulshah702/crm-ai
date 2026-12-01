@@ -131,6 +131,10 @@ Route::middleware(['auth', 'admin'])->name('admin.')->group(function () {
     Route::post('/notifications/{notification}/read', [NotificationController::class, 'markRead'])->name('notifications.read');
     Route::post('/notifications/read-all', [NotificationController::class, 'markAllRead'])->name('notifications.read_all');
 
+    // The SMS tab of a lead: its conversation and a box to text the customer (the SMS belong to Setu-SMS; see docs/setu-sms.md)
+    Route::get('/setusms/lead/{lead}/messages', [\App\Http\Controllers\Admin\LeadSmsController::class, 'messages'])->whereNumber('lead')->name('setusms.lead.messages');
+    Route::post('/setusms/lead/{lead}/send', [\App\Http\Controllers\Admin\LeadSmsController::class, 'send'])->whereNumber('lead')->name('setusms.lead.send');
+
     // Pipelines
     Route::get('/pipelines', [PipelineController::class, 'index'])->name('pipelines.index');
     // Export the filtered pipeline list (lead ids collected client-side) to CSV/Excel.

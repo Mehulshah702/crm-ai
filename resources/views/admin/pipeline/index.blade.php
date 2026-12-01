@@ -2665,6 +2665,7 @@
         {{-- ======== LEAD SPLIT PANEL (separate partial) ======== --}}
         @include('admin.pipeline.partials.lead_panel')
         @include('walite.partials.lead-panel')
+        @include('setusms.partials.lead-panel')
         @include('leadmail.partials.lead-panel')
 
         {{-- ======== CUSTOMIZE COLUMNS MODAL ======== --}}

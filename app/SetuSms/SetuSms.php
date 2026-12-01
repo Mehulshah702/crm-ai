@@ -5,6 +5,7 @@ namespace App\SetuSms;
 use App\Jobs\SendStageChangeSmsJob;
 use App\Models\Lead;
 use App\Models\SmsTemplate;
+use App\Models\User;
 use Carbon\Carbon;
 use Illuminate\Support\Facades\Http;
 use Illuminate\Support\Facades\Log;
@@ -76,6 +77,48 @@ class SetuSms
         Log::warning("SetuSms: Setu-SMS refused lead #{$leadId}: {$why}");
 
         return [false, 'Setu-SMS refused: '.$why];
+    }
+
+    /**
+     * One signed call to Setu-SMS. Never throws.
+     *
+     * @return array{0: bool, 1: array} [ok, the JSON answer] or [false, ['message' => why, 'code' => …, 'status' => the HTTP status to pass on]]
+     */
+    private static function call(string $path, array $payload): array
+    {
+        if (! self::enabled()) {
+            return [false, ['message' => 'Setu-SMS is not set up here (SETU_SMS_URL and SETU_SMS_SECRET are empty).', 'code' => 'disabled', 'status' => 503]];
+        }
+        $body = json_encode($payload);
+        $ts = (string) now()->timestamp;
+        try {
+            $res = Http::connectTimeout(4)->timeout(12)->acceptJson()->withHeaders(['X-SetuCRM-Timestamp' => $ts, 'X-SetuCRM-Signature' => self::sign($ts, $body, (string) config('services.setu_sms.secret'))])
+                ->withBody($body, 'application/json')->post(rtrim((string) config('services.setu_sms.url'), '/').'/api/crm/v1/'.ltrim($path, '/'));
+        } catch (\Throwable $e) {
+            Log::warning('SetuSms: Setu-SMS not reachable: '.$e->getMessage());
+
+            return [false, ['message' => 'Setu-SMS could not be reached. Check that its website is running.', 'code' => 'unreachable', 'status' => 502]];
+        }
+        $json = (array) ($res->json() ?? []);
+        if ($res->successful()) {
+            return [true, $json];
+        }
+
+        return [false, ['message' => $json['message'] ?? ('Setu-SMS answered HTTP '.$res->status()), 'code' => $json['code'] ?? null, 'status' => $res->status() >= 500 ? 502 : $res->status()]];
+    }
+
+    /** The SMS tab of a lead: its conversation with the customer (every number saved on the contact, every phone) and who may text it from where. */
+    public static function leadMessages(User $user, Lead $lead, int $afterId = 0, bool $markRead = false): array
+    {
+        return self::call('lead/messages', array_filter(['admin_id' => (int) $lead->admin_id, 'lead_id' => (int) $lead->id, 'user_id' => (int) $user->id,
+            'after_id' => $afterId ?: null, 'mark_read' => $markRead ?: null], fn ($v) => $v !== null));
+    }
+
+    /** Send an SMS to the lead from the SMS tab. $ref names this click: the same ref twice sends once. */
+    public static function leadSend(User $user, Lead $lead, string $text, string $ref, ?string $phone = null): array
+    {
+        return self::call('lead/send', array_filter(['admin_id' => (int) $lead->admin_id, 'lead_id' => (int) $lead->id, 'user_id' => (int) $user->id,
+            'text' => $text, 'ref' => $ref, 'phone' => $phone], fn ($v) => $v !== null));
     }
 
     /**
