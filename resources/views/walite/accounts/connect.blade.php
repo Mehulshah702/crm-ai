@@ -170,7 +170,19 @@
         } else {
             state.innerHTML = `<div class="spinner-border text-success"></div><div class="small text-muted">${String(d.label).replace(/</g, '&lt;')}</div>`;
         }
+        showError(d);
         lastStatus = d.status;
+    }
+
+    // Why the gateway could not connect (e.g. 405: out-of-date WhatsApp version on the server).
+    function showError(d) {
+        const e = d.last_error;
+        if (!e || d.status === 'connected' || d.status === 'qr') return;
+        const who = e.fix === 'server' ? 'Needs the server admin' : (e.fix === 'phone' ? 'Needs the phone' : 'Retrying');
+        state.insertAdjacentHTML('beforeend', `<div class="alert alert-${e.fix === 'wait' ? 'secondary' : 'warning'} small text-start mt-2 mb-0" id="wl-error" style="max-width:420px">
+            <div class="fw-semibold"><i class="fa-solid fa-triangle-exclamation"></i> ${esc(who)}${e.code ? ' · code ' + esc(e.code) : ''}</div>
+            <div>${esc(e.message)}</div>
+            ${e.detail ? `<div class="text-muted mt-1">WhatsApp said: ${esc(e.detail)}</div>` : ''}</div>`);
     }
 
     function poll() {

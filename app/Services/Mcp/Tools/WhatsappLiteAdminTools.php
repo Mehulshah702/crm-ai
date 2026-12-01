@@ -348,6 +348,10 @@ class WhatsappLiteAdminTools implements ToolModule
             'wa_name'     => $data['wa_name'] ?? null,
             'connect_url' => route('walite.accounts.connect', $account),
         ];
+        $error = $data['last_error'] ?? null;
+        if ($error) {
+            $out['last_error'] = $error;   // {code, message, fix: server|phone|wait, detail, at}
+        }
         if ($status === 'connected') {
             $out['next'] = 'Connected. New chats and replies on this number now come into the CRM (new numbers become leads as walite_get_lead_settings shows).';
         } elseif (! empty($data['pairing_code'])) {
@@ -360,6 +364,10 @@ class WhatsappLiteAdminTools implements ToolModule
             $out['next'] = 'On the phone: WhatsApp → Settings → Linked devices → Link a device, and scan the QR. Then call walite_account_status until status is "connected" (it also returns the newest QR).';
         } elseif (in_array($status, ['idle', 'qr_timeout', 'logged_out'], true)) {
             $out['next'] = 'Not linking right now. Start again with walite_start_account (QR) or walite_link_by_phone (pairing code).';
+        } elseif (($error['fix'] ?? null) === 'server') {
+            $out['next'] = 'Waiting will not help: '.$error['message'].' Tell the person who runs the SetuCRM server.';
+        } elseif (($error['fix'] ?? null) === 'phone') {
+            $out['next'] = $error['message'].' Start again with walite_start_account (QR) or walite_link_by_phone (pairing code).';
         } else {
             $out['next'] = 'WhatsApp is still getting ready. Call walite_account_status again in a few seconds.';
         }
