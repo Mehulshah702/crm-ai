@@ -194,3 +194,16 @@ Employees only see accounts assigned to them. Admins (from `WALITE_ADMIN_USER_ID
 **Data and privacy.** Messages are stored in `walite_messages` and media in `storage/app/walite/...` (private, served only to logged-in users). Deleting an account in the admin page also deletes its chat history and media from SetuCRM.
 
 **Updating the gateway.** WhatsApp changes its protocol from time to time. If connections start failing for everyone: `cd wa-gateway && npm update baileys && pm2 restart setucrm-wa-gateway`.
+
+**No QR code / "Connecting…" forever / "WhatsApp did not get ready to link in time" (405).** WhatsApp refuses linked devices that announce themselves as "web" with an older WhatsApp Web version. The gateway handles this in two ways:
+
+- It announces itself as the macOS desktop app. `scripts/patch-baileys.mjs` changes this in Baileys after every `npm install` / `npm ci`.
+- It sends WhatsApp Web's current version, looked up live.
+
+After updating:
+
+1. Run `cd wa-gateway && npm ci --omit=dev`. You should see `[patch-baileys] Baileys now announces macOS…`.
+2. Run `npm run check:baileys`. It should print `applied`.
+3. Run `pm2 restart setucrm-wa-gateway`.
+
+`pm2 logs setucrm-wa-gateway` should then show `"platform":"macOS","msg":"WhatsApp client"` and a `WhatsApp Web version` line. If it says the client announces web, run `npm run postinstall` in `wa-gateway` and restart. Numbers that were already linked reconnect by themselves; there is no need to delete the `data/sessions` folders.

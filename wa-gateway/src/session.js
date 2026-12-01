@@ -1,0 +1,463 @@
+import path from 'node:path';
+import QRCode from 'qrcode';
+import makeWASocket, { Browsers, DisconnectReason, makeCacheableSignalKeyStore } from 'baileys';
+import { useSafeAuthState, wipeAuth, hasSavedLogin } from './auth-state.js';
+import { TtlCache } from './cache.js';
+import { config, sessionsDir } from './config.js';
+import { baileysLogger, logger } from './logger.js';
+import { isSupportedChat, normalize, phoneOf, resolvePnJid } from './normalize.js';
+import { sendEvent } from './outbox.js';
+
+const STATUS_MAP = { 0: 'failed', 1: 'pending', 2: 'sent', 3: 'delivered', 4: 'read', 5: 'played' };
+const MAX_QR = 6; // ~2 minutes of QR codes, then stop until the user clicks "Show QR" again
+const httpError = (status, message) => Object.assign(new Error(message), { status });
+const withTimeout = (p, ms, what) =>
+  Promise.race([p, new Promise((_, rej) => setTimeout(() => rej(httpError(504, `${what} timed out`)), ms))]);
+
+/**
+ * One linked WhatsApp number.
+ *
+ * Reconnect policy (the part that keeps numbers online):
+ *   401 loggedOut / 411 mismatch  -> really logged out on the phone: stop, ask for a new QR
+ *   403 forbidden                 -> number banned/blocked by WhatsApp: stop
+ *   440 connectionReplaced        -> another program uses this login: back off, retry 3x, then stop
+ *   515 restartRequired           -> normal after scanning: reconnect at once
+ *   anything else (network, 408, 428, 500, 503, unknown)
+ *                                 -> reconnect forever with backoff 2s, 4s, 8s ... max 5 min
+ *   A watchdog (manager.js) also restarts sockets that look stuck.
+ */
+export class Session {
+  constructor(id, manager) {
+    this.id = id;
+    this.manager = manager;
+    this.dir = path.join(sessionsDir, id);
+    this.sock = null;
+    this.auth = null;
+    this.status = 'idle';
+    this.qr = null;
+    this.qrAttempts = 0;
+    this.phone = null;
+    this.name = null;
+    this.connectedAt = null;
+    this.statusSince = Date.now();
+    this.lastActivityAt = null;
+    this.lastDisconnect = null;
+    this.reconnectAttempts = 0;
+    this.replacedCount = 0;
+    this.timer = null;
+    this.connecting = false;
+    this.wantRunning = false;
+    this.sentCache = new TtlCache({ ttlMs: 24 * 3_600_000, max: 5000 }); // for message retries
+    this.retryCache = new TtlCache({ ttlMs: 3_600_000, max: 10000 });
+    this.numberCache = new TtlCache({ ttlMs: 24 * 3_600_000, max: 20000 });
+  }
+
+  get log() {
+    return logger.child({ session: this.id });
+  }
+
+  info() {
+    return {
+      id: this.id,
+      status: this.status,
+      qr: this.status === 'qr' ? this.qr : null,
+      phone: this.phone,
+      name: this.name,
+      connected_at: this.connectedAt,
+      status_since: new Date(this.statusSince).toISOString(),
+      last_activity_at: this.lastActivityAt ? new Date(this.lastActivityAt).toISOString() : null,
+      last_disconnect: this.lastDisconnect,
+      reconnect_attempts: this.reconnectAttempts,
+      want_running: this.wantRunning,
+      has_login: hasSavedLogin(this.dir),
+    };
+  }
+
+  setStatus(status, extra = {}) {
+    const changed = status !== this.status;
+    this.status = status;
+    if (changed) this.statusSince = Date.now();
+    if (changed || extra.force) {
+      sendEvent(this.id, 'connection', {
+        status,
+        phone: this.phone,
+        name: this.name,
+        code: this.lastDisconnect?.code ?? null,
+        reason: this.lastDisconnect?.reason ?? null,
+        hint: extra.hint || null,
+      });
+    }
+  }
+
+  // ------------------------------------------------------------------ lifecycle
+
+  async start({ fresh = false } = {}) {
+    this.wantRunning = true;
+    this.manager.saveDesired();
+    if (fresh) {
+      this.qrAttempts = 0;
+      this.replacedCount = 0;
+    }
+    if (this.sock && ['connecting', 'connected', 'qr'].includes(this.status)) return;
+    clearTimeout(this.timer);
+    this.timer = null;
+    await this.connect();
+  }
+
+  async connect() {
+    if (this.connecting) return;
+    this.connecting = true;
+    clearTimeout(this.timer);
+    this.timer = null;
+    try {
+      await this.closeSocket();
+      this.setStatus(this.status === 'reconnecting' ? 'reconnecting' : 'connecting');
+      this.auth = await useSafeAuthState(this.dir);
+      const { state, saveCreds } = this.auth;
+
+      const sock = makeWASocket({
+        version: this.manager.waVersion,
+        auth: { creds: state.creds, keys: makeCacheableSignalKeyStore(state.keys, baileysLogger) },
+        logger: baileysLogger,
+        browser: Browsers.macOS(config.browserName),
+        markOnlineOnConnect: false, // phone keeps getting notifications
+        syncFullHistory: false,
+        connectTimeoutMs: 60_000,
+        keepAliveIntervalMs: 25_000,
+        defaultQueryTimeoutMs: 60_000,
+        generateHighQualityLinkPreview: false,
+        msgRetryCounterCache: this.retryCache,
+        shouldIgnoreJid: (jid) => !isSupportedChat(jid),
+        getMessage: async (key) => this.sentCache.get(key.id),
+      });
+      this.sock = sock;
+      this.lastActivityAt = Date.now();
+
+      sock.ev.process(async (events) => {
+        if (this.sock !== sock) return; // events from an old socket
+        this.lastActivityAt = Date.now();
+        try {
+          if (events['creds.update']) await saveCreds();
+          if (events['connection.update']) await this.onConnection(sock, events['connection.update']);
+          if (events['messages.upsert']) await this.onUpsert(events['messages.upsert']);
+          if (events['messaging-history.set']) await this.onHistory(events['messaging-history.set']);
+          if (events['messages.update']) this.onUpdates(events['messages.update']);
+          if (events['message-receipt.update']) this.onReceipts(events['message-receipt.update']);
+        } catch (err) {
+          this.log.error({ err: err.message, stack: err.stack }, 'event handler failed');
+        }
+      });
+    } catch (err) {
+      this.log.error({ err: err.message }, 'connect failed');
+      this.scheduleReconnect('connect_error');
+    } finally {
+      this.connecting = false;
+    }
+  }
+
+  async onConnection(sock, { connection, lastDisconnect, qr }) {
+    if (qr) {
+      if (hasSavedLogin(this.dir) && this.status !== 'qr') {
+        // WhatsApp asked for a QR although we had a login: the login was removed on the phone.
+        this.log.warn('saved login rejected, QR required');
+      }
+      this.qrAttempts++;
+      if (this.qrAttempts > MAX_QR) {
+        this.wantRunning = false;
+        this.manager.saveDesired();
+        this.qr = null;
+        this.setStatus('qr_timeout', { hint: 'QR not scanned in time. Click "Show QR" again.' });
+        await this.closeSocket();
+        return;
+      }
+      this.qr = await QRCode.toDataURL(qr, { margin: 1, width: 300 });
+      this.setStatus('qr');
+      return;
+    }
+
+    if (connection === 'open') {
+      this.qr = null;
+      this.qrAttempts = 0;
+      this.reconnectAttempts = 0;
+      this.replacedCount = 0;
+      this.connectedAt = new Date().toISOString();
+      const me = sock.user || {};
+      this.phone = phoneOf(me.id) || this.phone;
+      this.name = me.name || me.verifiedName || this.name;
+      this.log.info({ phone: this.phone }, 'connected');
+      this.setStatus('connected', { force: true });
+      return;
+    }
+
+    if (connection !== 'close') return;
+    if (this.sock !== sock) return;
+    this.sock = null;
+    const code = lastDisconnect?.error?.output?.statusCode ?? null;
+    const reason = lastDisconnect?.error?.message || null;
+    this.lastDisconnect = { code, reason, at: new Date().toISOString() };
+    this.log.warn({ code, reason }, 'connection closed');
+    if (!this.wantRunning) return this.setStatus(this.status === 'qr_timeout' ? 'qr_timeout' : 'stopped');
+
+    switch (code) {
+      case DisconnectReason.loggedOut: // 401
+      case DisconnectReason.multideviceMismatch: // 411
+        await this.auth?.flush().catch(() => {});
+        await wipeAuth(this.dir);
+        this.wantRunning = false;
+        this.manager.saveDesired();
+        this.phone = this.phone || null;
+        return this.setStatus('logged_out', {
+          hint: 'This number was logged out on the phone (Linked devices removed, or phone offline 14+ days). Scan a new QR.',
+        });
+
+      case DisconnectReason.forbidden: // 403
+        this.wantRunning = false;
+        this.manager.saveDesired();
+        return this.setStatus('banned', { hint: 'WhatsApp blocked this number from linked devices. Check the phone.' });
+
+      case DisconnectReason.connectionReplaced: // 440
+        this.replacedCount++;
+        if (this.replacedCount > 3) {
+          this.wantRunning = false;
+          this.manager.saveDesired();
+          return this.setStatus('replaced', {
+            hint: 'Another program is using this login (second gateway, copied session folder). Stop it, then click Reconnect.',
+          });
+        }
+        this.setStatus('reconnecting', { hint: 'Login was used elsewhere, retrying.' });
+        return this.scheduleReconnect('replaced', 60_000 * this.replacedCount);
+
+      case DisconnectReason.restartRequired: // 515
+        return this.scheduleReconnect('restart', 500);
+
+      default:
+        if (!hasSavedLogin(this.dir) && this.status === 'qr') {
+          // QR codes ran out without a scan
+          this.wantRunning = false;
+          this.manager.saveDesired();
+          return this.setStatus('qr_timeout', { hint: 'QR not scanned in time. Click "Show QR" again.' });
+        }
+        this.setStatus('reconnecting');
+        return this.scheduleReconnect(String(code));
+    }
+  }
+
+  scheduleReconnect(why, ms) {
+    clearTimeout(this.timer);
+    if (!this.wantRunning) return;
+    const n = this.reconnectAttempts++;
+    const delay = ms ?? Math.min(300_000, 2000 * 2 ** Math.min(n, 8)) + Math.floor(Math.random() * 1000);
+    this.log.info({ why, inMs: delay, attempt: n + 1 }, 'reconnect scheduled');
+    this.timer = setTimeout(() => {
+      this.timer = null;
+      this.connect().catch((err) => this.log.error({ err: err.message }, 'reconnect failed'));
+    }, delay);
+  }
+
+  /** Called every minute by the manager. Repairs sessions that look stuck. */
+  async watchdog() {
+    if (!this.wantRunning || this.connecting) return;
+    const age = Date.now() - this.statusSince;
+    if (!this.sock && !this.timer) {
+      this.log.warn('watchdog: session should run but has no socket, starting');
+      return this.connect();
+    }
+    if (this.status === 'connected') {
+      let open = true;
+      try {
+        open = this.sock?.ws?.isOpen !== false;
+      } catch {
+        /* ignore */
+      }
+      if (!open) {
+        this.log.warn('watchdog: socket not open while "connected", reconnecting');
+        this.setStatus('reconnecting');
+        return this.connect();
+      }
+    }
+    if (this.status === 'connecting' && age > 120_000) {
+      this.log.warn('watchdog: stuck connecting for 2 min, reconnecting');
+      return this.connect();
+    }
+  }
+
+  async closeSocket() {
+    const sock = this.sock;
+    this.sock = null;
+    if (!sock) return;
+    try {
+      sock.ev.removeAllListeners();
+    } catch {
+      /* ignore */
+    }
+    try {
+      sock.end(undefined);
+    } catch {
+      /* ignore */
+    }
+    await this.auth?.flush().catch(() => {});
+  }
+
+  /** Stop without logging out (keeps the login; used on shutdown/restart). */
+  async stop({ keepDesired = false } = {}) {
+    clearTimeout(this.timer);
+    this.timer = null;
+    if (!keepDesired) {
+      this.wantRunning = false;
+      this.manager.saveDesired();
+    }
+    const wanted = this.wantRunning;
+    this.wantRunning = false; // so the close event does not reconnect
+    await this.closeSocket();
+    this.wantRunning = wanted;
+    if (!keepDesired) this.setStatus('stopped');
+  }
+
+  /** Log out on WhatsApp and delete the saved login. */
+  async logout() {
+    clearTimeout(this.timer);
+    this.wantRunning = false;
+    this.manager.saveDesired();
+    try {
+      if (this.sock && this.status === 'connected') await withTimeout(this.sock.logout(), 15_000, 'logout');
+    } catch (err) {
+      this.log.warn({ err: err.message }, 'logout call failed, wiping login anyway');
+    }
+    await this.closeSocket();
+    await wipeAuth(this.dir);
+    this.qr = null;
+    this.setStatus('logged_out', { force: true });
+  }
+
+  // ------------------------------------------------------------------ events
+
+  async onUpsert({ messages, type }) {
+    if (type !== 'notify' && type !== 'append') return;
+    const out = [];
+    for (const m of messages) {
+      const n = await normalize(this, m, { download: true });
+      if (n) out.push(n);
+    }
+    if (out.length) sendEvent(this.id, 'messages', { history: false, messages: out });
+  }
+
+  async onHistory({ messages = [], contacts = [] }) {
+    const since = Math.floor(Date.now() / 1000) - config.historyDays * 86400;
+    const people = [];
+    for (const c of contacts) {
+      if (!c?.id || !isSupportedChat(c.id)) continue;
+      const pn = await resolvePnJid(this.sock, c.id, c.phoneNumber);
+      const name = c.name || c.notify || c.verifiedName;
+      if (pn && name) people.push({ jid: pn, phone: phoneOf(pn), name });
+    }
+    for (let i = 0; i < people.length; i += 500) sendEvent(this.id, 'contacts', { contacts: people.slice(i, i + 500) });
+
+    let batch = [];
+    for (const m of messages) {
+      const ts = Number(m.messageTimestamp?.toNumber?.() ?? m.messageTimestamp ?? 0);
+      if (ts && ts < since) continue;
+      const n = await normalize(this, m, { download: false });
+      if (n) batch.push(n);
+      if (batch.length >= 200) {
+        sendEvent(this.id, 'messages', { history: true, messages: batch });
+        batch = [];
+      }
+    }
+    if (batch.length) sendEvent(this.id, 'messages', { history: true, messages: batch });
+  }
+
+  onUpdates(updates) {
+    const out = [];
+    for (const { key, update } of updates) {
+      if (!key?.id || update?.status == null || !isSupportedChat(key.remoteJid)) continue;
+      const status = STATUS_MAP[update.status];
+      if (status) out.push({ id: key.id, status });
+    }
+    if (out.length) sendEvent(this.id, 'message_status', { updates: out });
+  }
+
+  onReceipts(receipts) {
+    const out = [];
+    for (const { key, receipt } of receipts) {
+      if (!key?.id || !isSupportedChat(key.remoteJid)) continue;
+      if (receipt?.playedTimestamp) out.push({ id: key.id, status: 'played' });
+      else if (receipt?.readTimestamp) out.push({ id: key.id, status: 'read' });
+      else if (receipt?.receiptTimestamp) out.push({ id: key.id, status: 'delivered' });
+    }
+    if (out.length) sendEvent(this.id, 'message_status', { updates: out });
+  }
+
+  // ------------------------------------------------------------------ actions
+
+  requireConnected() {
+    if (this.status !== 'connected' || !this.sock) throw httpError(409, `WhatsApp number is not connected (status: ${this.status})`);
+  }
+
+  async toJid(to) {
+    if (!to) throw httpError(422, '"to" is required');
+    if (String(to).includes('@')) return to;
+    const digits = String(to).replace(/\D/g, '');
+    if (digits.length < 8) throw httpError(422, 'Invalid phone number');
+    const cached = this.numberCache.get(digits);
+    if (cached) return cached;
+    const [res] = await withTimeout(this.sock.onWhatsApp(digits), 20_000, 'number check');
+    if (!res?.exists) throw httpError(422, `${digits} is not on WhatsApp`);
+    this.numberCache.set(digits, res.jid);
+    return res.jid;
+  }
+
+  async send({ to, text, caption, media }) {
+    this.requireConnected();
+    const jid = await this.toJid(to);
+    let content;
+    if (media) {
+      let buf;
+      if (media.base64) buf = Buffer.from(media.base64, 'base64');
+      else if (media.url) {
+        const r = await fetch(media.url, { signal: AbortSignal.timeout(60_000) });
+        if (!r.ok) throw httpError(422, `Could not fetch media (${r.status})`);
+        buf = Buffer.from(await r.arrayBuffer());
+      } else throw httpError(422, 'media.base64 or media.url is required');
+      if (buf.length > config.maxMediaMb * 1024 * 1024) throw httpError(413, `File is larger than ${config.maxMediaMb} MB`);
+      const mimetype = media.mimetype || 'application/octet-stream';
+      const cap = caption || text || undefined;
+      if (mimetype.startsWith('image/') && !mimetype.includes('svg')) content = { image: buf, mimetype, caption: cap };
+      else if (mimetype.startsWith('video/')) content = { video: buf, mimetype, caption: cap };
+      else if (mimetype.startsWith('audio/')) content = { audio: buf, mimetype, ptt: !!media.voice };
+      else content = { document: buf, mimetype, fileName: media.filename || 'file', caption: cap };
+    } else {
+      if (!text || !String(text).trim()) throw httpError(422, '"text" is required');
+      content = { text: String(text) };
+    }
+    const sent = await withTimeout(this.sock.sendMessage(jid, content), 90_000, 'send');
+    if (sent?.message) this.sentCache.set(sent.key.id, sent.message);
+    return { id: sent?.key?.id, jid, phone: phoneOf(jid), status: 'sent', timestamp: Math.floor(Date.now() / 1000) };
+  }
+
+  async read({ jid, ids }) {
+    this.requireConnected();
+    if (!jid || !Array.isArray(ids) || !ids.length) return { ok: true };
+    await this.sock.readMessages(ids.slice(0, 100).map((id) => ({ remoteJid: jid, id, fromMe: false })));
+    return { ok: true };
+  }
+
+  async check(phone) {
+    this.requireConnected();
+    try {
+      const jid = await this.toJid(phone);
+      return { exists: true, jid };
+    } catch (err) {
+      if (err.status === 422) return { exists: false, jid: null };
+      throw err;
+    }
+  }
+
+  async avatar(jid) {
+    this.requireConnected();
+    try {
+      return await withTimeout(this.sock.profilePictureUrl(jid, 'image'), 15_000, 'avatar');
+    } catch {
+      return null;
+    }
+  }
+}

@@ -810,6 +810,15 @@
                         <div class="kanban-card-header">
                             <h6 class="kanban-col-title">{{ $stage->name }}</h6>
                             <div class="kanban-col-actions">
+                                @if($stage->target_stage_id && $stage->targetPipeline && $stage->targetStage)
+                                    <span class="badge rounded-pill bg-success-subtle text-success border border-success-subtle me-1 open-connection-modal"
+                                          style="font-size: 0.6rem; cursor: pointer; max-width: 110px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap;"
+                                          title="New contacts go to: {{ $stage->targetPipeline->name }} › {{ $stage->targetStage->name }}"
+                                          data-stage-id="{{ $stage->id }}"
+                                          data-stage-name="{{ $stage->name }}">
+                                        <i class="fi fi-rr-arrow-right"></i> {{ $stage->targetStage->name }}
+                                    </span>
+                                @endif
                                 <button type="button" class="btn-col-connection me-1 open-connection-modal {{ $stage->connection_type ? 'active' : '' }}"
                                         title="Connection Options"
                                         data-stage-id="{{ $stage->id }}"
@@ -1335,6 +1344,26 @@
                         </select>
                     </div>
 
+                    <div class="mb-4 border rounded p-2 bg-light target-stage-block">
+                        <label class="form-label fw-semibold small mb-1"><i class="fi fi-rr-arrow-right me-1"></i>Send to Pipeline Stage <span class="text-muted fw-normal">(optional)</span></label>
+                        <div class="form-text extra-small mb-2">Every contact this connection brings in becomes a lead in the chosen stage. Leave empty to keep contacts here on the Data Source board.</div>
+                        <div class="row g-2">
+                            <div class="col-6">
+                                <select name="target_pipeline_id" id="gsTargetPipeline" class="form-select form-select-sm target-pipeline-select" data-stage-select="#gsTargetStage">
+                                    <option value="">-- Not connected --</option>
+                                    @foreach($pipelines as $p)
+                                        <option value="{{ $p->id }}">{{ $p->name }}</option>
+                                    @endforeach
+                                </select>
+                            </div>
+                            <div class="col-6">
+                                <select name="target_stage_id" id="gsTargetStage" class="form-select form-select-sm target-stage-select" disabled>
+                                    <option value="">Select Stage</option>
+                                </select>
+                            </div>
+                        </div>
+                    </div>
+
                     <div class="mb-3">
                         <label class="form-label fw-semibold small">Column Field Mapping</label>
                         <div class="form-text extra-small mb-2">Select which contact fields to import and specify the exact column header name in your sheet.</div>
@@ -1409,6 +1438,26 @@
                                 <option value="{{ $source->id }}">{{ $source->name }}</option>
                             @endforeach
                         </select>
+                    </div>
+
+                    <div class="mb-4 border rounded p-2 bg-light target-stage-block">
+                        <label class="form-label fw-semibold small mb-1"><i class="fi fi-rr-arrow-right me-1"></i>Send to Pipeline Stage <span class="text-muted fw-normal">(optional)</span></label>
+                        <div class="form-text extra-small mb-2">Every contact this connection brings in becomes a lead in the chosen stage. Leave empty to keep contacts here on the Data Source board.</div>
+                        <div class="row g-2">
+                            <div class="col-6">
+                                <select name="target_pipeline_id" id="webhookTargetPipeline" class="form-select form-select-sm target-pipeline-select" data-stage-select="#webhookTargetStage">
+                                    <option value="">-- Not connected --</option>
+                                    @foreach($pipelines as $p)
+                                        <option value="{{ $p->id }}">{{ $p->name }}</option>
+                                    @endforeach
+                                </select>
+                            </div>
+                            <div class="col-6">
+                                <select name="target_stage_id" id="webhookTargetStage" class="form-select form-select-sm target-stage-select" disabled>
+                                    <option value="">Select Stage</option>
+                                </select>
+                            </div>
+                        </div>
                     </div>
 
                     <div class="mb-4">
@@ -1533,6 +1582,34 @@ meta_detail: {"zip_code": "400001", "campaign": "summer_sale"}</pre>
             }
         });
 
+        /* ── Connected pipeline stage (Send to Pipeline Stage) ── */
+        function loadTargetStages($pipelineSelect, selectedStageId) {
+            var $stageSelect = $($pipelineSelect.data('stage-select'));
+            var pId = $pipelineSelect.val();
+            $stageSelect.empty().append('<option value="">Select Stage</option>').prop('disabled', true).prop('required', false);
+            if (!pId) return;
+            $.get('{{ url("pipelines") }}/' + pId + '/stages', function(stages) {
+                $.each(stages, function(i, st) {
+                    $stageSelect.append($('<option>').val(st.id).text(st.name));
+                });
+                if (selectedStageId) $stageSelect.val(String(selectedStageId));
+                $stageSelect.prop('disabled', false).prop('required', true);
+            });
+        }
+
+        $(document).on('change', '.target-pipeline-select', function() {
+            loadTargetStages($(this), null);
+        });
+
+        function prefillTarget(conn) {
+            $('.target-pipeline-select').each(function() {
+                var $sel = $(this);
+                $sel.val(conn && conn.target_pipeline_id ? String(conn.target_pipeline_id) : '');
+                if ($sel.val() === null) $sel.val('');   // pipeline no longer exists
+                loadTargetStages($sel, conn ? conn.target_stage_id : null);
+            });
+        }
+
         /* ── Connection Modal Logic ── */
         $(document).on('click', '.open-connection-modal', function() {
             var stageName = $(this).data('stage-name');
@@ -1564,6 +1641,7 @@ meta_detail: {"zip_code": "400001", "campaign": "summer_sale"}</pre>
                     // Prefill common fields
                     $('#gsSourceId').val(conn.source_id || '');
                     $('#webhookSourceId').val(conn.source_id || '');
+                    prefillTarget(conn);
 
                     // Prefill Webhook fields (always prefill even if not active type)
                     $('#webhookUrlInput').val(conn.webhook_url || (baseUrl + '/' + defaultSecret));
@@ -1598,6 +1676,7 @@ meta_detail: {"zip_code": "400001", "campaign": "summer_sale"}</pre>
                     }
                 } else {
                     // If no response, set defaults
+                    prefillTarget(null);
                     $('#webhookUrlInput').val(baseUrl + '/' + defaultSecret);
                     $('#webhookSecretInput').val(defaultSecret);
                 }
@@ -1637,6 +1716,7 @@ meta_detail: {"zip_code": "400001", "campaign": "summer_sale"}</pre>
                         showConfirmButton: false
                     });
                     bootstrap.Modal.getInstance(form.closest('.modal')[0]).hide();
+                    setTimeout(function() { location.reload(); }, 1500);   // refresh the column's connected-stage badge
                 } else {
                     Swal.fire({
                         icon: 'error',

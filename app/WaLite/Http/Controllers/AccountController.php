@@ -273,6 +273,8 @@ class AccountController extends Controller
             'pairing_code' => $info['pairing_code'] ?? null,
             'phone' => $account->phone,
             'wa_name' => $account->wa_name,
+            // Why the gateway could not connect last time (e.g. 405: the gateway's WhatsApp version is outdated).
+            'last_error' => $account->status === 'connected' ? null : \App\WaLite\Services\ConnectionError::describe($info['last_error'] ?? null),
         ];
     }
 }

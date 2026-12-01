@@ -34,7 +34,7 @@ class MessageIngestor
                 $retry = null;
                 foreach ((array) ($data['messages'] ?? []) as $m) {
                     try {
-                        $this->message($account, (array) $m);
+                        $this->message($account, self::gatewayMessage($account, (array) $m, (bool) ($data['history'] ?? false)));
                     } catch (\Throwable $e) {
                         if (self::isTransient($e)) {
                             // The rest of the batch is still stored; the webhook answers 503 so the gateway sends it again.
@@ -64,13 +64,44 @@ class MessageIngestor
                 }
                 break;
             case 'statuses':
-                foreach ((array) ($data['statuses'] ?? []) as $s) {
+            case 'message_status':   // gateway v2 name, list in "updates"
+                foreach ((array) ($data['statuses'] ?? $data['updates'] ?? []) as $s) {
                     if (! empty($s['id'])) {
                         $this->applyStatus($account, (string) $s['id'], (string) ($s['status'] ?? ''));
                     }
                 }
                 break;
         }
+    }
+
+    /**
+     * Accept both gateway payload shapes. Gateway v2 (wa-gateway/src/normalize.js) sends the text as
+     * "body", media as {mime, name, file}, the reply id as "quoted_id" and "history" once per batch;
+     * the CRM reads "text", media {mimetype, filename, path}, "quoted" {id} and "history" per message.
+     * Without this, every message from v2 was stored with an empty body (blank bubbles).
+     */
+    public static function gatewayMessage(WaLiteAccount $account, array $m, bool $batchHistory = false): array
+    {
+        if (! array_key_exists('text', $m) && array_key_exists('body', $m)) {
+            $m['text'] = $m['body'];
+        }
+        if (! array_key_exists('history', $m)) {
+            $m['history'] = $batchHistory;
+        }
+        if (empty($m['quoted']['id']) && ! empty($m['quoted_id'])) {
+            $m['quoted'] = ['id' => $m['quoted_id']];
+        }
+        if (! empty($m['media']) && is_array($m['media'])) {
+            $media = $m['media'];
+            $media['mimetype'] = $media['mimetype'] ?? $media['mime'] ?? null;
+            $media['filename'] = $media['filename'] ?? $media['name'] ?? null;
+            if (empty($media['path']) && ! empty($media['file'])) {
+                $media['path'] = '/media/'.rawurlencode((string) $account->session_key).'/'.rawurlencode((string) $media['file']);
+            }
+            $m['media'] = $media;
+        }
+
+        return $m;
     }
 
     /**

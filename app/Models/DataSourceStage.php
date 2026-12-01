@@ -15,6 +15,8 @@ class DataSourceStage extends Model
         'position',
         'connection_type',
         'source_id',
+        'target_pipeline_id',
+        'target_stage_id',
         'google_spreadsheet_id',
         'google_sheet_name',
         'google_service_account_json',
@@ -39,6 +41,18 @@ class DataSourceStage extends Model
     public function source()
     {
         return $this->belongsTo(Source::class);
+    }
+
+    /** The sales pipeline its incoming contacts are sent to, if connected. */
+    public function targetPipeline()
+    {
+        return $this->belongsTo(Pipeline::class, 'target_pipeline_id');
+    }
+
+    /** The sales pipeline stage its incoming contacts are sent to, if connected. */
+    public function targetStage()
+    {
+        return $this->belongsTo(PiplelineStages::class, 'target_stage_id');
     }
 
     public function contacts()

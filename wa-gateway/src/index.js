@@ -3,109 +3,105 @@ import fs from 'node:fs';
 import path from 'node:path';
 import express from 'express';
 import { config, mediaDir } from './config.js';
+import { acquireLock } from './lock.js';
 import { logger } from './logger.js';
-import { getSession, isValidSessionId, listSessions, restoreSessions, stopAll } from './sessions.js';
-import { selfTest } from './webhook.js';
+import { isValidSessionId, manager } from './manager.js';
+import { outboxStats } from './outbox.js';
+
+acquireLock();
+
+// Baileys sometimes rejects promises nobody awaits. Log them instead of crashing
+// (a crash would drop every number at once).
+process.on('unhandledRejection', (err) => logger.error({ err: err?.message || String(err), stack: err?.stack }, 'unhandled rejection'));
+process.on('uncaughtException', (err) => logger.error({ err: err?.message, stack: err?.stack }, 'uncaught exception'));
 
 const app = express();
 app.disable('x-powered-by');
-app.use(express.json({ limit: `${config.maxMediaMb * 2}mb` })); // base64 is ~1.33x the file size
+app.use(express.json({ limit: `${Math.ceil(config.maxMediaMb * 1.4) + 1}mb` })); // base64 ≈ 1.33x
 
-app.get('/health', (_req, res) => res.json({ ok: true, sessions: listSessions().length }));
+const startedAt = new Date().toISOString();
+
+app.get('/health', (_req, res) => {
+  const list = manager.list();
+  const count = (st) => list.filter((s) => s.status === st).length;
+  res.json({
+    ok: true,
+    version: '2.0.0',
+    started_at: startedAt,
+    uptime_s: Math.round(process.uptime()),
+    rss_mb: Math.round(process.memoryUsage().rss / 1048576),
+    wa_version: manager.waVersion?.join('.') || 'bundled',
+    sessions: list.length,
+    connected: count('connected'),
+    reconnecting: count('reconnecting') + count('connecting'),
+    logged_out: count('logged_out'),
+    outbox_pending: outboxStats.pending(),
+    outbox_last_ok_at: outboxStats.lastOkAt,
+    outbox_last_error: outboxStats.lastError,
+  });
+});
 
 // Every other route needs the shared API key.
 app.use((req, res, next) => {
   const given = Buffer.from(String(req.get('X-API-Key') || ''));
   const expected = Buffer.from(config.apiKey);
-  if (given.length !== expected.length || !crypto.timingSafeEqual(given, expected)) {
-    return res.status(401).json({ error: 'Unauthorized' });
-  }
+  if (given.length !== expected.length || !crypto.timingSafeEqual(given, expected)) return res.status(401).json({ error: 'Unauthorized' });
   next();
 });
 
-const withSession = (create) => (req, res, next) => {
+const wrap = (fn) => (req, res) =>
+  Promise.resolve(fn(req, res)).catch((err) => {
+    if (!err.status || err.status >= 500) logger.error({ err: err.message, path: req.path }, 'request failed');
+    res.status(err.status || 500).json({ error: err.message || 'Gateway error' });
+  });
+
+const session = (create) => (req, res, next) => {
   if (!isValidSessionId(req.params.id)) return res.status(422).json({ error: 'Invalid session id' });
-  req.session = getSession(req.params.id, create);
-  if (!req.session) return res.status(404).json({ error: 'Session not found', status: 'idle' });
+  req.s = manager.get(req.params.id, create);
+  if (!req.s) return res.status(404).json({ error: 'Session not found', status: 'idle' });
   next();
 };
 
-const wrap = (fn) => (req, res) => fn(req, res).catch((err) => {
-  logger.error({ err: err.message, path: req.path }, 'request failed');
-  res.status(err.status || 500).json({ error: err.message || 'Gateway error' });
-});
-
-app.get('/sessions', (_req, res) => res.json({ sessions: listSessions() }));
-
-app.post('/sessions/:id/start', withSession(true), wrap(async (req, res) => {
-  if (['qr_timeout', 'logged_out', 'idle'].includes(req.session.status)) {
-    req.session.qrAttempts = 0;
-    req.session.status = 'idle';
-  }
-  await req.session.start();
-  res.json(req.session.info());
-}));
-
-// Link with a phone number instead of a QR (returns pairing_code)
-app.post('/sessions/:id/pair', withSession(true), wrap(async (req, res) => {
-  res.json(await req.session.pair((req.body || {}).phone));
-}));
-
-// Is this number on WhatsApp?
-app.get('/sessions/:id/check', withSession(false), wrap(async (req, res) => {
-  res.json(await req.session.checkNumber(String(req.query.phone || '')));
-}));
+app.get('/sessions', (_req, res) => res.json({ sessions: manager.list() }));
 
 app.get('/sessions/:id', (req, res) => {
   if (!isValidSessionId(req.params.id)) return res.status(422).json({ error: 'Invalid session id' });
-  const s = getSession(req.params.id);
-  res.json(s ? s.info() : { id: req.params.id, status: 'idle', qr: null, phone: null, name: null });
+  const s = manager.get(req.params.id);
+  res.json(s ? s.info() : { id: req.params.id, status: 'idle', qr: null, phone: null, name: null, want_running: false });
 });
 
-app.post('/sessions/:id/send', withSession(false), wrap(async (req, res) => {
-  res.json(await req.session.send(req.body || {}));
+/** Start / show QR. Safe to call repeatedly. */
+app.post('/sessions/:id/start', session(true), wrap(async (req, res) => {
+  await req.s.start({ fresh: true });
+  res.json(req.s.info());
 }));
 
-// Edit / delete-for-everyone a message this number sent (chats and groups)
-app.post('/sessions/:id/edit', withSession(false), wrap(async (req, res) => {
-  res.json(await req.session.editMessage(req.body || {}));
+/** Force a fresh connection while keeping the login. */
+app.post('/sessions/:id/restart', session(false), wrap(async (req, res) => {
+  req.s.wantRunning = true;
+  req.s.reconnectAttempts = 0;
+  req.s.replacedCount = 0;
+  manager.saveDesired();
+  await req.s.connect();
+  res.json(req.s.info());
 }));
 
-app.post('/sessions/:id/delete', withSession(false), wrap(async (req, res) => {
-  res.json(await req.session.deleteMessage(req.body || {}));
+/** Stop without logging out (number stays linked on the phone). */
+app.post('/sessions/:id/stop', session(false), wrap(async (req, res) => {
+  await req.s.stop();
+  res.json(req.s.info());
 }));
 
-// Profile pictures (contacts and groups)
-app.get('/sessions/:id/avatar', withSession(false), wrap(async (req, res) => {
-  const jid = String(req.query.jid || '');
-  if (!/^[0-9-]{5,40}@(s\.whatsapp\.net|g\.us|lid)$/.test(jid)) return res.status(422).end();
-  const buf = await req.session.avatar(jid);
-  if (!buf) return res.status(404).end();
-  res.set('Content-Type', 'image/jpeg').send(buf);
+/** Log out on WhatsApp and delete the login. */
+app.post('/sessions/:id/logout', session(true), wrap(async (req, res) => {
+  await req.s.logout();
+  res.json(req.s.info());
 }));
 
-// WhatsApp groups
-app.get('/sessions/:id/groups', withSession(false), wrap(async (req, res) => {
-  res.json({ groups: await req.session.listGroups() });
-}));
-
-app.get('/sessions/:id/groups/:jid', withSession(false), wrap(async (req, res) => {
-  req.session.requireConnected();
-  if (!/^[0-9-]+@g\.us$/.test(req.params.jid)) return res.status(422).json({ error: 'Invalid group' });
-  res.json({ group: await req.session.groupInfo(req.params.jid) });
-}));
-
-app.get('/sessions/:id/group-media/:msgId', withSession(false), wrap(async (req, res) => {
-  req.session.requireConnected();
-  if (!/^[A-Za-z0-9_-]{6,80}$/.test(req.params.msgId)) return res.status(422).end();
-  const buf = await req.session.groupMediaFor(req.params.msgId);
-  res.set('Content-Type', 'application/octet-stream').send(buf);
-}));
-
-app.post('/sessions/:id/logout', withSession(true), wrap(async (req, res) => {
-  await req.session.logout();
-  res.json(req.session.info());
-}));
+app.post('/sessions/:id/send', session(false), wrap(async (req, res) => res.json(await req.s.send(req.body || {}))));
+app.post('/sessions/:id/read', session(false), wrap(async (req, res) => res.json(await req.s.read(req.body || {}))));
+app.get('/sessions/:id/check', session(false), wrap(async (req, res) => res.json(await req.s.check(req.query.phone))));
+app.get('/sessions/:id/avatar', session(false), wrap(async (req, res) => res.json({ url: await req.s.avatar(String(req.query.jid || '')) })));
 
 app.get('/media/:id/:file', (req, res) => {
   const { id, file } = req.params;
@@ -115,17 +111,26 @@ app.get('/media/:id/:file', (req, res) => {
   res.sendFile(full);
 });
 
-const server = app.listen(config.port, config.host, () => {
-  logger.info(`WhatsApp gateway listening on http://${config.host}:${config.port}`);
-  selfTest();
-  restoreSessions();
+const server = app.listen(config.port, config.host, async () => {
+  logger.info(`WhatsApp gateway v2 listening on http://${config.host}:${config.port} (data: ${config.dataDir})`);
+  await manager.refreshVersion();
+  manager.startTimers();
+  manager.restore();
 });
 
-const shutdown = async () => {
-  logger.info('shutting down');
-  await stopAll();
+server.on('error', (err) => {
+  logger.error({ err: err.message }, 'HTTP server error (port in use? another gateway running?)');
+  process.exit(1);
+});
+
+let stopping = false;
+const shutdown = async (signal) => {
+  if (stopping) return;
+  stopping = true;
+  logger.info({ signal }, 'shutting down (logins are kept)');
+  setTimeout(() => process.exit(0), 10_000).unref();
+  await manager.stopAll();
   server.close(() => process.exit(0));
-  setTimeout(() => process.exit(0), 5000).unref();
 };
-process.on('SIGINT', shutdown);
-process.on('SIGTERM', shutdown);
+process.on('SIGINT', () => shutdown('SIGINT'));
+process.on('SIGTERM', () => shutdown('SIGTERM'));
