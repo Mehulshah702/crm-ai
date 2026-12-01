@@ -10,9 +10,9 @@ use Closure;
  *
  * While config('features.followups_ai_only') is on, follow-ups are changed
  * automatically only by the AI: the automatic paths (the nightly re-booking,
- * a person closing a lead, a connected call, the Telecaller app) check
- * followupChangesAllowed() and leave them alone. The lead panel's follow-up
- * buttons and the stage-change cancel are not affected.
+ * a person closing a lead, the Telecaller app) check followupChangesAllowed()
+ * and leave them alone. The lead panel's follow-up buttons, the stage-change
+ * cancel and a connected call closing today's call follow-up are not affected.
  */
 class AiContext
 {

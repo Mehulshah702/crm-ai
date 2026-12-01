@@ -44,12 +44,12 @@ return [
     | On for now: follow-ups are created and changed automatically only by
     | the AI (MCP tool calls; see App\Support\AiContext).
     | People can still complete, reschedule, delete or change the channel of
-    | a follow-up with the lead panel's buttons, and a stage change still
-    | cancels the lead's open follow-ups. Blocked while on:
+    | a follow-up with the lead panel's buttons, a stage change still
+    | cancels the lead's open follow-ups, and a connected call still
+    | completes today's call follow-up. Blocked while on:
     |  - the nightly job re-booking a missed follow-up for today (it still
     |    marks overdue ones as missed),
     |  - a person closing a lead (won / lost) completing its follow-ups,
-    |  - a connected call auto-completing today's call follow-up,
     |  - removing a stage template deleting its follow-ups,
     |  - follow-ups sent in from the Telecaller app.
     | Set FOLLOWUPS_AI_ONLY=false in .env (then `php artisan config:clear`)

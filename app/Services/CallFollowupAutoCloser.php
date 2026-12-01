@@ -32,8 +32,7 @@ class CallFollowupAutoCloser
      */
     public static function callConnected(int $leadId, ?Carbon $callAt = null, string $source = 'call', ?int $userId = null): int
     {
-        // Follow-ups are managed by the AI only for now (config/features.php → FOLLOWUPS_AI_ONLY).
-        if (self::$running || ! \App\Support\AiContext::followupChangesAllowed()) {
+        if (self::$running) {
             return 0;
         }
         $callAt = $callAt ?: now();
