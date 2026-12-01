@@ -179,6 +179,59 @@ class DataSourceLeads
     }
 
     /**
+     * The Data Source stage is connected to a sales pipeline stage: make the
+     * contact its webhook / Google Sheet just brought in a lead there.
+     *
+     * Returns the new lead, or null when the stage is not connected, its target
+     * stage no longer exists, or the contact's mobile number / email is already
+     * a lead in the project (the contact then stays on the Data Source board).
+     */
+    public static function sendToConnectedStage(Contact $contact, DataSourceStage $dsStage, string $via): ?Lead
+    {
+        if (! $dsStage->target_pipeline_id || ! $dsStage->target_stage_id) {
+            return null;
+        }
+
+        $adminId = (int) $contact->admin_id;
+        $pipeline = Pipeline::where('admin_id', $adminId)->find($dsStage->target_pipeline_id);
+        $stage = $pipeline ? PiplelineStages::where('pipeline_id', $pipeline->id)->find($dsStage->target_stage_id) : null;
+        if (! $pipeline || ! $stage) {
+            return null;   // pipeline or stage deleted since it was connected
+        }
+
+        if ($contact->leads()->exists()) {
+            return null;
+        }
+
+        $responsibleId = $pipeline->responsibleUsers()->first()?->id ?? $pipeline->admin_id;
+
+        [$lead, $created] = LeadDuplicateGuard::createOrExisting([
+            'contact_id' => $contact->id,
+            'source_id' => $contact->source_id,
+            'title' => $contact->name ?: ('Contact #'.$contact->id),
+            'assigned_to' => $responsibleId,
+            'pipeline_id' => $pipeline->id,
+            'stage_id' => $stage->id,
+            'status' => 'open',
+            'admin_id' => $adminId,
+        ]);
+        if (! $created) {
+            return null;
+        }
+
+        LeadHistory::create([
+            'lead_id' => $lead->id,
+            'user_id' => null,
+            'action' => 'created',
+            'description' => 'Lead created from Data Source ('.$via.': '.$dsStage->name.' → '.$pipeline->name.' › '.$stage->name.')',
+        ]);
+
+        event(new LeadStageChanged($lead));
+
+        return $lead;
+    }
+
+    /**
      * Convert: the contact's Data Source lead (if any) moves to $pipelineId / $stageId,
      * keeping its whole history. Returns null when the contact has no Data Source lead,
      * so the caller creates a fresh lead as before.

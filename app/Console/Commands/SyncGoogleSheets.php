@@ -260,7 +260,7 @@ class SyncGoogleSheets extends Command
 
             // The contact and the row counter commit together, so a process
             // killed between the two cannot import the row a second time.
-            DB::transaction(function () use ($data, $email, $phone, $stage, $startRow, $index) {
+            $contact = DB::transaction(function () use ($data, $email, $phone, $stage, $startRow, $index) {
                 $contact = Contact::create($data);
 
                 // Handle email and phone relations if they are separate tables
@@ -276,7 +276,16 @@ class SyncGoogleSheets extends Command
                 // The stage's rules (WhatsApp / email / SMS) run from the
                 // queue, so the sync is not held up sending them row by row.
                 RunDatasourceStageAutomation::dispatch($contact->id, $stage->id)->afterCommit();
+
+                return $contact;
             });
+
+            // Stage connected to a pipeline stage: the contact becomes a lead there.
+            try {
+                \App\Services\DataSourceLeads::sendToConnectedStage($contact->fresh(), $stage, 'Google Sheet');
+            } catch (\Throwable $e) {
+                \Illuminate\Support\Facades\Log::error("Google Sheet sync: could not send contact {$contact->id} to its connected pipeline stage: " . $e->getMessage());
+            }
 
             $importedCount++;
         }

@@ -122,6 +122,8 @@ class DataSourceTools implements ToolModule
                     ],
                     'meta_detail_key'             => ['type' => ['string', 'null'], 'description' => 'webhook: payload key whose JSON object is kept on the contact as extra details; null turns it off.'],
                     'regenerate_webhook_url'      => ['type' => 'boolean', 'description' => 'webhook: issue a new URL; the old one stops working.'],
+                    'target_pipeline_id'          => ['type' => ['integer', 'null'], 'description' => 'Optional: a sales pipeline (list_pipelines). Every contact this connection brings in becomes a lead in target_stage_id of this pipeline (skipped when its mobile/email is already a lead). null disconnects; left out keeps the stored one.'],
+                    'target_stage_id'             => ['type' => ['integer', 'null'], 'description' => 'The stage of target_pipeline_id new leads are placed in. Required with target_pipeline_id.'],
                 ], ['stage_id', 'connection_type']),
                 'handler'     => fn (User $admin, array $args) => $this->setConnection($admin, $args),
             ],
@@ -350,6 +352,18 @@ class DataSourceTools implements ToolModule
             $payload['column_mapping'] = $this->validMapping($args['column_mapping']);
         }
 
+        // Connected pipeline stage: kept unless sent.
+        $targetPipelineId = array_key_exists('target_pipeline_id', $args) ? $args['target_pipeline_id'] : $stage->target_pipeline_id;
+        $targetStageId = array_key_exists('target_stage_id', $args) ? $args['target_stage_id']
+            : (array_key_exists('target_pipeline_id', $args) ? null : $stage->target_stage_id);
+        if ($targetPipelineId !== null) {
+            if ($targetStageId === null) {
+                throw new McpToolException('target_stage_id is required with target_pipeline_id.');
+            }
+            $payload['target_pipeline_id'] = (int) $targetPipelineId;
+            $payload['target_stage_id'] = (int) $targetStageId;
+        }
+
         $request = Request::create("/datasource/stages/{$stage->id}/connection", 'POST', $payload);
         $this->contacts->runJson($admin, fn () => app(DataSourceController::class)->updateConnection($request, $stage), 'Could not save the connection.');
 
@@ -358,7 +372,7 @@ class DataSourceTools implements ToolModule
 
     private function connectionRow(DataSourceStage $stage): array
     {
-        $stage->loadMissing('source');
+        $stage->loadMissing('source', 'targetPipeline', 'targetStage');
         $key = $stage->google_service_account_json ? json_decode($stage->google_service_account_json, true) : null;
 
         return [
@@ -366,6 +380,12 @@ class DataSourceTools implements ToolModule
             'stage'           => $stage->name,
             'connection_type' => $stage->connection_type,
             'source'          => $stage->source ? ['id' => $stage->source->id, 'name' => $stage->source->name] : null,
+            'target'          => $stage->target_pipeline_id && $stage->targetPipeline && $stage->targetStage ? [
+                'pipeline_id' => $stage->target_pipeline_id,
+                'pipeline'    => $stage->targetPipeline->name,
+                'stage_id'    => $stage->target_stage_id,
+                'stage'       => $stage->targetStage->name,
+            ] : null,
             'google_sheet'    => $stage->connection_type === 'google_sheet' ? [
                 'spreadsheet_id'          => $stage->google_spreadsheet_id,
                 'sheet_name'              => $stage->google_sheet_name,
