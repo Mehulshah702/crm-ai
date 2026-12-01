@@ -116,6 +116,17 @@ class TransactionLogController extends Controller
     private function window(Request $request): array
     {
         $now = now();
+
+        // A calendar date (or date range) wins over the "Last …" period.
+        $dateFrom = $this->parseDate($request->input('date_from'));
+        $dateTo = $this->parseDate($request->input('date_to'));
+        if ($dateFrom || $dateTo) {
+            $from = ($dateFrom ?? $dateTo)->copy()->startOfDay();
+            $to = ($dateTo ?? $dateFrom)->copy()->endOfDay();
+
+            return $to->lt($from) ? [$to->copy()->startOfDay(), $from->copy()->endOfDay()] : [$from, $to];
+        }
+
         $range = (string) $request->input('range', '24h');
         if ($range === 'custom') {
             $from = $this->parseTime($request->input('from')) ?? $now->copy()->subDay();
@@ -144,9 +155,48 @@ class TransactionLogController extends Controller
         }
     }
 
+    private function parseDate($value): ?Carbon
+    {
+        if (! is_string($value) || ! preg_match('/^\d{4}-\d{2}-\d{2}$/', $value)) {
+            return null;
+        }
+        try {
+            return Carbon::createFromFormat('!Y-m-d', $value);
+        } catch (\Throwable) {
+            return null;
+        }
+    }
+
+    /** "HH:MM" (or "HH:MM:SS") → "HH:MM:SS", anything else → null. */
+    private function parseClock($value): ?string
+    {
+        if (! is_string($value) || ! preg_match('/^([01]\d|2[0-3]):([0-5]\d)(?::([0-5]\d))?$/', $value, $m)) {
+            return null;
+        }
+
+        return $m[1].':'.$m[2].':'.($m[3] ?? '00');
+    }
+
     private function filtered(Request $request, Carbon $from, Carbon $to): Builder
     {
         $q = TransactionLog::query()->whereBetween('started_at', [$from->format('Y-m-d H:i:s.v'), $to->format('Y-m-d H:i:s.v')]);
+
+        // Time of day, on every day inside the window (e.g. 10:00–11:30). A range that wraps midnight (22:00–02:00) works too.
+        $timeFrom = $this->parseClock($request->input('time_from'));
+        $timeTo = $this->parseClock($request->input('time_to'));
+        if ($timeTo !== null && strlen((string) $request->input('time_to')) === 5) {
+            $timeTo = substr($timeTo, 0, 5).':59.999';   // "to 11:30" includes the whole of minute 11:30
+        }
+        if ($timeFrom !== null && $timeTo !== null && $timeFrom > $timeTo) {
+            $q->where(fn ($w) => $w->whereTime('started_at', '>=', $timeFrom)->orWhereTime('started_at', '<=', $timeTo));
+        } else {
+            if ($timeFrom !== null) {
+                $q->whereTime('started_at', '>=', $timeFrom);
+            }
+            if ($timeTo !== null) {
+                $q->whereTime('started_at', '<=', $timeTo);
+            }
+        }
 
         $company = $request->input('company_id');
         if ($company === 'none') {

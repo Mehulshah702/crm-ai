@@ -40,7 +40,7 @@
         <div class="card-body">
             <div class="row g-2">
                 <div class="col-6 col-md-2">
-                    <label class="form-label small mb-1">Time</label>
+                    <label class="form-label small mb-1" for="f-range">Period</label>
                     <select name="range" class="form-select form-select-sm" id="f-range">
                         @foreach ($ranges as $r)
                             <option value="{{ $r }}" @selected($f('range', '24h') === $r)>Last {{ $r }}</option>
@@ -55,6 +55,25 @@
                 <div class="col-6 col-md-2 custom-range" style="display:none">
                     <label class="form-label small mb-1">To</label>
                     <input type="datetime-local" name="to" value="{{ $f('to', $to->format('Y-m-d\TH:i')) }}" class="form-control form-control-sm">
+                </div>
+                <div class="col-6 col-md-2">
+                    <label class="form-label small mb-1" for="f-date-from">Date from</label>
+                    <input type="date" name="date_from" id="f-date-from" value="{{ $f('date_from') }}" max="{{ now()->format('Y-m-d') }}" class="form-control form-control-sm date-filter">
+                </div>
+                <div class="col-6 col-md-2">
+                    <label class="form-label small mb-1" for="f-date-to">Date to <span class="text-muted">(optional)</span></label>
+                    <input type="date" name="date_to" id="f-date-to" value="{{ $f('date_to') }}" max="{{ now()->format('Y-m-d') }}" class="form-control form-control-sm date-filter">
+                </div>
+                <div class="col-6 col-md-2">
+                    <label class="form-label small mb-1" for="f-time-from">Time from</label>
+                    <input type="time" name="time_from" id="f-time-from" value="{{ $f('time_from') }}" class="form-control form-control-sm">
+                </div>
+                <div class="col-6 col-md-2">
+                    <label class="form-label small mb-1" for="f-time-to">Time to</label>
+                    <input type="time" name="time_to" id="f-time-to" value="{{ $f('time_to') }}" class="form-control form-control-sm">
+                </div>
+                <div class="col-12 small text-muted mt-0" id="f-date-hint">
+                    A date overrides the period. Time from / to narrows every day in the window to those hours (22:00 → 02:00 crosses midnight).
                 </div>
                 <div class="col-12 col-md-3">
                     <label class="form-label small mb-1">Company</label>
@@ -302,11 +321,15 @@
                     }
                 });
             }
+            var dates = document.querySelectorAll('.date-filter');
             function renderRange() {
-                document.querySelectorAll('.custom-range').forEach(function (el) { el.style.display = range.value === 'custom' ? '' : 'none'; });
+                var byDate = Array.prototype.some.call(dates, function (d) { return d.value !== ''; });
+                range.disabled = byDate;   // a date wins over the period, so the period is not sent
+                document.querySelectorAll('.custom-range').forEach(function (el) { el.style.display = !byDate && range.value === 'custom' ? '' : 'none'; });
             }
             company.addEventListener('change', renderActors);
             range.addEventListener('change', renderRange);
+            dates.forEach(function (d) { d.addEventListener('input', renderRange); d.addEventListener('change', renderRange); });
             renderActors(); renderRange();
         })();
     </script>
