@@ -5,6 +5,7 @@ import express from 'express';
 import { config, mediaDir } from './config.js';
 import { logger } from './logger.js';
 import { getSession, isValidSessionId, listSessions, restoreSessions, stopAll } from './sessions.js';
+import { patchState } from '../scripts/patch-baileys.mjs';
 import { selfTest } from './webhook.js';
 
 const app = express();
@@ -117,6 +118,10 @@ app.get('/media/:id/:file', (req, res) => {
 
 const server = app.listen(config.port, config.host, () => {
   logger.info(`WhatsApp gateway listening on http://${config.host}:${config.port}`);
+  // Which platform Baileys announces to WhatsApp (scripts/patch-baileys.mjs). "web" gets 405 / no QR code.
+  const patch = patchState();
+  if (patch === 'already') logger.info({ platform: 'macOS' }, 'WhatsApp client');
+  else logger.warn({ platform: 'web', patch }, 'WhatsApp client announces web: run "npm run postinstall" in wa-gateway and restart, or numbers may not get a QR code (405)');
   selfTest();
   restoreSessions();
 });
