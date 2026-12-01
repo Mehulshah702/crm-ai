@@ -5952,6 +5952,10 @@
                         (s.calls.last_ai.sentiment ? ' <span class="clc-sent ' + escapeHtml(s.calls.last_ai.sentiment) + '">' + escapeHtml(s.calls.last_ai.sentiment) + '</span>' : '') +
                         '</div><p class="lx-p">' + escapeHtml(s.calls.last_ai.overview) + '</p></div>';
                 }
+                if (s.sms && s.sms.last) {
+                    h += '<div class="lx-card"><div class="lx-card-t"><i class="fi fi-rr-comment-sms"></i> Latest SMS · ' + escapeHtml(s.sms.last.direction === 'received' ? 'from the customer' : 'we sent (' + s.sms.last.by + ')') + ' · ' + escapeHtml(fmtDate(s.sms.last.at, true)) + '</div>' +
+                        '<p class="lx-p">' + escapeHtml(s.sms.last.text) + '</p></div>';
+                }
                 if (s.notes.last) {
                     h += '<div class="lx-card"><div class="lx-card-t"><i class="fi fi-rr-comment-alt"></i> Latest note · ' + escapeHtml(fmtDate(s.notes.last.at, true)) + '</div>' +
                         '<p class="lx-p">' + escapeHtml(s.notes.last.text) + '</p></div>';

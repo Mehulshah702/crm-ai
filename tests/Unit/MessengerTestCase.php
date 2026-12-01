@@ -37,6 +37,12 @@ abstract class MessengerTestCase extends TestCase
     protected function setUp(): void
     {
         parent::setUp();
+        $this->seedCompany();
+    }
+
+    /** The company described above. Its own method so a test that has to restart its transaction can seed again. */
+    protected function seedCompany(): void
+    {
         app(PermissionRegistrar::class)->forgetCachedPermissions();
         Perm::seedDefaults();
         SmsUnread::forget();

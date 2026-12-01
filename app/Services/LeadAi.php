@@ -17,18 +17,19 @@ use Illuminate\Support\Facades\Log;
  * but it never writes to or messages the customer by itself.
  *  - WhatsApp reply automations in AI mode skip the lead (WhatsappReplyAutomationService, SendWhatsappReplyJob);
  *  - Setu AI answers and summarises, but suggests no actions and drafts no replies (App\SetuPro\*);
+ *  - the Messenger tab (SMS through Setu-SMS): the AI draft button is refused and the AI auto-reply skips the lead (App\SetuSms\SmsAiDraft, SmsAutoReply);
  *  - MCP-connected AI agents may read the lead and change it in the CRM, but sending, editing or deleting a
- *    WhatsApp message to it needs text a person dictated (human_confirmed), they cannot delete the lead,
+ *    WhatsApp message (or sending an SMS) to it needs text a person dictated (human_confirmed), they cannot delete the lead,
  *    and they cannot switch AI back on (McpToolRegistry::call, LeadAiTools).
  * Keyword Salesbots and fixed follow-up schedules are not AI and keep running.
  * Every refused AI action is written to the lead's timeline (logBlocked).
  */
 class LeadAi
 {
-    /** MCP tools that send, edit or delete a WhatsApp message to one lead / chat / number. */
+    /** MCP tools that send, edit or delete a WhatsApp message (or send an SMS, send_lead_sms) to one lead / chat / number. */
     public const MCP_MESSAGE_TOOLS = [
         'whatsapp_send_session_reply', 'walite_send_to_lead', 'walite_send_message',
-        'walite_edit_message', 'walite_delete_message',
+        'walite_edit_message', 'walite_delete_message', 'send_lead_sms',
     ];
 
     /** MCP tools that message several leads at once (lead_ids). */
@@ -182,6 +183,7 @@ class LeadAi
         switch ($tool) {
             case 'delete_lead':
             case 'walite_send_to_lead':
+            case 'send_lead_sms':
             case 'whatsapp_send_session_reply':
                 if (! empty($args['lead_id'])) {
                     $ids[] = (int) $args['lead_id'];
