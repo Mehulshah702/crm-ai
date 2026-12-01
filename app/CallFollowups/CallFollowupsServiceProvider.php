@@ -34,7 +34,8 @@ class CallFollowupsServiceProvider extends ServiceProvider
         Route::middleware(['web', 'auth'])->post('call-followup-dial/{followup}', [Http\DialController::class, 'dial'])
             ->whereNumber('followup')->name('callfollowup.dial');
 
-        Route::middleware(['web', 'auth'])->prefix('call-followups')->name('callfollowups.')->group(function () {
+        // Settings → Auto follow-ups is hidden for now (config/features.php); the built-in rules keep running.
+        Route::middleware(['web', 'auth', 'call-followup-pages'])->prefix('call-followups')->name('callfollowups.')->group(function () {
             Route::get('/', [Http\SettingsController::class, 'index'])->name('index');
             Route::post('settings', [Http\SettingsController::class, 'saveSettings'])->name('settings');
             Route::post('rules', [Http\SettingsController::class, 'storeRule'])->name('rules.store');
