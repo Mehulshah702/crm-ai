@@ -7,6 +7,7 @@ import makeWASocket, {
   downloadMediaMessage,
   extractUrlFromText,
   fetchLatestBaileysVersion,
+  fetchLatestWaWebVersion,
   generateMessageIDV2,
   getContentType,
   getUrlInfo,
@@ -70,16 +71,45 @@ const EXT_BY_MIME = {
   'application/pdf': 'pdf',
 };
 
+/*
+ * The WhatsApp Web version the sockets announce. WhatsApp refuses clients that
+ * are too old: the connection closes before it opens, every session loops on
+ * "connecting" and never shows a QR code. So the version comes from WhatsApp
+ * Web itself (falling back to Baileys' GitHub master, then the bundled one),
+ * is refreshed every few hours, and again whenever a connect fails.
+ */
+const VERSION_TTL_MS = 6 * 3600 * 1000;
 let waVersion = null;
+let waVersionAt = 0;
+let waVersionPending = null;
+
+async function fetchVersion() {
+  const web = await fetchLatestWaWebVersion().catch(() => null);
+  if (web?.isLatest && web.version) return web.version;
+  const gh = await fetchLatestBaileysVersion().catch(() => null);
+  return gh?.version; // undefined: Baileys uses its bundled version
+}
+
 async function getVersion() {
-  if (!waVersion) {
-    try {
-      waVersion = (await fetchLatestBaileysVersion()).version;
-    } catch {
-      waVersion = undefined; // fall back to the version bundled with Baileys
-    }
+  if (waVersion && Date.now() - waVersionAt < VERSION_TTL_MS) return waVersion;
+  if (!waVersionPending) {
+    waVersionPending = fetchVersion()
+      .then((v) => {
+        if (v) {
+          if (!waVersion || v.join('.') !== waVersion.join('.')) logger.info({ version: v.join('.') }, 'WhatsApp Web version');
+          waVersion = v;
+          waVersionAt = Date.now();
+        }
+        return waVersion || undefined;
+      })
+      .finally(() => { waVersionPending = null; });
   }
-  return waVersion;
+  return waVersionPending;
+}
+
+/** A connect was refused: look the version up again before the next try. */
+function staleVersion() {
+  waVersionAt = 0;
 }
 
 export const isValidSessionId = (id) => typeof id === 'string' && /^[A-Za-z0-9_-]{1,64}$/.test(id);
@@ -95,6 +125,7 @@ class Session {
     this.qrAttempts = 0;
     this.me = null;
     this.reconnectDelay = 2000;
+    this.lastError = null; // why the last connect attempt closed, for the CRM and the logs
     this.stopped = false;
     this.authDir = path.join(sessionsDir, id);
     this.apiSent = new Map(); // ids of messages sent through the CRM API -> sent time
@@ -110,6 +141,7 @@ class Session {
       pairing_code: this.status === 'qr' && this.pairing ? this.pairing.code : null,
       phone: this.me?.phone || null,
       name: this.me?.name || null,
+      last_error: this.status === 'connected' ? null : this.lastError,
     };
   }
 
@@ -274,14 +306,22 @@ class Session {
       this.pairing = null;
       this.qrAttempts = 0;
       this.reconnectDelay = 2000;
+      this.lastError = null;
       const user = this.sock?.user;
       this.me = { phone: digitsOnly(jidNormalizedUser(user?.id).split('@')[0]), name: user?.name || user?.verifiedName || null };
       this.setStatus('connected');
     }
     if (connection === 'close') {
       const code = lastDisconnect?.error?.output?.statusCode;
+      const wasOpen = this.status === 'connected';
       this.sock = null;
       if (this.stopped) return;
+      this.lastError = { code: code ?? null, message: lastDisconnect?.error?.message || null, at: new Date().toISOString() };
+      // Closed before it ever opened (e.g. 405 for an outdated WhatsApp version): say why, and refresh the version.
+      if (!wasOpen && code !== DisconnectReason.restartRequired) {
+        logger.warn({ session: this.id, code, err: this.lastError.message }, 'connection closed before opening');
+        staleVersion();
+      }
       if (code === DisconnectReason.loggedOut || code === DisconnectReason.forbidden) {
         // The employee removed the device from their phone (or WhatsApp blocked it). Credentials are useless now.
         fs.rmSync(this.authDir, { recursive: true, force: true });
