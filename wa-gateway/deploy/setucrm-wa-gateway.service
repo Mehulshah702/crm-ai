@@ -1,0 +1,24 @@
+# systemd unit (servers with root). Install:
+#   sudo cp deploy/setucrm-wa-gateway.service /etc/systemd/system/
+#   edit User=, WorkingDirectory= and the node path below
+#   sudo systemctl daemon-reload && sudo systemctl enable --now setucrm-wa-gateway
+#   journalctl -u setucrm-wa-gateway -f
+[Unit]
+Description=SetuCRM WhatsApp Lite gateway
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=simple
+User=setucrm
+WorkingDirectory=/var/www/setucrm/wa-gateway
+ExecStart=/usr/bin/node src/index.js
+Restart=always
+RestartSec=3
+KillSignal=SIGTERM
+TimeoutStopSec=15
+Environment=NODE_ENV=production
+LimitNOFILE=65536
+
+[Install]
+WantedBy=multi-user.target
