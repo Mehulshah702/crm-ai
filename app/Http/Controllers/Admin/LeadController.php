@@ -96,6 +96,10 @@ class LeadController extends Controller
      */
     private function completeFollowupsForClosedLead(Lead $lead): void
     {
+        // Follow-ups are managed by the AI only for now (config/features.php → FOLLOWUPS_AI_ONLY).
+        if (! \App\Support\AiContext::followupChangesAllowed()) {
+            return;
+        }
         Followup::where('lead_id', $lead->id)
             ->whereIn('status', ['pending', 'in_progress', 'missed'])
             ->update([

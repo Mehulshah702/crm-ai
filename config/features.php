@@ -17,4 +17,46 @@ return [
 
     'call_followup_pages' => (bool) env('CALL_FOLLOWUP_PAGES', false),
 
+    /*
+    |--------------------------------------------------------------------------
+    | Automatic follow-ups
+    |--------------------------------------------------------------------------
+    |
+    | Off for now: follow-ups are added by the AI (MCP connector) only. When
+    | off, nothing books follow-ups on its own:
+    |  - the Auto follow-up rules engine (new lead, stage, assigned, idle,
+    |    not-answered retry, backfill sweeps),
+    |  - the stage follow-up templates ("Default follow-ups", call and
+    |    WhatsApp) on a stage change, when a template is set on a stage, and
+    |    when a paused pipeline resumes.
+    | Set AUTO_FOLLOWUPS=true in .env (then `php artisan config:clear`) to
+    | switch them back on.
+    |
+    */
+
+    'auto_followups' => (bool) env('AUTO_FOLLOWUPS', false),
+
+    /*
+    |--------------------------------------------------------------------------
+    | Follow-ups: AI only
+    |--------------------------------------------------------------------------
+    |
+    | On for now: follow-ups are created and changed automatically only by
+    | the AI (MCP tool calls; see App\Support\AiContext).
+    | People can still complete, reschedule, delete or change the channel of
+    | a follow-up with the lead panel's buttons, a stage change still
+    | cancels the lead's open follow-ups, and a connected call still
+    | completes today's call follow-up. Blocked while on:
+    |  - the nightly job re-booking a missed follow-up for today (it still
+    |    marks overdue ones as missed),
+    |  - a person closing a lead (won / lost) completing its follow-ups,
+    |  - removing a stage template deleting its follow-ups,
+    |  - follow-ups sent in from the Telecaller app.
+    | Set FOLLOWUPS_AI_ONLY=false in .env (then `php artisan config:clear`)
+    | to give these back.
+    |
+    */
+
+    'followups_ai_only' => (bool) env('FOLLOWUPS_AI_ONLY', true),
+
 ];

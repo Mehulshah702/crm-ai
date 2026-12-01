@@ -67,6 +67,12 @@ class ProcessFollowupStatuses implements ShouldQueue
                     $followup->update(['status' => 'missed']);
                     $missedCount++;
 
+                    // Follow-ups are added by the AI only for now: a missed one is not re-booked
+                    // for today (config/features.php → FOLLOWUPS_AI_ONLY).
+                    if (! \App\Support\AiContext::followupChangesAllowed()) {
+                        continue;
+                    }
+
                     // Reschedule for "today" (the current day processing) instead of tomorrow
                     $nextDate = $today->copy()->setTimeFromTimeString(
                         Carbon::parse($followup->followup_date)->format('H:i:s')

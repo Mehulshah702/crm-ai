@@ -393,6 +393,10 @@ class Receiver
     /** The lead's next follow-up date in Telecaller as one follow-up; cleared date → cancelled. */
     private function leadFollowUp(Lead $lead, array $l, ?User $owner): void
     {
+        // Follow-ups are managed by the AI only for now (config/features.php → FOLLOWUPS_AI_ONLY).
+        if (! \App\Support\AiContext::followupChangesAllowed()) {
+            return;
+        }
         $due = $this->time($l['next_follow_up_at'] ?? null);
         $link = TelecallerLink::lookup('lead_followup', $l['id']);
         $followup = $link?->followup_id ? Followup::find($link->followup_id) : null;
@@ -471,6 +475,10 @@ class Receiver
         $t = $data['task'] ?? null;
         if (! is_array($t) || empty($t['id'])) {
             throw new Refusal('The event has no scheduled call.');
+        }
+        // Follow-ups are managed by the AI only for now (config/features.php → FOLLOWUPS_AI_ONLY).
+        if (! \App\Support\AiContext::followupChangesAllowed()) {
+            return $this->ignored('Scheduled call #'.$t['id'].' ignored: follow-ups are managed by AI only in SetuCRM for now.');
         }
         // A call follow-up that SetuCRM sent to Telecaller (app/CallFollowups): a change made there to it,
         // not a new scheduled call.
