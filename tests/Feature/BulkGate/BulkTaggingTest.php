@@ -93,13 +93,14 @@ class BulkTaggingTest extends TestCase
 
     public function test_without_the_setting_every_delivery_stays_on_the_normal_queue(): void
     {
+        // Every lane switched off in .env (WEBHOOKS_BULK_QUEUE= etc.): everything on the normal queue, as before lanes.
+        config(['bulkgate.webhooks_bulk_queue' => null, 'webhooks.live_queue' => null, 'webhooks.low_queue' => null]);
         $this->endpoint();
         Origin::runBatch('import', fn () => $this->lead('Bulk'));
         $this->lead('Live');
 
         Queue::assertPushedOn('webhooks', SendWebhookJob::class);
         Queue::assertNotPushed(SendWebhookJob::class, fn ($job, $queue) => $queue !== 'webhooks');
-        $this->assertSame(0, (int) config('queue.scheduled_workers.webhooks-bulk.processes'), 'no extra worker');
     }
 
     public function test_with_the_setting_bulk_deliveries_go_to_their_own_queue_and_payloads_do_not_change(): void
@@ -126,7 +127,8 @@ class BulkTaggingTest extends TestCase
 
             return true;
         });
-        $this->assertSame(['webhooks', 'webhooks', 'webhooks-bulk', 'webhooks-bulk'], collect($queues)->values()->sort()->values()->all());
+        // Live: contact.created on the normal queue, lead.created on the live lane; bulk: both on the bulk queue.
+        $this->assertSame(['webhooks', 'webhooks-bulk', 'webhooks-bulk', 'webhooks-live'], collect($queues)->values()->sort()->values()->all());
 
         // The body a receiver gets is exactly the v1 envelope: no origin, no batch.
         $payload = $bulk->first()->payload;

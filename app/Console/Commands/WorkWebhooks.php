@@ -27,19 +27,27 @@ class WorkWebhooks extends Command
             ->where('last_attempt_at', '<', now()->subMinutes(5))
             ->update(['status' => WebhookDelivery::RETRYING, 'next_attempt_at' => now()]);
 
-        $due = WebhookDelivery::query()
+        $hasBulk = \Illuminate\Support\Facades\Schema::hasColumn('webhook_deliveries', 'bulk_batch_id');
+        $dueQuery = fn () => WebhookDelivery::query()
             ->where(function ($q) {
                 $q->where(fn ($q) => $q->where('status', WebhookDelivery::RETRYING)->where('next_attempt_at', '<=', now()))
                   // queued but never picked up (job lost before it reached the queue)
                     ->orWhere(fn ($q) => $q->where('status', WebhookDelivery::PENDING)->where('created_at', '<', now()->subMinutes(5)));
             })
             ->orderBy('id')
-            ->limit($limit)
-            ->get(\Illuminate\Support\Facades\Schema::hasColumn('webhook_deliveries', 'bulk_batch_id') ? ['id', 'bulk_batch_id'] : ['id']);
+            ->limit($limit);
+        $columns = $hasBulk ? ['id', 'event', 'bulk_batch_id'] : ['id', 'event'];
+
+        // Live events first, so thousands of due low / bulk retries never push one past the limit.
+        $live = $dueQuery()->whereIn('event', (array) config('webhooks.live_events', []))
+            ->when($hasBulk, fn ($q) => $q->whereNull('bulk_batch_id'))
+            ->get($columns);
+        $due = $live->concat($dueQuery()->whereNotIn('id', $live->pluck('id'))->limit(max(0, $limit - $live->count()))->get($columns));
 
         foreach ($due as $row) {
-            // Bulk deliveries retry on the bulk queue too (WEBHOOKS_BULK_QUEUE), when it is set.
-            SendWebhookJob::dispatch($row->id)->onQueue(WebhookDispatcher::queueFor($row->bulk_batch_id ?? null));
+            // Retries go back to the delivery's own lane (live / low / bulk / normal), so a live
+            // event that is retried never queues behind a flood either.
+            SendWebhookJob::dispatch($row->id)->onQueue(WebhookDispatcher::queueFor((string) $row->event, $row->bulk_batch_id ?? null));
         }
 
         if ($stuck || $due->isNotEmpty()) {

@@ -149,7 +149,7 @@ class WebhookDispatcher
                     'status' => WebhookDelivery::PENDING,
                 ] + $tags);
 
-                SendWebhookJob::dispatch($delivery->id)->onQueue(self::queueFor($origin['bulk_batch_id'] ?? null));
+                SendWebhookJob::dispatch($delivery->id)->onQueue(self::queueFor($event, $origin['bulk_batch_id'] ?? null));
             }
         } catch (\Throwable $e) {
             // Rows already written are picked up by webhooks:work.
@@ -158,15 +158,13 @@ class WebhookDispatcher
     }
 
     /**
-     * The queue for a delivery: bulk ones (an import, a telecaller catch-up, a sheet sync,
-     * a bulk action) go to WEBHOOKS_BULK_QUEUE when it is set, so live events never wait
-     * behind them. Unset (the default): everything uses the normal webhooks queue.
+     * The queue for a delivery (WebhookLanes): bulk ones (an import, a telecaller catch-up, a sheet
+     * sync, a bulk action, the nightly follow-up job) > live WhatsApp events and lead.created > low
+     * (follow-ups, notes) > normal. A lane with no queue set uses the normal webhooks queue.
      */
-    public static function queueFor(?string $bulkBatchId): string
+    public static function queueFor(string $event, ?string $bulkBatchId = null): string
     {
-        $bulkQueue = config('bulkgate.webhooks_bulk_queue');
-
-        return ($bulkBatchId !== null && $bulkQueue) ? (string) $bulkQueue : (string) config('webhooks.queue');
+        return WebhookLanes::queueFor($event, $bulkBatchId);
     }
 
     private static function hasV2Columns(): bool

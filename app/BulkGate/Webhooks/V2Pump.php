@@ -6,6 +6,7 @@ use App\BulkGate\Webhooks\Jobs\SendWebhookV2Job;
 use App\BulkGate\Webhooks\Models\V2Item;
 use App\BulkGate\Webhooks\Models\V2Send;
 use App\Models\WebhookEndpoint;
+use App\Services\Webhooks\WebhookLanes;
 use Illuminate\Support\Collection;
 use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\DB;
@@ -23,6 +24,10 @@ use Illuminate\Support\Str;
  * An endpoint has at most bulkgate.webhooks_v2.endpoint_inflight sends open at once, and
  * an item never goes out while an earlier item of the same lead is still in flight for that
  * endpoint (events of one lead arrive in order).
+ *
+ * Lanes (App\Services\Webhooks\WebhookLanes), as for legacy webhooks: an endpoint's live items
+ * (WhatsApp messages, lead.created) go out ahead of its follow-up / bulk backlog, and each send is
+ * queued on its lane's queue ("webhooks-v2-live", "webhooks-v2", "-low", "-bulk").
  */
 class V2Pump
 {
@@ -47,7 +52,7 @@ class V2Pump
                     break 2;
                 }
                 if ($send = $this->nextSend($companyId)) {
-                    SendWebhookV2Job::dispatch($send->id)->onQueue(config('bulkgate.webhooks_v2.queue', 'webhooks-v2'));
+                    SendWebhookV2Job::dispatch($send->id)->onQueue(self::queueFor($send->id));
                     $served[$companyId] = microtime(true);
                     $sends++;
                     $progress = true;
@@ -96,8 +101,22 @@ class V2Pump
         $max = $batch ? max(1, min(50, (int) $endpoint->batch_max)) : 1;
         $busyLeads = V2Item::query()->where('endpoint_id', $endpoint->id)->where('status', V2Item::IN_FLIGHT)
             ->distinct()->pluck('lead_key')->flip();
-        $pending = V2Item::query()->where('endpoint_id', $endpoint->id)->where('status', V2Item::PENDING)
-            ->orderBy('id')->limit($batch ? 500 : 200)->get(['id', 'lead_key', 'change_event_id', 'created_at']);
+        $columns = ['webhook_v2_items.id', 'webhook_v2_items.lead_key', 'webhook_v2_items.change_event_id', 'webhook_v2_items.created_at',
+            'change_events.event_type', 'change_events.bulk_batch_id'];
+        $pendingQuery = fn () => V2Item::query()->where('webhook_v2_items.endpoint_id', $endpoint->id)
+            ->where('webhook_v2_items.status', V2Item::PENDING)
+            ->leftJoin('change_events', 'change_events.id', '=', 'webhook_v2_items.change_event_id')
+            ->orderBy('webhook_v2_items.id');
+        $pending = $pendingQuery()->limit($batch ? 500 : 200)->get($columns);
+        // Live items further back than the window above (behind a flood of follow-up events) are looked at too,
+        // together with the earlier pending items of their leads, which must still go first.
+        $liveKeys = $pendingQuery()->whereIn('change_events.event_type', (array) config('webhooks.live_events', []))
+            ->whereNull('change_events.bulk_batch_id')->whereNotIn('webhook_v2_items.id', $pending->pluck('id'))
+            ->limit(50)->pluck('webhook_v2_items.lead_key')->unique()->values();
+        if ($liveKeys->isNotEmpty()) {
+            $pending = $pending->concat($pendingQuery()->whereIn('webhook_v2_items.lead_key', $liveKeys)->limit(500)->get($columns))
+                ->unique('id')->sortBy('id')->values();
+        }
 
         if ($pending->isEmpty()) {
             return collect();
@@ -110,8 +129,35 @@ class V2Pump
             }
         }
 
-        // Items of a lead with an event still in flight wait (and so do that lead's later items).
-        return $pending->reject(fn ($i) => $busyLeads->has($i->lead_key))->take($max)->values();
+        // Items of a lead with an event still in flight wait (and so do that lead's later items). A lead's own
+        // items always go in order; the leads take turns by their most urgent pending item (live before normal
+        // before low before bulk), then by their oldest one.
+        $rank = fn ($i) => array_search(WebhookLanes::laneFor($i->event_type, $i->bulk_batch_id), WebhookLanes::ORDER, true);
+        $leads = $pending->reject(fn ($i) => $busyLeads->has($i->lead_key))->groupBy('lead_key')
+            ->sortBy([fn ($a, $b) => $a->min($rank) <=> $b->min($rank), fn ($a, $b) => $a->first()->id <=> $b->first()->id]);
+
+        $out = collect();
+        foreach ($leads as $items) {
+            foreach ($items as $item) {
+                if ($out->count() >= $max) {
+                    break 2;
+                }
+                $out->push($item);
+            }
+        }
+
+        return $out;
+    }
+
+    /** The queue of a v2 send: the lane of its event(s) (WebhookLanes). */
+    public static function queueFor(int $sendId): string
+    {
+        $items = V2Item::query()->where('webhook_v2_items.send_id', $sendId)
+            ->leftJoin('change_events', 'change_events.id', '=', 'webhook_v2_items.change_event_id')
+            ->get(['change_events.event_type', 'change_events.bulk_batch_id'])
+            ->map(fn ($r) => ['event' => $r->event_type, 'bulk_batch_id' => $r->bulk_batch_id]);
+
+        return WebhookLanes::v2Queue(WebhookLanes::laneForMany($items));
     }
 
     private function claim(WebhookEndpoint $endpoint, Collection $items): ?V2Send
@@ -148,7 +194,7 @@ class V2Pump
         foreach ($due as $id) {
             // Back to "pending" (queued) so the next tick does not queue it again.
             V2Send::query()->whereKey($id)->update(['status' => V2Send::PENDING, 'next_attempt_at' => null, 'updated_at' => now()]);
-            SendWebhookV2Job::dispatch($id)->onQueue(config('bulkgate.webhooks_v2.queue', 'webhooks-v2'));
+            SendWebhookV2Job::dispatch($id)->onQueue(self::queueFor((int) $id));
         }
 
         return $due->count();

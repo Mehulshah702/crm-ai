@@ -9,6 +9,39 @@ return [
     // slow customer URL never delays stage-rule WhatsApp / email / SMS.
     'queue' => env('WEBHOOKS_QUEUE', 'webhooks'),
 
+    // Lanes (App\Services\Webhooks\WebhookLanes). Each delivery goes to a queue chosen by its
+    // event, so a flood of one kind (18,000 followup.missed at midnight, a telecaller sync) can
+    // never hold up live WhatsApp events. Order: bulk (any delivery with a bulk_batch_id, see
+    // bulkgate.webhooks_bulk_queue) > live > low > normal ('queue' above). A lane whose queue is
+    // set empty in .env falls back to the normal queue (the behaviour before lanes).
+    'live_queue' => env('WEBHOOKS_LIVE_QUEUE', 'webhooks-live') ?: null,
+    'low_queue' => env('WEBHOOKS_LOW_QUEUE', 'webhooks-low') ?: null,
+
+    // Events of the live lane: what a chat bot waits on. Override with a CSV in WEBHOOKS_LIVE_EVENTS.
+    'live_events' => env('WEBHOOKS_LIVE_EVENTS')
+        ? array_values(array_filter(array_map('trim', explode(',', (string) env('WEBHOOKS_LIVE_EVENTS')))))
+        : [
+            'walite.message.received', 'walite.message.sent', 'walite.message.edited', 'walite.message.deleted',
+            'walite.group.message.received', 'walite.group.message.sent', 'walite.group.message.edited', 'walite.group.message.deleted',
+            'whatsapp.message.received', 'whatsapp.message.sent',
+            'lead.created',
+        ],
+
+    // Events of the low lane: nobody waits on them second by second, and they come in floods.
+    // Override with a CSV in WEBHOOKS_LOW_EVENTS.
+    'low_events' => env('WEBHOOKS_LOW_EVENTS')
+        ? array_values(array_filter(array_map('trim', explode(',', (string) env('WEBHOOKS_LOW_EVENTS')))))
+        : ['followup.missed', 'followup.created', 'followup.completed', 'followup.updated', 'note.created'],
+
+    // webhooks:lag (every minute) warns when the oldest waiting delivery of a lane is older than this
+    // (seconds). Shown on Super admin → Delivery health and in ops:delivery-health alerts.
+    'lag_alert_seconds' => [
+        'live' => (int) env('WEBHOOKS_LAG_LIVE_SECONDS', 120),
+        'normal' => (int) env('WEBHOOKS_LAG_NORMAL_SECONDS', 900),
+        'low' => (int) env('WEBHOOKS_LAG_LOW_SECONDS', 7200),
+        'bulk' => (int) env('WEBHOOKS_LAG_BULK_SECONDS', 7200),
+    ],
+
     // Seconds to wait for the customer's server.
     'timeout' => (int) env('WEBHOOKS_TIMEOUT', 10),
     'connect_timeout' => 5,

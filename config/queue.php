@@ -1,5 +1,12 @@
 <?php
 
+// Webhook lane queues (config/webhooks.php). An empty lane falls back to the normal queue.
+$webhookNormal = env('WEBHOOKS_QUEUE', 'webhooks') ?: 'webhooks';
+$webhookLive = env('WEBHOOKS_LIVE_QUEUE', 'webhooks-live') ?: $webhookNormal;
+$webhookLow = env('WEBHOOKS_LOW_QUEUE', 'webhooks-low') ?: $webhookNormal;
+$webhookBulk = env('WEBHOOKS_BULK_QUEUE', 'webhooks-bulk') ?: $webhookNormal;
+$v2 = env('WEBHOOKS_V2_QUEUE', 'webhooks-v2') ?: 'webhooks-v2';
+
 return [
 
     /*
@@ -41,27 +48,52 @@ return [
             'queues' => 'automation,default',
             'processes' => (int) env('QUEUE_AUTOMATION_WORKERS', 2),
         ],
-        // Outgoing webhooks, on a worker of their own so a slow customer URL
+        // Outgoing webhooks, on workers of their own so a slow customer URL
         // (up to config('webhooks.timeout') seconds) never holds up the
-        // stage-rule WhatsApp / email / SMS above.
+        // stage-rule WhatsApp / email / SMS above. Four lanes (config/webhooks.php,
+        // App\Services\Webhooks\WebhookLanes): live WhatsApp events have workers that
+        // take nothing else, the normal workers take live jobs first, and the low
+        // (follow-ups, notes) and bulk lanes have workers of their own, so a live
+        // event never waits behind a low or bulk job.
+        'webhooks-live' => [
+            'queues' => $webhookLive,
+            'processes' => (int) env('QUEUE_WEBHOOK_LIVE_WORKERS', 2),
+        ],
         'webhooks' => [
-            'queues' => 'webhooks',
-            'processes' => (int) env('QUEUE_WEBHOOK_WORKERS', 1),
+            'queues' => implode(',', array_unique([$webhookLive, $webhookNormal])),
+            'processes' => (int) env('QUEUE_WEBHOOK_WORKERS', 2),
+        ],
+        'webhooks-low' => [
+            'queues' => $webhookLow,
+            'processes' => $webhookLow !== $webhookNormal ? (int) env('QUEUE_WEBHOOK_LOW_WORKERS', 1) : 0,
         ],
         'bulk' => [
             'queues' => 'bulk,automation,default',
             'processes' => (int) env('QUEUE_BULK_WORKERS', 1),
         ],
-        // Bulk gate: webhooks made by imports / syncs / bulk actions, kept apart from live
-        // ones. Only runs when WEBHOOKS_BULK_QUEUE is set.
-        // Bulk gate: webhooks v2 sends (fairly scheduled by webhooks:v2-pump). Only with WEBHOOKS_V2_ENABLED.
+        // Bulk gate: webhooks made by imports / syncs / bulk actions / the nightly follow-up job,
+        // kept apart from live ones. On by default (WEBHOOKS_BULK_QUEUE=webhooks-bulk).
+        'webhooks-bulk' => [
+            'queues' => $webhookBulk,
+            'processes' => $webhookBulk !== $webhookNormal ? (int) env('QUEUE_WEBHOOK_BULK_WORKERS', 1) : 0,
+        ],
+        // Bulk gate: webhooks v2 sends (fairly scheduled by webhooks:v2-pump), in the same lanes
+        // ("<WEBHOOKS_V2_QUEUE>-live", "-low", "-bulk"). Only with WEBHOOKS_V2_ENABLED.
+        'webhooks-v2-live' => [
+            'queues' => $v2.'-live',
+            'processes' => env('WEBHOOKS_V2_ENABLED') ? (int) env('QUEUE_WEBHOOK_V2_LIVE_WORKERS', 1) : 0,
+        ],
         'webhooks-v2' => [
-            'queues' => env('WEBHOOKS_V2_QUEUE', 'webhooks-v2'),
+            'queues' => $v2.'-live,'.$v2,
             'processes' => env('WEBHOOKS_V2_ENABLED') ? (int) env('QUEUE_WEBHOOK_V2_WORKERS', 2) : 0,
         ],
-        'webhooks-bulk' => [
-            'queues' => env('WEBHOOKS_BULK_QUEUE') ?: 'webhooks-bulk',
-            'processes' => env('WEBHOOKS_BULK_QUEUE') ? (int) env('QUEUE_WEBHOOK_BULK_WORKERS', 1) : 0,
+        'webhooks-v2-low' => [
+            'queues' => $v2.'-low',
+            'processes' => env('WEBHOOKS_V2_ENABLED') ? (int) env('QUEUE_WEBHOOK_V2_LOW_WORKERS', 1) : 0,
+        ],
+        'webhooks-v2-bulk' => [
+            'queues' => $v2.'-bulk',
+            'processes' => env('WEBHOOKS_V2_ENABLED') ? (int) env('QUEUE_WEBHOOK_V2_BULK_WORKERS', 1) : 0,
         ],
     ],
 
