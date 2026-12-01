@@ -15,6 +15,7 @@ class CallFollowupSetting extends Model
         'admin_id', 'hours_start', 'hours_end', 'work_days',
         'assign_enabled', 'use_history', 'history_days', 'move_lead', 'rep_cap',
         'weights', 'away_user_ids', 'per_run_cap',
+        'builtin_new_lead_call', 'builtin_new_lead_whatsapp', 'builtin_call_not_answered_retry',
     ];
 
     protected $casts = [
@@ -24,6 +25,9 @@ class CallFollowupSetting extends Model
         'move_lead' => 'boolean',
         'weights' => 'array',
         'away_user_ids' => 'array',
+        'builtin_new_lead_call' => 'boolean',
+        'builtin_new_lead_whatsapp' => 'boolean',
+        'builtin_call_not_answered_retry' => 'boolean',
     ];
 
     /** The company's settings, created with the defaults on first use. */

@@ -10,9 +10,27 @@ calling hours, assignment, the Telecaller switch, pinned customers and the log o
 
 The rules are **built in**. The system writes them for every company (`Services\BuiltInRules`, rows marked `is_system`)
 and nobody has to: `followups:plan` makes sure every company has them **every minute**, so a company created tomorrow has
-them tomorrow. They cannot be created, edited, paused or deleted on the page (403), and there is no tool for them in the
-MCP server. The code that let a person write rules is kept, switched off, until it is removed on purpose
-(`SettingsController::ruleData()`, `resources/views/callfollowups/rule-form.blade.php`).
+them tomorrow. They cannot be created, edited or deleted on the page (403). The code that let a person write rules is kept,
+switched off, until it is removed on purpose (`SettingsController::ruleData()`, `resources/views/callfollowups/rule-form.blade.php`).
+
+### Per-company switches (OFF by default)
+
+Each built-in rule only books anything while the company has switched it on. The switches are columns of
+`call_followup_settings`, all **off** by default (migration `2026_12_01_200000_…` also paused every built-in rule row
+that was already written):
+
+| Setting | Rule |
+|---|---|
+| `builtin_new_lead_whatsapp` | Built-in: new lead - WhatsApp |
+| `builtin_new_lead_call` | Built-in: new lead - call |
+| `builtin_call_not_answered_retry` | Built-in: call not answered - retry |
+
+MCP tools: `get_builtin_followup_rules` and `update_builtin_followup_rules(admin_email, builtin_new_lead_whatsapp?,
+builtin_new_lead_call?, builtin_call_not_answered_retry?)`. The rule rows are still written for every company; their
+`is_active` follows the switch (`BuiltInRules::ensureAll`, every minute) and the Planner checks the switch again before it books
+anything (`BuiltInRules::allows`). Switching a rule off stops new bookings; follow-ups it already booked stay. Switching one on
+works from that moment (`activated_at`), and older open leads are caught up gradually. Manual follow-ups and rules written by hand
+are never touched by the switches.
 
 | Built-in rule | Does |
 |---|---|
@@ -146,9 +164,10 @@ pushed straight back.
 * Tests: `tests/Feature/CallFollowupsTest.php`. The migrations do not run on sqlite, so use a MySQL database of its
   own (never the working one, `RefreshDatabase` wipes it):
   `DB_CONNECTION=mysql DB_DATABASE=setucrm_test php vendor/bin/phpunit --filter CallFollowupsTest`.
-* Kill switch: the built-in rules cannot be paused on the page, on purpose. To stop the engine in an emergency, switch them off in the
-  database (`UPDATE call_followup_rules SET is_active = 0 WHERE is_system = 1;`, one company: add `AND admin_id = N`). Writing the
-  rules only ever adds missing ones, so nothing switches them back on. The Telecaller option (Show call follow-ups in the Telecaller app)
+* Kill switch: per company, `update_builtin_followup_rules` with the three switches false (or
+  `UPDATE call_followup_settings SET builtin_new_lead_call = 0, builtin_new_lead_whatsapp = 0, builtin_call_not_answered_retry = 0`).
+  Do not set `call_followup_rules.is_active` by hand: it is brought back in step with the switches every minute. For everything at
+  once, `AUTO_FOLLOWUPS=false`. The Telecaller option (Show call follow-ups in the Telecaller app)
   stops only the push to the app. Nothing is deleted either way.
 
 ## Call from my phone

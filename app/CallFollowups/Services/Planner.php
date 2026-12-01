@@ -109,7 +109,7 @@ class Planner
         $rules = CallFollowupRule::active()->where('admin_id', $lead->admin_id)->forTrigger(CallFollowupRule::NOT_ANSWERED)
             ->where('channel', CallFollowupRule::CALL)->orderBy('id')->get();
         foreach ($rules as $rule) {
-            if (! $rule->matches($lead)) {
+            if (! $rule->matches($lead) || ! BuiltInRules::allows($rule)) {
                 continue;
             }
             $key = ($rule->dry_run ? 'dry:' : '').'missed:'.$history->id;
@@ -365,6 +365,10 @@ class Planner
             return null;
         }
         $settings = CallFollowupSetting::forAdmin((int) $lead->admin_id);
+        // A built-in rule only works while the company has switched it on (BuiltInRules::SETTINGS, off by default).
+        if (! BuiltInRules::allows($rule, $settings)) {
+            return null;
+        }
         $type = $rule->type();                         // "call" or "whatsapp": every guard below is per channel
         $label = $type === CallFollowupRule::WHATSAPP ? 'WhatsApp' : 'call';
 
