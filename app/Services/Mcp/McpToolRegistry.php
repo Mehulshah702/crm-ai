@@ -906,7 +906,13 @@ class McpToolRegistry
         ];
     }
 
+    /** Every AI tool call runs inside AiContext, so the code it reaches knows the AI is acting. */
     public function call(string $name, array $args, ?User $admin, bool $isMaster = false): array
+    {
+        return \App\Support\AiContext::run(fn () => $this->dispatchTool($name, $args, $admin, $isMaster));
+    }
+
+    private function dispatchTool(string $name, array $args, ?User $admin, bool $isMaster = false): array
     {
         if ($isMaster) {
             if ($name === 'list_admins') {
