@@ -229,6 +229,22 @@ class AccountController extends Controller
         }
     }
 
+    /**
+     * Reconnect: a fresh connection for this number, keeping its login (no QR scan). For a number that shows
+     * "Connected" but no new messages come in. Messages missed meanwhile are fetched again by WhatsApp.
+     */
+    public function reconnect(WaLiteAccount $account, GatewayClient $gateway)
+    {
+        Access::abortUnlessAccount($account);
+        try {
+            $this->sync($account, $gateway->restart($account));
+        } catch (\Throwable $e) {
+            return back()->with('error', 'Could not reconnect: '.$e->getMessage());
+        }
+
+        return back()->with('success', 'Reconnecting "'.$account->name.'". New messages come in again within a minute; messages missed meanwhile are fetched too. No QR scan needed.');
+    }
+
     public function logout(WaLiteAccount $account, GatewayClient $gateway)
     {
         Access::abortUnlessAccount($account);
