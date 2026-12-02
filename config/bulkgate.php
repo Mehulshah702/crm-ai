@@ -35,6 +35,17 @@ return [
     // WEBHOOKS_BULK_QUEUE= (empty) to send them to the normal queue as before.
     'webhooks_bulk_queue' => env('WEBHOOKS_BULK_QUEUE', 'webhooks-bulk') ?: null,
 
+    // Safety net (App\BulkGate\Burst): more than max_per_min events of one NON-live type for one company within a
+    // minute, outside any bulk batch, and the rest of that minute's go to the bulk lane (rolling batch, logged).
+    // 0 = off.
+    'burst' => [
+        'max_per_min' => (int) env('BULKGATE_BURST_MAX_PER_MIN', 60),
+    ],
+
+    // Scheduled runs that are usually small but can be big: after this many events in one run, the rest of the
+    // run is one bulk batch (followups:plan, telecaller:sync-followups).
+    'run_bulk_after' => (int) env('BULKGATE_RUN_BULK_AFTER', 20),
+
     // API / MCP rate limiting: off | observe (headers + counting, never refuses) | enforce (429).
     'rate_limit' => [
         'mode' => env('RATE_LIMIT_MODE', 'off'),

@@ -52,7 +52,7 @@ class ChangeLog
         }
 
         try {
-            $ctx = Origin::current();
+            $ctx = \App\BulkGate\Burst::contextFor($companyId, $type, 'v2');   // bulk context, or the burst guard's
             $now = now();
             $id = (int) DB::table('change_events')->insertGetId([
                 'event_uuid' => (string) Str::uuid(),

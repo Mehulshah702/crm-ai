@@ -89,7 +89,8 @@ class OriginTest extends TestCase
 
     public function test_the_origin_lists_match_the_change_events_enum(): void
     {
-        $this->assertSame(['user', 'api', 'mcp', 'import', 'telecaller_sync', 'sheet_sync', 'bulk_action', 'system'], Origin::ALL);
+        // walite_sync is added to the change_events.origin enum by 2026_12_03_100000_add_walite_catchup.
+        $this->assertSame(['user', 'api', 'mcp', 'import', 'telecaller_sync', 'sheet_sync', 'bulk_action', 'system', 'walite_sync'], Origin::ALL);
         $this->assertSame([], array_diff(Origin::BULK_ORIGINS, Origin::ALL));
     }
 }

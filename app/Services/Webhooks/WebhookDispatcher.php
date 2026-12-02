@@ -53,7 +53,9 @@ class WebhookDispatcher
             // Written only once the surrounding transaction commits, so a
             // rolled-back lead never reaches anyone. Outside a transaction
             // this runs straight away.
-            $origin = Origin::current();   // taken now: the commit may run outside the bulk context
+            // Taken now (the commit may run outside the bulk context). Burst: a run past its limit, or a flood nobody
+            // tagged, is put in the bulk lane here (App\BulkGate\Burst).
+            $origin = \App\BulkGate\Burst::contextFor($adminId, $event, 'v1');
             DB::afterCommit(function () use ($endpointIds, $adminId, $event, $envelope, $subjectType, $subjectId, $origin) {
                 $this->createDeliveries($endpointIds, $adminId, $event, $envelope, $subjectType, $subjectId, $origin);
             });
@@ -95,7 +97,7 @@ class WebhookDispatcher
 
             $envelope = WebhookPayload::envelope($adminId, $event, $data instanceof \Closure ? $data() : $data);
 
-            $origin = Origin::current();
+            $origin = \App\BulkGate\Burst::contextFor($adminId, $event, 'v1');
             DB::afterCommit(function () use ($endpointIds, $adminId, $event, $envelope, $origin) {
                 $this->createDeliveries($endpointIds, $adminId, $event, $envelope, null, null, $origin);
             });
