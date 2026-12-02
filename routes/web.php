@@ -128,8 +128,18 @@ Route::middleware(['auth', 'admin'])->name('admin.')->group(function () {
     // Lead ids with an unread WhatsApp reply — polled by the pipeline board to
     // live-highlight cards without a page reload.
     Route::get('/notifications/whatsapp-unread-leads', [NotificationController::class, 'whatsappUnreadLeads'])->name('notifications.wa_unread_leads');
+    // ...and the same for the Messenger (SMS) tab's unread replies
+    Route::get('/notifications/sms-unread-leads', [NotificationController::class, 'smsUnreadLeads'])->name('notifications.sms_unread_leads');
     Route::post('/notifications/{notification}/read', [NotificationController::class, 'markRead'])->name('notifications.read');
     Route::post('/notifications/read-all', [NotificationController::class, 'markAllRead'])->name('notifications.read_all');
+
+    // The SMS tab of a lead: its conversation and a box to text the customer (the SMS belong to Setu-SMS; see docs/setu-sms.md)
+    Route::get('/setusms/lead/{lead}/messages', [\App\Http\Controllers\Admin\LeadSmsController::class, 'messages'])->whereNumber('lead')->name('setusms.lead.messages');
+    Route::post('/setusms/lead/{lead}/send', [\App\Http\Controllers\Admin\LeadSmsController::class, 'send'])->whereNumber('lead')->name('setusms.lead.send');
+    Route::get('/setusms/lead/{lead}/badge', [\App\Http\Controllers\Admin\LeadSmsController::class, 'badge'])->whereNumber('lead')->name('setusms.lead.badge');
+    Route::get('/setusms/lead/{lead}/templates', [\App\Http\Controllers\Admin\LeadSmsController::class, 'templates'])->whereNumber('lead')->name('setusms.lead.templates');
+    Route::get('/setusms/lead/{lead}/ai', [\App\Http\Controllers\Admin\LeadSmsController::class, 'ai'])->whereNumber('lead')->name('setusms.lead.ai');
+    Route::post('/setusms/lead/{lead}/draft', [\App\Http\Controllers\Admin\LeadSmsController::class, 'draft'])->whereNumber('lead')->middleware('throttle:20,1')->name('setusms.lead.draft');
 
     // Pipelines
     Route::get('/pipelines', [PipelineController::class, 'index'])->name('pipelines.index');
@@ -249,6 +259,7 @@ Route::middleware(['auth', 'admin'])->name('admin.')->group(function () {
     Route::get('/sms-templates', [SmsTemplateController::class, 'index'])->name('sms-template.index');
     Route::get('/sms-templates/create', [SmsTemplateController::class, 'create'])->name('sms-template.create');
     Route::post('/sms-templates', [SmsTemplateController::class, 'store'])->name('sms-template.store');
+    Route::post('/sms-templates/ai-settings', [SmsTemplateController::class, 'saveAiSettings'])->name('sms-template.ai-settings');
     Route::get('/sms-templates/{template}/edit', [SmsTemplateController::class, 'edit'])->name('sms-template.edit');
     Route::put('/sms-templates/{template}', [SmsTemplateController::class, 'update'])->name('sms-template.update');
     Route::delete('/sms-templates/{template}', [SmsTemplateController::class, 'destroy'])->name('sms-template.destroy');

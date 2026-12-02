@@ -15,6 +15,8 @@ class PermissionGate
 {
     /** route-name pattern => permission; first match wins */
     public const MAP = [
+        // The SMS tab of a lead (Setu-SMS): reading needs "Setu-SMS: open", texting needs "Setu-SMS: send"
+        'admin.setusms.lead.send' => 'sms_chat.send', 'admin.setusms.lead.draft' => 'sms_chat.send', 'admin.setusms.lead.*' => 'sms_chat.view',
         // WhatsApp Lite numbers: everyone with the inbox can link their own number by QR
         'walite.accounts.create' => 'whatsapp_lite.manage_numbers', 'walite.accounts.store' => 'whatsapp_lite.manage_numbers',
         'walite.accounts.edit' => 'whatsapp_lite.manage_numbers', 'walite.accounts.update' => 'whatsapp_lite.manage_numbers',

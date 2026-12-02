@@ -1,0 +1,22 @@
+{
+  "_note": "ONE contract, two renderers. SetuCRM (SetuSms::renderTemplate: stage rules and the Messenger tab) and Setu-SMS (SmsTemplates::data + render: the website and the phone app) both fill ##placeholders## of an SMS template. Both repos keep this SAME file (setuCRM/tests/fixtures/ and setu-sms/tests/fixtures/) and render every case from it; change a case in one place and the other repo's test fails until the other renderer agrees. Copy the file to the other repo whenever you edit it.",
+  "refs": { "source": "Website", "pipeline": "Sales Pipeline", "stage": "Negotiation", "assignee": "Ravi Kumar" },
+  "lead": { "title": "Wheat order", "value": "1500.50", "status": "open", "priority": "high", "created_at": "2026-11-20 09:00:00" },
+  "contact": {
+    "name": "Sunita Devi", "email": "sunita@example.com", "phone": "+919876543210", "address": "12 Main Road", "city": "Pune", "taluka": "Haveli",
+    "district": "Pune", "state": "Maharashtra", "country": "India", "zip_code": "411001", "pan_no": "ABCDE1234F", "source": "Referral"
+  },
+  "cases": [
+    {
+      "name": "every placeholder the template editor offers",
+      "template": "##lead_title## | ##lead_value## | ##lead_status## | ##lead_priority## | ##lead_source## | ##pipeline_name## | ##stage_name## | ##assigned_to## | ##created_at## | ##contact_name## | ##contact_phone## | ##contact_email## | ##contact_address## | ##contact_city## | ##contact_taluka## | ##contact_district## | ##contact_state## | ##contact_country## | ##contact_zip## | ##contact_pan## | ##contact_source##",
+      "expected": "Wheat order | 1500.5 | open | high | Website | Sales Pipeline | Negotiation | Ravi Kumar | 20 Nov 2026 | Sunita Devi | +919876543210 | sunita@example.com | 12 Main Road | Pune | Haveli | Pune | Maharashtra | India | 411001 | ABCDE1234F | Referral"
+    },
+    { "name": "a whole-number value has no decimals", "lead_value": "1500.00", "template": "Rs ##lead_value## due", "expected": "Rs 1500 due" },
+    { "name": "a value with paise keeps them, without a trailing zero", "lead_value": "99.90", "template": "Rs ##lead_value##", "expected": "Rs 99.9" },
+    { "name": "no value is nothing", "lead_value": null, "template": "Rs ##lead_value## due", "expected": "Rs due" },
+    { "name": "the number being texted replaces the contact phone", "phone": "+919000000001", "template": "Call ##contact_phone##", "expected": "Call +919000000001" },
+    { "name": "unknown placeholders vanish and runs of spaces collapse", "template": "Hi  ##contact_name##,   ##nope## bye", "expected": "Hi Sunita Devi, bye" },
+    { "name": "no placeholders is the text as written", "template": "Thanks for your interest.", "expected": "Thanks for your interest." }
+  ]
+}

@@ -33,6 +33,13 @@ class Perm
         'whatsapp_lite.groups_manage' => ['WhatsApp groups: company settings, posting number, any group', ['Admin']],
         'lead_shares.manage' => ['Share leads with colleagues and remove shares', ['Admin', 'Manager', 'Employee']],
         'followup.rules.manage' => ['Auto call follow-ups: rules, who gets them, pinned customers', ['Admin', 'Manager']],
+        // Setu-SMS (the separate SMS website and app, same database). Not "sms.*": those names already guard SMS templates and the MSG91 provider.
+        'sms_chat.view' => ['Setu-SMS: open the website and the app (own phone)', ['Admin', 'Manager', 'Employee']],
+        'sms_chat.view_all' => ['Setu-SMS: see every employee\'s chats and reply from their phones', ['Admin', 'Manager']],
+        'sms_chat.send' => ['Setu-SMS: send SMS to customers', ['Admin', 'Manager', 'Employee']],
+        'sms_chat.manage_phones' => ['Setu-SMS: see and sign out employees\' phones, set limits, company SMS settings', ['Admin']],
+        'sms_chat.reports' => ['Setu-SMS: team reports', ['Admin', 'Manager']],
+        'sms_chat.bulk' => ['Setu-SMS: send SMS campaigns to many leads through the phones', ['Admin', 'Manager']],
     ];
 
     public static function allows(string $perm, $user = null): bool

@@ -4147,6 +4147,8 @@
                         <div class="lr-tab" id="tabReminders" onclick="switchRightTab('reminders')">Reminder <span id="reminderTabBadge" style="display:none;background:var(--bs-primary);color:#fff;font-size:0.65rem;font-weight:700;border-radius:999px;padding:1px 6px;margin-left:3px;vertical-align:middle;"></span></div>
                         <div class="lr-tab" id="tabWhatsapp" onclick="switchRightTab('whatsapp')"><i class="fab fa-whatsapp" style="color:#25d366;margin-right:3px;"></i>WhatsApp <span id="whatsappTabBadge" style="display:none;background:#25d366;color:#fff;font-size:0.65rem;font-weight:700;border-radius:999px;padding:1px 6px;margin-left:3px;vertical-align:middle;"></span></div>
                         <div class="lr-tab" id="tabWaLite" onclick="switchRightTab('walite')"><i class="fab fa-whatsapp" style="color:#25d366;margin-right:3px;"></i>WA Lite</div>
+                        {{-- Setu-SMS: hidden until its partial (setusms.partials.lead-panel) is on the page and the link + permission allow it --}}
+                        <div class="lr-tab" id="tabSms" onclick="switchRightTab('sms')" style="display:none;" title="SMS conversation with this customer, from the employee's own phone (Setu-SMS)"><i class="fi fi-rr-comment-sms" style="margin-right:3px;"></i>Messenger <span id="smsTabBadge" style="display:none;background:#4f46e5;color:#fff;font-size:0.65rem;font-weight:700;border-radius:999px;padding:1px 6px;margin-left:3px;vertical-align:middle;"></span></div>
                         <div class="lr-tab" id="tabUpcoming" onclick="switchRightTab('upcoming')"><i class="fi fi-rr-calendar" style="margin-right:3px;"></i>Followups <span id="upcomingTabBadge" style="display:none;background:var(--bs-primary);color:#fff;font-size:0.65rem;font-weight:700;border-radius:999px;padding:1px 6px;margin-left:3px;vertical-align:middle;"></span></div>
                         <div class="lr-tab" id="tabReports" onclick="switchRightTab('reports')"><i class="fi fi-rr-clipboard-list" style="margin-right:3px;"></i>Reports <span id="reportsTabBadge" style="display:none;background:var(--bs-primary);color:#fff;font-size:0.65rem;font-weight:700;border-radius:999px;padding:1px 6px;margin-left:3px;vertical-align:middle;"></span></div>
                         <div class="lr-tab" id="tabCallRecords" onclick="switchRightTab('callrecords')"><i class="fi fi-rr-phone-call" style="margin-right:3px;"></i>Call Record <span id="callRecordsTabBadge" style="display:none;background:var(--bs-primary);color:#fff;font-size:0.65rem;font-weight:700;border-radius:999px;padding:1px 6px;margin-left:3px;vertical-align:middle;"></span></div>
@@ -4250,6 +4252,9 @@
 
                 {{-- WhatsApp Lite (linked employee WhatsApp) --}}
                 <div id="leadWaLiteView" style="display:none; flex-direction:column; flex:1; overflow:hidden;"></div>
+
+                {{-- SMS through Setu-SMS (the customer's SMS conversation) --}}
+                <div id="leadSmsView" style="display:none; flex-direction:column; flex:1; overflow:hidden;"></div>
 
                 {{-- WhatsApp View (right pane, shown when WhatsApp tab active) --}}
                 <div id="leadWhatsappView" style="display:none; flex-direction:column; flex:1; overflow:hidden;">
@@ -4886,6 +4891,11 @@
             if (waEmpty) waEmpty.style.display = leadId ? 'none' : 'flex';
             if (window.resetWhatsappPaging) window.resetWhatsappPaging();
             if (window.resetWhatsappComposer) window.resetWhatsappComposer();
+
+            // Messenger (SMS) tab: forget the previous lead's unread badge, then ask for this lead's.
+            var smsBadge = document.getElementById('smsTabBadge');
+            if (smsBadge) smsBadge.style.display = 'none';
+            if (leadId && window.SetuSmsLead) window.SetuSmsLead.refreshBadge(leadId);
 
             // Recompute tab scroll-arrow visibility once the pane is laid out.
             if (window.updateLeadTabArrows) {
@@ -5941,6 +5951,10 @@
                     h += '<div class="lx-card"><div class="lx-card-t"><i class="fi fi-rr-phone-call"></i> Last call — AI summary' +
                         (s.calls.last_ai.sentiment ? ' <span class="clc-sent ' + escapeHtml(s.calls.last_ai.sentiment) + '">' + escapeHtml(s.calls.last_ai.sentiment) + '</span>' : '') +
                         '</div><p class="lx-p">' + escapeHtml(s.calls.last_ai.overview) + '</p></div>';
+                }
+                if (s.sms && s.sms.last) {
+                    h += '<div class="lx-card"><div class="lx-card-t"><i class="fi fi-rr-comment-sms"></i> Latest SMS · ' + escapeHtml(s.sms.last.direction === 'received' ? 'from the customer' : 'we sent (' + s.sms.last.by + ')') + ' · ' + escapeHtml(fmtDate(s.sms.last.at, true)) + '</div>' +
+                        '<p class="lx-p">' + escapeHtml(s.sms.last.text) + '</p></div>';
                 }
                 if (s.notes.last) {
                     h += '<div class="lx-card"><div class="lx-card-t"><i class="fi fi-rr-comment-alt"></i> Latest note · ' + escapeHtml(fmtDate(s.notes.last.at, true)) + '</div>' +
@@ -7693,6 +7707,7 @@
             reminders:{ tab: 'tabReminders', view: 'leadReminderView' },
             whatsapp: { tab: 'tabWhatsapp', view: 'leadWhatsappView' },
             walite:   { tab: 'tabWaLite',   view: 'leadWaLiteView' },
+            sms:      { tab: 'tabSms',      view: 'leadSmsView' },
             upcoming: { tab: 'tabUpcoming', view: 'leadUpcomingView' },
             reports:  { tab: 'tabReports',  view: 'leadReportsView' },
             summary:  { tab: 'tabSummary',  view: 'leadSummaryView' },
@@ -7710,6 +7725,7 @@
             // only if the WhatsApp tab is the one being opened.
             if (typeof stopWhatsappPoll === 'function') stopWhatsappPoll();
             if (tab !== 'walite' && window.WaLiteLead) WaLiteLead.unmount();
+            if (tab !== 'sms' && window.SetuSmsLead) SetuSmsLead.unmount();
 
             // Reset every tab + view, then light up the one being opened.
             Object.keys(LEAD_RIGHT_TABS).forEach(function(key) {
@@ -7755,6 +7771,8 @@
                 }
             } else if (tab === 'walite') {
                 if (window.WaLiteLead) WaLiteLead.mount(document.getElementById('leadWaLiteView'), window._currentLeadId);
+            } else if (tab === 'sms') {
+                if (window.SetuSmsLead) SetuSmsLead.mount(document.getElementById('leadSmsView'), window._currentLeadId);
             } else if (tab === 'upcoming') {
                 renderUpcomingFollowups();
             } else if (tab === 'reports') {

@@ -65,6 +65,8 @@ class McpToolRegistry
         SetuGroupsTools::class,
         // The per-lead AI switch
         \App\Services\Mcp\Tools\LeadAiTools::class,
+        // The lead panel's Messenger tab: SMS through Setu-SMS (send_lead_sms is guarded by the per-lead AI switch like the WhatsApp sends)
+        \App\Services\Mcp\Tools\SmsMessengerTools::class,
         // The per-company switches for the built-in auto follow-up rules
         \App\Services\Mcp\Tools\BuiltinFollowupRuleTools::class,
         // Bulk gate: sync_changes (change log)

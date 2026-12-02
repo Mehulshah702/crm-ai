@@ -9,6 +9,7 @@
     $pc = fn ($p) => ! class_exists(\App\SetuPro\Services\Perm::class) || \App\SetuPro\Services\Perm::allows($p);
     $has = fn ($r) => Route::has($r);
     $is = fn (...$p) => request()->routeIs(...$p);
+    $setuSmsUrl = config('services.setu_sms.url');   // the Setu-SMS website (separate site, same database); empty = no link
     $isOwner = $u && ((int) $u->id === (int) ($u->admin_id ?? $u->id));
     $waChats = $is('social.chats') && request('channel') === 'whatsapp';
 
@@ -271,12 +272,15 @@
                         <li class="menu-item" data-menu-item="automation.reporttypes"><a class="menu-link {{ $is('admin.followup.type*') ? 'active' : '' }}" href="{{ route('admin.followup.type') }}"><i class="fi fi-rr-list-check"></i><span class="menu-label">Call report types</span></a></li>
                         @endcanany
                         @endif
-                        @if ($u->can('bulk_sms.view') || $u->can('bulk_email.view') || $u->can('sms.view') || $has('leadmail.templates.index'))
+                        @if ($u->can('bulk_sms.view') || $u->can('bulk_email.view') || $u->can('sms.view') || $has('leadmail.templates.index') || ($setuSmsUrl && $pc('sms_chat.view')))
                         <li class="menu-heading mt-1"><span class="menu-label">SMS &amp; email</span></li>
                         @endif
                         @can('bulk_sms.view')
                         <li class="menu-item" data-menu-item="automation.bulksms"><a class="menu-link {{ $is('admin.bulk-action.sms') ? 'active' : '' }}" href="{{ route('admin.bulk-action.sms') }}"><i class="fi fi-rr-comment-sms"></i><span class="menu-label">Bulk SMS</span></a></li>
                         @endcan
+                        @if ($setuSmsUrl && $pc('sms_chat.view'))
+                        <li class="menu-item" data-menu-item="automation.setusms"><a class="menu-link" href="{{ $setuSmsUrl }}" target="_blank" rel="noopener"><i class="fi fi-rr-comment-sms"></i><span class="menu-label">Setu-SMS</span></a></li>
+                        @endif
                         @can('sms.view')
                         <li class="menu-item" data-menu-item="automation.smstemplates"><a class="menu-link {{ $is('admin.sms-template.*') ? 'active' : '' }}" href="{{ route('admin.sms-template.index') }}"><i class="fi fi-rr-document"></i><span class="menu-label">SMS templates</span></a></li>
                         @endcan

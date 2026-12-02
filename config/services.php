@@ -99,4 +99,10 @@ return [
         ]),
     ],
 
+    // Setu-SMS: the separate SMS website and app that share this database (docs/setu-sms.md). Both empty = the link is switched off.
+    'setu_sms' => [
+        'url' => env('SETU_SMS_URL'),         // https://sms.example.com (the nav link, and where rules send SMS requests)
+        'secret' => env('SETU_SMS_SECRET'),   // the same value as SETUCRM_SHARED_SECRET in Setu-SMS's .env
+    ],
+
 ];

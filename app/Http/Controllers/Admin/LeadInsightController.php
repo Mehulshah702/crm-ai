@@ -380,6 +380,10 @@ class LeadInsightController extends Controller
         $sentences[] = $msgTotal
             ? sprintf('%d WhatsApp message%s (%d received, %d sent).', $msgTotal, $msgTotal === 1 ? '' : 's', $waIn + $liteIn, $waOut + $liteOut)
             : 'No WhatsApp conversation yet.';
+        $sms = \App\SetuSms\SmsFacts::stats($lead->id);
+        if ($sms) {
+            $sentences[] = sprintf('%d SMS (%d received, %d sent).', $sms['received'] + $sms['sent'], $sms['received'], $sms['sent']);
+        }
         if ($orderCount) {
             $sentences[] = sprintf('%d order%s worth ₹%s.', $orderCount, $orderCount === 1 ? '' : 's', number_format($orderTotal, 2));
         }
@@ -433,6 +437,7 @@ class LeadInsightController extends Controller
                     'sent' => $waOut + $liteOut,
                     'last' => $this->lastMessage($waLast, $liteLast),
                 ],
+                'sms' => $sms,   // Messenger tab (Setu-SMS): counts and the latest SMS, null when there is no conversation
                 'followups' => [
                     'open' => $openFollowups,
                     'missed' => $missedFollowups,

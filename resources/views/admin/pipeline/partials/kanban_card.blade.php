@@ -43,7 +43,7 @@
     $initial = mb_strtoupper(mb_substr(trim($who) !== '' && $who !== '…' ? ltrim($who, '+') : $lead->title, 0, 1));
 @endphp
 @php($setuShare = $lead->relationLoaded('setuShare') ? $lead->getRelation('setuShare') : null)
-<div class="lead-mini-card {{ isset($unreadWaLeadIds[$lead->id]) ? 'has-unread-wa' : '' }} {{ $setuShare ? 'is-shared-copy' : '' }}"
+<div class="lead-mini-card {{ isset($unreadWaLeadIds[$lead->id]) ? 'has-unread-wa' : '' }} {{ \App\SetuSms\SmsUnread::has($lead->id) ? 'has-unread-sms' : '' }} {{ $setuShare ? 'is-shared-copy' : '' }}"
     @if ($setuShare) data-share-id="{{ $setuShare->id }}" @endif
     data-stage-id="{{ $stage->id }}" data-stage-name="{{ $stage->name }}" data-lead-id="{{ $lead->id }}"
     data-lead-title="{{ $lead->title }}" data-initial="{{ $initial }}">
@@ -58,6 +58,9 @@
             @isset($unreadWaLeadIds[$lead->id])
                 <span class="lmc-wa-dot" title="New WhatsApp reply"><i class="fab fa-whatsapp"></i></span>
             @endisset
+            @if (\App\SetuSms\SmsUnread::has($lead->id))
+                <span class="lmc-sms-dot" title="New SMS reply (Messenger tab)"><i class="fi fi-rr-comment-sms"></i></span>
+            @endif
             {!! $priorityBadge !!}
         </span>
     </div>

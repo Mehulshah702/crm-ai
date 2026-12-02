@@ -313,6 +313,31 @@
             background: rgba(37, 211, 102, 0.06);
         }
 
+        /* Lead has an unread SMS reply (Messenger tab): indigo accent, so it is told apart from the green WhatsApp one. */
+        .lead-mini-card.has-unread-sms {
+            border-color: rgba(79, 70, 229, 0.55);
+            border-left: 3px solid #4f46e5;
+            background: rgba(79, 70, 229, 0.06);
+        }
+
+        .lead-mini-card.has-unread-sms:hover {
+            background: rgba(79, 70, 229, 0.1);
+            border-color: rgba(79, 70, 229, 0.7);
+        }
+
+        .lv-row.has-unread-sms > td {
+            background: rgba(79, 70, 229, 0.06);
+        }
+
+        .lmc-sms-dot {
+            display: inline-flex;
+            align-items: center;
+            color: #4f46e5;
+            font-size: 0.8rem;
+            line-height: 1;
+            animation: lmcWaPulse 1.6s ease-in-out infinite;
+        }
+
         /* Small pulsing WhatsApp glyph shown on flagged cards/rows. */
         .lmc-wa-dot {
             display: inline-flex;
@@ -2665,6 +2690,7 @@
         {{-- ======== LEAD SPLIT PANEL (separate partial) ======== --}}
         @include('admin.pipeline.partials.lead_panel')
         @include('walite.partials.lead-panel')
+        @include('setusms.partials.lead-panel')
         @include('leadmail.partials.lead-panel')
 
         {{-- ======== CUSTOMIZE COLUMNS MODAL ======== --}}
@@ -2817,6 +2843,52 @@
                     }
                 });
             }
+
+            /* The same for unread SMS replies (Messenger tab): indigo card, cleared when the lead's Messenger tab is opened. */
+            var SMS_HL_URL = @json(route('admin.notifications.sms_unread_leads'));
+
+            function smsFlag($el, want, isCard) {
+                var has = $el.hasClass('has-unread-sms');
+                if (want && !has) {
+                    $el.addClass('has-unread-sms');
+                    var dot = '<span class="lmc-sms-dot" title="New SMS reply (Messenger tab)"><i class="fi fi-rr-comment-sms"></i></span>';
+                    if (isCard) {
+                        var $slot = $el.find('.lmc-lead-title > .d-inline-flex').first();
+                        if ($slot.length && $slot.find('.lmc-sms-dot').length === 0) { $slot.prepend(dot); }
+                    } else {
+                        var $cell = $el.find('.lv-lead-title').first();
+                        if ($cell.length && $cell.find('.lmc-sms-dot').length === 0) { $cell.append(' ' + dot); }
+                    }
+                } else if (!want && has) {
+                    $el.removeClass('has-unread-sms').find('.lmc-sms-dot').remove();
+                }
+            }
+
+            function syncSmsHighlights() {
+                jQuery.ajax({
+                    url: SMS_HL_URL,
+                    type: 'GET',
+                    headers: { 'Accept': 'application/json' },
+                    success: function (res) {
+                        if (!res || !res.success) return;
+                        var ids = {};
+                        (res.lead_ids || []).forEach(function (id) { ids[String(id)] = true; });
+                        jQuery('.lead-mini-card[data-lead-id]').each(function () {
+                            var $c = jQuery(this);
+                            smsFlag($c, !!ids[String($c.attr('data-lead-id'))], true);
+                        });
+                        jQuery('.lv-row[data-lead-id]').each(function () {
+                            var $r = jQuery(this);
+                            smsFlag($r, !!ids[String($r.attr('data-lead-id'))], false);
+                        });
+                    }
+                });
+            }
+            window.syncSmsHighlights = syncSmsHighlights;
+            @if (\App\SetuSms\SetuSms::enabled())
+            jQuery(function () { setTimeout(syncSmsHighlights, 2500); });
+            setInterval(syncSmsHighlights, 25000);
+            @endif
 
             // Expose so other flows (e.g. after opening a WhatsApp tab) can force a resync.
             window.syncWhatsappHighlights = syncWhatsappHighlights;

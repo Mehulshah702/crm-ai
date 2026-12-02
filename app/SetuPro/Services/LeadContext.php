@@ -45,6 +45,9 @@ class LeadContext
             if (str_starts_with((string) $h->action, 'WhatsApp Lite ')) {
                 continue;   // WhatsApp messages come from the chat itself below
             }
+            if (in_array($h->action, ['SMS Sent', 'SMS Received'], true) && \App\SetuSms\SmsFacts::available()) {
+                continue;   // Setu-SMS messages come from the conversation itself below, in full
+            }
             $rows[] = [$h->created_at, Pro::userName($h->user_id).' — '.$h->action.': '.$h->description];
         }
         foreach (DB::table('notes')->where('lead_id', $leadId)->orderByDesc('id')->limit(20)->get(['created_at', 'created_by', 'note']) as $n) {
@@ -56,6 +59,9 @@ class LeadContext
                 $who = $m->from_me ? 'WhatsApp from us'.($m->sent_by_user_id ? ' ('.Pro::userName($m->sent_by_user_id).')' : '') : 'WhatsApp from customer';
                 $rows[] = [$m->sent_at, $who.': '.(trim((string) $m->body) !== '' ? $m->body : '['.$m->type.($m->media_name ? ' '.$m->media_name : '').']')];
             }
+        }
+        foreach (\App\SetuSms\SmsFacts::lines($leadId, 40) as $line) {
+            $rows[] = $line;   // the SMS conversation (Setu-SMS): customer texts, and ours with who wrote them (a person, the AI auto-reply, a rule)
         }
         if (Schema::hasTable('social_threads')) {
             $tids = DB::table('social_threads')->where('lead_id', $leadId)->pluck('id');

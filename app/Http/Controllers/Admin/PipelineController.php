@@ -818,11 +818,15 @@ class PipelineController extends Controller
             ? '<span class="lmc-wa-dot" title="New WhatsApp reply"><i class="fab fa-whatsapp"></i></span>'
             : '';
 
+        if (\App\SetuSms\SmsUnread::has($lead->id)) {
+            $waDot .= '<span class="lmc-sms-dot" title="New SMS reply (Messenger tab)"><i class="fi fi-rr-comment-sms"></i></span>';
+        }
+
         $muted = fn ($value) => '<small class="text-muted">' . e($value !== null && $value !== '' ? $value : '-') . '</small>';
 
         return [
             'DT_RowId'    => 'lv-lead-' . $lead->id,
-            'DT_RowClass' => 'lv-row' . (isset($unreadWaLeadIds[$lead->id]) ? ' has-unread-wa' : ''),
+            'DT_RowClass' => 'lv-row' . (isset($unreadWaLeadIds[$lead->id]) ? ' has-unread-wa' : '') . (\App\SetuSms\SmsUnread::has($lead->id) ? ' has-unread-sms' : ''),
             'DT_RowAttr'  => [
                 'data-lead-id'    => $lead->id,
                 'data-stage-id'   => $stage['id'],
