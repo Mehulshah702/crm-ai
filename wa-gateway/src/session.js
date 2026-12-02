@@ -7,12 +7,11 @@ import { config, sessionsDir } from './config.js';
 import { baileysLogger, logger } from './logger.js';
 import { isSupportedChat, normalize, phoneOf, resolvePnJid } from './normalize.js';
 import { sendEvent } from './outbox.js';
+import { withTimeout } from './timeout.js';
 
 const STATUS_MAP = { 0: 'failed', 1: 'pending', 2: 'sent', 3: 'delivered', 4: 'read', 5: 'played' };
 const MAX_QR = 6; // ~2 minutes of QR codes, then stop until the user clicks "Show QR" again
 const httpError = (status, message) => Object.assign(new Error(message), { status });
-const withTimeout = (p, ms, what) =>
-  Promise.race([p, new Promise((_, rej) => setTimeout(() => rej(httpError(504, `${what} timed out`)), ms))]);
 
 /**
  * One linked WhatsApp number.
@@ -41,6 +40,8 @@ export class Session {
     this.connectedAt = null;
     this.statusSince = Date.now();
     this.lastActivityAt = null;
+    this.handlerBusySince = null; // set while incoming events are being handled (see watchdog)
+    this.stuckReconnects = 0;
     this.lastDisconnect = null;
     this.reconnectAttempts = 0;
     this.replacedCount = 0;
@@ -66,6 +67,8 @@ export class Session {
       connected_at: this.connectedAt,
       status_since: new Date(this.statusSince).toISOString(),
       last_activity_at: this.lastActivityAt ? new Date(this.lastActivityAt).toISOString() : null,
+      handler_busy_since: this.handlerBusySince ? new Date(this.handlerBusySince).toISOString() : null,
+      stuck_reconnects: this.stuckReconnects,
       last_disconnect: this.lastDisconnect,
       reconnect_attempts: this.reconnectAttempts,
       want_running: this.wantRunning,
@@ -133,9 +136,13 @@ export class Session {
       this.sock = sock;
       this.lastActivityAt = Date.now();
 
+      this.handlerBusySince = null;
       sock.ev.process(async (events) => {
         if (this.sock !== sock) return; // events from an old socket
         this.lastActivityAt = Date.now();
+        // Baileys hands over the next events only after this returns: while it runs, nothing else of this
+        // number comes in. The watchdog reconnects the session if it stays busy too long.
+        this.handlerBusySince = Date.now();
         try {
           if (events['creds.update']) await saveCreds();
           if (events['connection.update']) await this.onConnection(sock, events['connection.update']);
@@ -145,6 +152,8 @@ export class Session {
           if (events['message-receipt.update']) this.onReceipts(events['message-receipt.update']);
         } catch (err) {
           this.log.error({ err: err.message, stack: err.stack }, 'event handler failed');
+        } finally {
+          if (this.sock === sock) this.handlerBusySince = null;
         }
       });
     } catch (err) {
@@ -260,6 +269,16 @@ export class Session {
     const age = Date.now() - this.statusSince;
     if (!this.sock && !this.timer) {
       this.log.warn('watchdog: session should run but has no socket, starting');
+      return this.connect();
+    }
+    if (this.status === 'connected' && this.handlerBusySince && Date.now() - this.handlerBusySince > config.stuckHandlerMs) {
+      // "Connected" but frozen: one incoming-event handler never finished, so WhatsApp's later events for this
+      // number are all queued behind it. A fresh socket starts a new queue, and WhatsApp re-sends the messages
+      // it could not deliver as offline messages on reconnect.
+      this.stuckReconnects++;
+      this.log.error({ busyForS: Math.round((Date.now() - this.handlerBusySince) / 1000) }, 'watchdog: incoming events stuck while "connected", reconnecting');
+      this.handlerBusySince = null;
+      this.setStatus('reconnecting', { hint: 'Incoming messages were stuck; reconnecting.' });
       return this.connect();
     }
     if (this.status === 'connected') {

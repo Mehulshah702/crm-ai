@@ -180,8 +180,16 @@ a number's history are not sent: they are old, not new.
 
 Optional `.env` settings (defaults): `WEBHOOKS_ENABLED=true`,
 `WEBHOOKS_TIMEOUT=10`, `WEBHOOKS_DISABLE_AFTER=25`, `WEBHOOKS_KEEP_DAYS=30`,
-`QUEUE_WEBHOOK_WORKERS=1`. Local development only:
+`QUEUE_WEBHOOK_WORKERS=2`. Local development only:
 `WEBHOOKS_ALLOW_HTTP=true`, `WEBHOOKS_ALLOW_PRIVATE_HOSTS=true`.
+
+## Lanes
+
+Sends go to one of four queues, chosen by event (`config/webhooks.php`, `App\Services\Webhooks\WebhookLanes`):
+bulk (`webhooks-bulk`: anything with a bulk batch id) > live (`webhooks-live`: WhatsApp message events and
+`lead.created`) > low (`webhooks-low`: follow-up and note events) > normal (`webhooks`). Live has workers of its
+own and the normal workers take live jobs first, so a flood of follow-up or bulk events never delays a WhatsApp
+event. `webhooks:lag` (every minute) logs how far behind each lane is. Set-up: DEPLOY-LIVE.md, "Webhook lanes".
 
 ## Known gaps
 

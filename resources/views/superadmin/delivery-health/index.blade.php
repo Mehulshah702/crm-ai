@@ -29,6 +29,30 @@
         </div>
     </div>
 
+    <div class="card mb-3">
+        <div class="card-header small fw-semibold">Webhook lanes (oldest waiting delivery, measured every minute by webhooks:lag)</div>
+        <div class="card-body p-0">
+            <div class="table-responsive">
+                <table class="table table-sm align-middle mb-0" id="webhook-lanes">
+                    <thead class="table-light">
+                        <tr><th>Lane</th><th>Queue</th><th class="text-end">Waiting</th><th class="text-end">Oldest waiting</th><th class="text-end">Late after</th></tr>
+                    </thead>
+                    <tbody>
+                        @foreach ($lanes as $l)
+                            <tr class="{{ $l['late'] ? 'table-danger' : '' }}">
+                                <td>{{ $l['lane'] }}</td>
+                                <td><code>{{ $l['queue'] }}</code></td>
+                                <td class="text-end">{{ number_format($l['waiting']) }}</td>
+                                <td class="text-end {{ $l['late'] ? 'fw-bold text-danger' : '' }}">{{ \App\Services\Webhooks\WebhookLag::human($l['oldest_seconds']) }}{{ $l['late'] ? ' (late)' : '' }}</td>
+                                <td class="text-end text-muted">{{ \App\Services\Webhooks\WebhookLag::human($l['alert_after']) }}</td>
+                            </tr>
+                        @endforeach
+                    </tbody>
+                </table>
+            </div>
+        </div>
+    </div>
+
     <div class="card">
         <div class="card-body p-0">
             <div class="table-responsive">

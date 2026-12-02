@@ -6,6 +6,7 @@ use App\BulkGate\Ops\DeliveryAlertMail;
 use App\BulkGate\Ops\DeliveryHealth;
 use App\Models\User;
 use App\Models\WebhookEndpoint;
+use App\Services\Webhooks\WebhookLag;
 use Illuminate\Console\Command;
 use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\Mail;
@@ -13,7 +14,8 @@ use Illuminate\Support\Facades\Mail;
 /**
  * Emails the super admins when a company's webhooks are late (oldest waiting longer than
  * OPS_ALERT_DELAY_SECONDS), failing (more than OPS_ALERT_FAILURES_PER_HOUR failed in the
- * last hour) or an endpoint was switched off automatically. At most one email per company and
+ * last hour), an endpoint was switched off automatically, or a whole webhook lane is late (webhooks:lag:
+ * live over 2 minutes, low / bulk over 2 hours). At most one email per company and
  * problem per cooldown. Scheduled every 5 minutes when OPS_ALERTS_ENABLED.
  */
 class CheckDeliveryHealth extends Command
@@ -22,7 +24,7 @@ class CheckDeliveryHealth extends Command
 
     protected $description = 'Alert the super admins about late or failing webhook delivery';
 
-    public function handle(DeliveryHealth $health): int
+    public function handle(DeliveryHealth $health, WebhookLag $lag): int
     {
         $cfg = (array) config('bulkgate.ops_alerts', []);
         $alerts = [];
@@ -40,6 +42,15 @@ class CheckDeliveryHealth extends Command
             }
             if ($r['failed_1h'] > (int) ($cfg['failures_per_hour'] ?? 50)) {
                 $add($r['company_id'], $r['company_name'], 'Webhooks failing', $r['failed_1h'].' failed in the last hour.');
+            }
+        }
+
+        // Whole lanes (webhooks:lag): a late live lane means every office's WhatsApp bot is waiting.
+        foreach ($lag->latest() as $l) {
+            if ($l['late']) {
+                $add(0, 'All companies', 'Webhook '.$l['lane'].' lane late',
+                    'Oldest '.$l['lane'].' delivery waiting '.WebhookLag::human($l['oldest_seconds']).' (limit '.WebhookLag::human($l['alert_after']).'), '
+                    .number_format($l['waiting']).' waiting on queue '.$l['queue'].'.');
             }
         }
 

@@ -126,6 +126,13 @@
                             <a href="{{ route('walite.accounts.connect', $a) }}" class="btn btn-sm {{ $a->isConnected() ? 'btn-outline-success' : 'btn-success' }}">
                                 <i class="fa-solid fa-qrcode"></i> {{ $a->isConnected() ? 'Manage' : 'Connect' }}
                             </a>
+                            @if ($a->isConnected() || in_array($a->status, ['reconnecting', 'connecting'], true))
+                                <form action="{{ route('walite.accounts.reconnect', $a) }}" method="POST" class="d-inline"
+                                      onsubmit="return confirm('Reconnect {{ e(addslashes($a->name)) }}? It stays linked (no QR scan). Use it when it shows Connected but new messages do not come in.');">
+                                    @csrf
+                                    <button class="btn btn-sm btn-light border text-primary" title="Reconnect: connected but no new messages? (no QR scan)"><i class="fa-solid fa-rotate"></i></button>
+                                </form>
+                            @endif
                             @if ($isAdmin)
                                 <a href="{{ route('walite.accounts.edit', $a) }}" class="btn btn-sm btn-light border" title="Edit"><i class="fa-solid fa-pen"></i></a>
                                 <form action="{{ route('walite.accounts.destroy', $a) }}" method="POST" class="d-inline" data-wl-remove="{{ $a->name }}">

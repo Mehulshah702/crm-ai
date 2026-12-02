@@ -22,6 +22,7 @@ Route::prefix('walite')->name('walite.')->group(function () {
     Route::post('accounts/{account}/lead-route', [AccountController::class, 'leadRoute'])->name('accounts.lead-route');
     Route::get('accounts/{account}/status', [AccountController::class, 'status'])->name('accounts.status');
     Route::post('accounts/{account}/logout', [AccountController::class, 'logout'])->name('accounts.logout');
+    Route::post('accounts/{account}/reconnect', [AccountController::class, 'reconnect'])->name('accounts.reconnect');
 
     Route::get('inbox', [ChatController::class, 'inbox'])->name('inbox');
     Route::get('chats', [ChatController::class, 'chats'])->name('chats');

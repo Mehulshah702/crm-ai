@@ -47,6 +47,15 @@ class GatewayClient
         return $this->call('get', "/sessions/{$account->session_key}");
     }
 
+    /**
+     * A fresh WhatsApp connection for this number, keeping its login (no QR). Repairs a number that shows
+     * "Connected" but receives nothing; WhatsApp then re-sends what it could not deliver in the meantime.
+     */
+    public function restart(WaLiteAccount $account): array
+    {
+        return $this->call('post', "/sessions/{$account->session_key}/restart");
+    }
+
     public function logout(WaLiteAccount $account): array
     {
         return $this->call('post', "/sessions/{$account->session_key}/logout");

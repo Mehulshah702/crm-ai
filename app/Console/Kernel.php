@@ -79,6 +79,13 @@ class Kernel extends ConsoleKernel
             ->withoutOverlapping(5)
             ->runInBackground();
 
+        // How far behind each webhook lane is (live / normal / low / bulk): logged every minute,
+        // with a warning when the live lane is over 2 minutes late. See WebhookLagCommand.
+        $schedule->command('webhooks:lag')
+            ->everyMinute()
+            ->withoutOverlapping(5)
+            ->runInBackground();
+
         // Auto call follow-ups (app/CallFollowups): book follow-ups for new leads (any source), a few
         // at a time, and for idle leads once a day. See docs/call-followups.md.
         $schedule->command('followups:plan')

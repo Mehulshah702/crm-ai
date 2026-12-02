@@ -29,10 +29,11 @@ return [
         'ops_alerts' => (bool) env('OPS_ALERTS_ENABLED', false),
     ],
 
-    // Legacy webhooks: when set (e.g. "webhooks-bulk"), deliveries created during an import,
-    // telecaller catch-up, sheet sync or bulk action go to this queue instead of the normal
-    // one, so live events never wait behind them. Payloads are unchanged. Empty = off.
-    'webhooks_bulk_queue' => env('WEBHOOKS_BULK_QUEUE') ?: null,
+    // Legacy webhooks: deliveries created during an import, telecaller catch-up, sheet sync, bulk
+    // action or the nightly follow-up job go to this queue instead of the normal one, so live events
+    // never wait behind them. Payloads are unchanged. ON by default ("webhooks-bulk"); set
+    // WEBHOOKS_BULK_QUEUE= (empty) to send them to the normal queue as before.
+    'webhooks_bulk_queue' => env('WEBHOOKS_BULK_QUEUE', 'webhooks-bulk') ?: null,
 
     // API / MCP rate limiting: off | observe (headers + counting, never refuses) | enforce (429).
     'rate_limit' => [
