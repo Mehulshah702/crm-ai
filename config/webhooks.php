@@ -24,6 +24,8 @@ return [
             'walite.message.received', 'walite.message.sent', 'walite.message.edited', 'walite.message.deleted',
             'walite.group.message.received', 'walite.group.message.sent', 'walite.group.message.edited', 'walite.group.message.deleted',
             'whatsapp.message.received', 'whatsapp.message.sent',
+            // SMS conversations (Setu-SMS). The delivered tick is not live: it goes to the normal lane.
+            'sms.received', 'sms.sent', 'sms.failed',
             'lead.created',
         ],
 

@@ -33,13 +33,17 @@ class Catalogue
         'walite.message.read' => 'WhatsApp Lite message read',
         'walite.message.failed' => 'WhatsApp Lite message failed',
         'walite.group.message.received' => 'WhatsApp Lite group message received',
+        'sms.received' => 'SMS received from a customer',
+        'sms.sent' => 'SMS handed to Setu-SMS for sending',
+        'sms.delivered' => 'SMS delivered (the phone confirmed it)',
+        'sms.failed' => 'SMS failed for good',
         'bulk.completed' => 'Bulk import / sync / action finished (summary)',
         'job.completed' => 'Bulk job finished',
         'job.failed' => 'Bulk job failed',
     ];
 
     /** subject_type stored with each event. */
-    public const SUBJECTS = ['lead', 'contact', 'note', 'followup', 'call', 'walite_message', 'walite_group_message', 'bulk', 'job'];
+    public const SUBJECTS = ['lead', 'contact', 'note', 'followup', 'call', 'walite_message', 'walite_group_message', 'sms', 'bulk', 'job'];
 
     public static function has(string $type): bool
     {

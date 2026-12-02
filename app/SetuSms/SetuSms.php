@@ -113,6 +113,13 @@ class SetuSms
             return [false, 'Setu-SMS could not be reached: '.$e->getMessage()];
         }
         if ($res->successful()) {
+            if (! $res->json('duplicate')) {
+                SmsWebhooks::fire('sms.sent', $adminId, $leadId, [
+                    'id' => $res->json('message_id'), 'ref' => $ref, 'body' => $text, 'status' => 'queued',
+                    'scheduled_at' => $res->json('scheduled_at'), 'queued_at' => now()->toIso8601String(),
+                ]);
+            }
+
             return [true, ($res->json('duplicate') ? 'Setu-SMS already had this SMS' : 'Queued in Setu-SMS').($res->json('scheduled_at') ? ' for '.$res->json('scheduled_at') : '')];
         }
         $why = $res->json('message') ?: 'HTTP '.$res->status();
