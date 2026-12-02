@@ -25,6 +25,12 @@ class LeadsForNewChatsCommand extends Command
 
     public function handle(MessageIngestor $ingestor): int
     {
+        // Bulk gate: leads made for old chats in one run are one bulk batch.
+        return (int) \App\BulkGate\Origin::runBatch(\App\BulkGate\Origin::SYSTEM, fn () => $this->work($ingestor));
+    }
+
+    protected function work(MessageIngestor $ingestor): int
+    {
         $since = now()->subDays(max(1, (int) $this->option('days')));
         $accounts = WaLiteAccount::query()
             ->where('is_active', true)

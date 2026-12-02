@@ -14,6 +14,12 @@ class SyncTelecallerCommand extends Command
 
     public function handle(Pusher $pusher): int
     {
+        // Bulk gate: a run that changes more than 20 records is one bulk batch from then on.
+        return (int) \App\BulkGate\Burst::within((int) config('bulkgate.run_bulk_after', 20), \App\BulkGate\Origin::SYSTEM, fn () => $this->work($pusher));
+    }
+
+    protected function work(Pusher $pusher): int
+    {
         $r = $pusher->run();
         $this->info("Queued {$r['queued']}, sent {$r['sent']}, failed {$r['failed']}.");
 

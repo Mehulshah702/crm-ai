@@ -17,6 +17,12 @@ class NudgesCommand extends Command
 
     public function handle(): int
     {
+        // Bulk gate: a run that creates more than 20 records (a backlog) turns into one bulk batch from then on.
+        return (int) \App\BulkGate\Burst::within((int) config('bulkgate.run_bulk_after', 20), \App\BulkGate\Origin::SYSTEM, fn () => $this->work());
+    }
+
+    protected function work(): int
+    {
         $users = DB::table('users')->whereNotNull('admin_id')->when($this->option('user'), fn ($q, $u) => $q->where('id', $u))->get(['id', 'admin_id', 'name']);
         foreach ($users as $u) {
             if (! Ai::feature('nudges', (int) $u->admin_id)) {
