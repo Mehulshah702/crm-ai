@@ -21,10 +21,12 @@ class WebhookLagCommand extends Command
     {
         $lanes = $lag->measureAndStore();
 
-        Log::info('Webhook lanes', array_map(fn ($l) => ['waiting' => $l['waiting'], 'oldest_seconds' => $l['oldest_seconds']], $lanes));
+        Log::info('Webhook lanes', array_map(fn ($l) => ['waiting' => $l['waiting'], 'oldest_seconds' => $l['oldest_seconds'],
+            'delivered_1m' => $l['delivered_1m'] ?? 0, 'workers' => $l['workers'] ?? 0], $lanes));
 
         foreach ($lanes as $l) {
-            $line = sprintf('%-6s %-16s %6d waiting, oldest %s', $l['lane'], $l['queue'], $l['waiting'], WebhookLag::human($l['oldest_seconds']));
+            $line = sprintf('%-6s %-16s %6d waiting, oldest %-7s %5d delivered last minute, %d worker(s)', $l['lane'], $l['queue'], $l['waiting'],
+                WebhookLag::human($l['oldest_seconds']), $l['delivered_1m'] ?? 0, $l['workers'] ?? 0);
             if ($l['late']) {
                 Log::warning("Webhook {$l['lane']} lane is late", $l);
                 $this->warn($line.' (LATE, limit '.WebhookLag::human($l['alert_after']).')');

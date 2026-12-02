@@ -66,12 +66,48 @@ class WebhookLag
             }
         }
 
+        // Delivered in the last minute, per lane (legacy deliveries; v2 sends by their event).
+        $delivered = array_fill_keys(WebhookLanes::ORDER, 0);
+        foreach (DB::table('webhook_deliveries')->where('status', 'success')->where('delivered_at', '>=', $now->copy()->subMinute())
+            ->groupBy('event', DB::raw($bulkExpr))->selectRaw("event, {$bulkExpr} AS is_bulk, COUNT(*) AS n")->get() as $r) {
+            $delivered[WebhookLanes::laneFor($r->event, (int) $r->is_bulk ? 'bulk' : null)] += (int) $r->n;
+        }
+        if (Schema::hasTable('webhook_v2_sends')) {
+            foreach (DB::table('webhook_v2_sends')->where('status', 'success')->where('delivered_at', '>=', $now->copy()->subMinute())
+                ->groupBy('event')->selectRaw('event, SUM(item_count) AS n')->get() as $r) {
+                $delivered[WebhookLanes::laneFor($r->event)] += (int) $r->n;
+            }
+        }
+        $workers = self::workersPerQueue();
+
         $out = [];
         foreach ($lanes as $lane => $l) {
             $age = $l['oldest_at'] ? max(0, (int) $l['oldest_at']->diffInSeconds($now)) : 0;
             $limit = WebhookLanes::alertAfter($lane);
             $out[$lane] = ['lane' => $lane, 'queue' => $l['queue'], 'waiting' => $l['waiting'], 'oldest_seconds' => $age,
-                'alert_after' => $limit, 'late' => $age > $limit];
+                'alert_after' => $limit, 'late' => $age > $limit,
+                'delivered_1m' => $delivered[$lane] ?? 0, 'workers' => $workers[$l['queue']] ?? 0];
+        }
+
+        return $out;
+    }
+
+    /**
+     * Worker processes that take jobs from each queue (config/queue.php scheduled_workers, as the scheduler starts
+     * them; workers run by Supervisor are not counted).
+     *
+     * @return array<string, int>
+     */
+    public static function workersPerQueue(): array
+    {
+        $out = [];
+        foreach ((array) config('queue.scheduled_workers', []) as $worker) {
+            foreach (explode(',', (string) ($worker['queues'] ?? '')) as $queue) {
+                $queue = trim($queue);
+                if ($queue !== '') {
+                    $out[$queue] = ($out[$queue] ?? 0) + (int) ($worker['processes'] ?? 0);
+                }
+            }
         }
 
         return $out;
