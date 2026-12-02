@@ -50,8 +50,12 @@ return [
     'rate_limit' => [
         'mode' => env('RATE_LIMIT_MODE', 'off'),
         'store' => env('RATE_LIMIT_STORE', 'database'),   // database | redis
-        'live_per_min' => (int) env('RATE_LIMIT_LIVE_PER_MIN', 120),
-        'bulk_per_min' => (int) env('RATE_LIMIT_BULK_PER_MIN', 30),
+        'live_per_min' => (int) env('RATE_LIMIT_LIVE_PER_MIN', 600),
+        'bulk_per_min' => (int) env('RATE_LIMIT_BULK_PER_MIN', 60),
+        // Whole server, all companies together (0 = no server cap). Bulk calls are refused once less than
+        // server_live_reserve of it is left, so live calls still get through; live calls only when it is empty.
+        'server_per_min' => (int) env('RATE_LIMIT_SERVER_PER_MIN', 2000),
+        'server_live_reserve' => (float) env('RATE_LIMIT_SERVER_LIVE_RESERVE', 0.25),
     ],
 
     // Change log retention for sync_changes.

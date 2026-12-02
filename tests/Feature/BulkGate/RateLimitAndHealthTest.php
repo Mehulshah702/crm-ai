@@ -134,7 +134,7 @@ class RateLimitAndHealthTest extends TestCase
         Settings::put($this->admin->id, ['rate_limit.live_per_min' => '500']);
 
         $this->call_('sync_changes')->assertHeader('X-RateLimit-Limit', '500');
-        $this->call_('sync_changes', [], $this->other)->assertHeader('X-RateLimit-Limit', '120');
+        $this->call_('sync_changes', [], $this->other)->assertHeader('X-RateLimit-Limit', '600');
     }
 
     public function test_token_bucket_takes_and_refuses_atomically(): void

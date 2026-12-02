@@ -17,8 +17,10 @@ use Symfony\Component\HttpFoundation\Response;
  * headers and counts calls that would have been refused, never refuses; enforce = also
  * answers 429 with Retry-After (MCP: a JSON-RPC error "Rate limit exceeded: retry after N s").
  *
- * Buckets are per company: "live" (default 120 calls a minute, company setting
- * rate_limit.live_per_min) and "bulk" for the bulk lane tools (default 30 a minute).
+ * Buckets are per company: "live" (default 600 calls a minute, company setting
+ * rate_limit.live_per_min) and "bulk" for the bulk lane tools (default 60 a minute).
+ * On top, one whole-server bucket (RATE_LIMIT_SERVER_PER_MIN, default 2000): when the server is busy, bulk calls
+ * are refused first (once less than server_live_reserve of it is left), live calls only when it is empty.
  * The company is the account a call acts as: admin_email of an MCP tool call or of a REST
  * call with the master token, or the account a connection token is pinned to.
  * MCP handshakes (initialize, ping, tools/list, notifications) cost nothing.
@@ -47,7 +49,17 @@ class RateLimitApi
             : Flags::companyInt($companyId, 'rate_limit.live_per_min', (int) config('bulkgate.rate_limit.live_per_min', 120));
 
         try {
+            // Whole server first: a busy server turns bulk away before live.
+            if (! $free && ($busy = $this->serverBusy($bucket))) {
+                $this->countHit($companyId, 'server', $mode === 'enforce');
+                if ($mode === 'enforce') {
+                    return $this->withHeaders($this->refusal($request, $busy['retry_after']), $busy);
+                }
+            }
             $state = $free ? $this->buckets->peek("{$bucket}:{$companyId}", $limit) : $this->buckets->take("{$bucket}:{$companyId}", $limit);
+            if (! $free && $state['allowed'] && ($server = (int) config('bulkgate.rate_limit.server_per_min', 2000)) > 0) {
+                $this->buckets->take('server', $server);
+            }
         } catch (\Throwable $e) {
             report($e);
 
@@ -62,6 +74,25 @@ class RateLimitApi
         }
 
         return $this->withHeaders($next($request), $state);
+    }
+
+    /**
+     * The whole-server bucket's state when this call must wait, else null. Bulk calls stop once only the live reserve
+     * (server_live_reserve, 25 %) is left; live calls only when nothing is left.
+     */
+    private function serverBusy(string $bucket): ?array
+    {
+        $server = (int) config('bulkgate.rate_limit.server_per_min', 2000);
+        if ($server <= 0) {
+            return null;
+        }
+        $state = $this->buckets->peek('server', $server);
+        $floor = $bucket === 'bulk' ? (int) ceil($server * (float) config('bulkgate.rate_limit.server_live_reserve', 0.25)) : 0;
+        if ($state['remaining'] > $floor) {
+            return null;
+        }
+
+        return ['allowed' => false, 'retry_after' => max(1, (int) $state['retry_after'] ?: 1)] + $state;
     }
 
     /** @return array{0: ?int, 1: string, 2: bool} company id, bucket, free call */
