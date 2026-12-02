@@ -110,15 +110,16 @@ return [
     'ingest_lock_wait' => (int) env('WALITE_INGEST_LOCK_WAIT', 10),
 
     /*
-    | Messages a customer sent while the number was offline (phone off, gateway restarted,
-    | re-linked) reach the CRM later through WhatsApp's history sync. Those sent after the
-    | number was linked and within this many days are treated as live: they create the lead
-    | for a new number, count as unread, go to the lead timeline and fire the webhook.
-    | Older ones, and chats from before the number was linked, stay plain history.
+    | Reconnect catch-up. After a (re)connect WhatsApp re-delivers messages ("append" upserts and history
+    | batches, marked catchup by the gateway). They are stored, but handled as bulk: one bulk batch per reconnect
+    | (origin walite_sync), webhooks on the bulk lane, one bulk.completed for webhooks v2 in summary mode, no new
+    | lead, no Salesbot, no unread count. Only a CUSTOMER message sent while the number was offline (between
+    | last_disconnected_at and the reconnect) and younger than catchup_live_max_hours stays live: lead, unread,
+    | Salesbot and its own webhook on the live lane, as before. Our own messages in catch-up are never live.
     */
-    'missed_message_days' => (int) env('WALITE_MISSED_MESSAGE_DAYS', 7),
-    // …but never in the first minutes after the number was linked: that is the initial history import.
-    'missed_message_link_grace_minutes' => (int) env('WALITE_MISSED_MESSAGE_LINK_GRACE_MINUTES', 30),
+    'catchup_live_max_hours' => (int) env('WALITE_CATCHUP_LIVE_MAX_HOURS', 6),
+    // Clock difference allowed between WhatsApp's message time and the gateway's disconnect / connect times.
+    'catchup_clock_skew_seconds' => (int) env('WALITE_CATCHUP_CLOCK_SKEW_SECONDS', 120),
 
     // A Salesbot answers a missed message only if it is at most this many minutes old.
     'bot_reply_max_age_minutes' => (int) env('WALITE_BOT_REPLY_MAX_AGE_MINUTES', 30),

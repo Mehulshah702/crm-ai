@@ -36,13 +36,16 @@ class Origin
 
     public const SYSTEM = 'system';
 
+    /** WhatsApp Lite catch-up after a reconnect (messages re-delivered by WhatsApp). */
+    public const WALITE_SYNC = 'walite_sync';
+
     public const ALL = [
         self::USER, self::API, self::MCP, self::IMPORT,
-        self::TELECALLER_SYNC, self::SHEET_SYNC, self::BULK_ACTION, self::SYSTEM,
+        self::TELECALLER_SYNC, self::SHEET_SYNC, self::BULK_ACTION, self::SYSTEM, self::WALITE_SYNC,
     ];
 
     /** Origins whose changes normally come in bulk. */
-    public const BULK_ORIGINS = [self::IMPORT, self::TELECALLER_SYNC, self::SHEET_SYNC, self::BULK_ACTION];
+    public const BULK_ORIGINS = [self::IMPORT, self::TELECALLER_SYNC, self::SHEET_SYNC, self::BULK_ACTION, self::WALITE_SYNC];
 
     /** @var array<int, array{origin: string, bulk_batch_id: ?string}> */
     private static array $stack = [];
