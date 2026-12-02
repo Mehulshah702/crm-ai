@@ -119,6 +119,11 @@ class WhatsappLiteAdminTools implements ToolModule
                 'schema'      => $obj(['account_id' => $accountId], ['account_id']),
                 'handler'     => fn (User $admin, array $args) => $this->gatewayAction($admin, $args, 'status'),
             ],
+            'walite_reconnect_account' => [
+                'description' => 'Reconnect a WhatsApp Lite number: a fresh connection on the WhatsApp gateway, keeping its login (no QR scan, the number stays linked). Use it when a number shows "connected" but new messages stop coming into the CRM (walite_list_accounts stats: no message for hours while the phone is in use). Messages missed meanwhile are fetched again. The number is offline for a few seconds.',
+                'schema'      => $obj(['account_id' => $accountId], ['account_id']),
+                'handler'     => fn (User $admin, array $args) => $this->gatewayAction($admin, $args, 'restart'),
+            ],
             'walite_logout_account' => [
                 'description' => 'Disconnect (unlink) a WhatsApp Lite number from WhatsApp. Chat history stays in the CRM; the number can be linked again with walite_start_account. Needs confirm:true.',
                 'schema'      => $obj([

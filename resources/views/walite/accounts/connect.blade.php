@@ -49,6 +49,10 @@
         @if ($account->isConnected() || in_array($account->status, ['reconnecting', 'connecting', 'qr'], true))
         <div class="card-footer d-flex gap-2 justify-content-end">
             <a href="{{ route('walite.inbox') }}" class="btn btn-sm btn-outline-success"><i class="fa-solid fa-inbox"></i> Open inbox</a>
+            <form method="POST" action="{{ route('walite.accounts.reconnect', $account) }}" onsubmit="return confirm('Reconnect this WhatsApp? It stays linked (no QR scan). Use it when it shows Connected but new messages do not come in.');">
+                @csrf
+                <button class="btn btn-sm btn-outline-primary" title="Connected but no new messages? A fresh connection, no QR scan"><i class="fa-solid fa-rotate"></i> Reconnect</button>
+            </form>
             <form method="POST" action="{{ route('walite.accounts.logout', $account) }}" onsubmit="return confirm('Disconnect this WhatsApp from SetuCRM? Chat history stays in the CRM.');">
                 @csrf
                 <button class="btn btn-sm btn-outline-danger"><i class="fa-solid fa-link-slash"></i> Disconnect</button>
