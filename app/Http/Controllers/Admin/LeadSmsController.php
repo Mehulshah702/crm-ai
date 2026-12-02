@@ -5,11 +5,11 @@ namespace App\Http\Controllers\Admin;
 use App\Http\Controllers\Controller;
 use App\Models\Lead;
 use App\Models\Notification;
-use App\Models\NotificationRead;
 use App\Models\SmsTemplate;
 use App\SetuSms\SetuSms;
 use App\SetuSms\SmsAiDraft;
 use App\SetuSms\SmsAiSettings;
+use App\SetuSms\SmsUnread;
 use App\Services\AiReplyResolver;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
@@ -36,9 +36,10 @@ class LeadSmsController extends Controller
         return response()->json(['error' => $r['message'], 'message' => $r['message'], 'code' => $r['code'] ?? null], (int) ($r['status'] ?? 502));
     }
 
+    /** This person's unread SMS bell items for the lead (visibleTo: an item addressed to someone else, such as a failed-SMS bell, is not theirs). */
     private function unreadFor(Lead $lead, $user)
     {
-        return Notification::where('admin_id', $lead->admin_id)->where('channel', 'sms')->where('lead_id', $lead->id)
+        return Notification::visibleTo($user)->where('channel', 'sms')->where('lead_id', $lead->id)
             ->whereDoesntHave('reads', fn ($q) => $q->where('user_id', $user->id));
     }
 
@@ -49,9 +50,7 @@ class LeadSmsController extends Controller
         [$ok, $r] = SetuSms::leadMessages($request->user(), $l, max(0, (int) $request->query('after_id')), $request->boolean('mark_read'));
         if ($ok && $request->boolean('mark_read')) {
             // the person is looking at the conversation: its bell notifications and the card highlight are done for them
-            foreach ($this->unreadFor($l, $request->user())->pluck('id') as $id) {
-                NotificationRead::updateOrCreate(['notification_id' => $id, 'user_id' => $request->user()->id], ['read_at' => now()]);
-            }
+            SmsUnread::markRead($l, (int) $request->user()->id);
         }
 
         return $this->answer($ok, $r);
@@ -63,13 +62,17 @@ class LeadSmsController extends Controller
         return response()->json(['unread' => $this->unreadFor($this->lead($lead), $request->user())->count()]);
     }
 
-    /** POST setusms/lead/{lead}/send {text, ref, phone?, template_id?} */
+    /**
+     * POST setusms/lead/{lead}/send {text, ref, phone?, template_id?, confirm_opted_out?}
+     * A customer who texted STOP: 409 code "opted_out_confirm" until the person has confirmed ("Send anyway?") and the tab sends again with confirm_opted_out.
+     */
     public function send(Request $request, int $lead): JsonResponse
     {
-        $v = $request->validate(['text' => 'required|string|max:1600', 'ref' => 'required|string|max:120', 'phone' => 'nullable|string|max:30', 'template_id' => 'nullable|integer']);
+        $v = $request->validate(['text' => 'required|string|max:1600', 'ref' => 'required|string|max:120', 'phone' => 'nullable|string|max:30', 'template_id' => 'nullable|integer',
+            'confirm_opted_out' => 'nullable|boolean']);
         $l = $this->lead($lead);
         $templateId = ! empty($v['template_id']) && SmsTemplate::where('admin_id', $l->admin_id)->whereKey((int) $v['template_id'])->exists() ? (int) $v['template_id'] : null;
-        [$ok, $r] = SetuSms::leadSend($request->user(), $l, trim($v['text']), $v['ref'], $v['phone'] ?? null, $templateId);
+        [$ok, $r] = SetuSms::leadSend($request->user(), $l, trim($v['text']), $v['ref'], $v['phone'] ?? null, $templateId, ! empty($v['confirm_opted_out']));
 
         return $this->answer($ok, $r, ! empty($r['duplicate']) ? 200 : 201);
     }

@@ -156,11 +156,14 @@ class SetuSms
             'after_id' => $afterId ?: null, 'mark_read' => $markRead ?: null], fn ($v) => $v !== null));
     }
 
-    /** Send an SMS to the lead from the SMS tab. $ref names this click: the same ref twice sends once. */
-    public static function leadSend(User $user, Lead $lead, string $text, string $ref, ?string $phone = null, ?int $templateId = null): array
+    /**
+     * Send an SMS to the lead from the SMS tab. $ref names this click: the same ref twice sends once.
+     * A customer who texted STOP: Setu-SMS answers 409 code "opted_out_confirm" until the person has been asked and $confirmOptedOut is true.
+     */
+    public static function leadSend(User $user, Lead $lead, string $text, string $ref, ?string $phone = null, ?int $templateId = null, bool $confirmOptedOut = false): array
     {
         return self::call('lead/send', array_filter(['admin_id' => (int) $lead->admin_id, 'lead_id' => (int) $lead->id, 'user_id' => (int) $user->id,
-            'text' => $text, 'ref' => $ref, 'phone' => $phone, 'template_id' => $templateId], fn ($v) => $v !== null));
+            'text' => $text, 'ref' => $ref, 'phone' => $phone, 'template_id' => $templateId, 'confirm_opted_out' => $confirmOptedOut ?: null], fn ($v) => $v !== null));
     }
 
     /**

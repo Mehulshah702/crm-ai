@@ -36,7 +36,22 @@ The tab is called **Messenger** (*Pipelines → open a lead → Messenger*). Eve
   the customer already had N automatic answers in 24 h (default 2), or Setu-SMS refuses (limits, quiet hours). Every refusal is shown, with its reason, under the settings (*What the AI did with the latest texts*). Code: `app/SetuSms/SmsAutoReply.php`, `SmsAiChooser.php`, job `SmsAutoReplyJob` on the `automation` queue (needs the queue worker, like WhatsApp replies).
 - **AI and agents see the conversation.** Setu AI, the Ai Lead Card context and nudges read the full SMS conversation with who wrote each message (`SmsFacts`), the Summary tab counts SMS and shows the latest, and two MCP tools exist: `list_lead_sms_messages` and `send_lead_sms`
   (the second is a customer message: for a lead whose AI is OFF it is refused unless the call carries `human_confirmed`, like the WhatsApp sends).
-- **Not built (on purpose):** status events from Setu-SMS (the tab polls, ticks follow), MSG91 anything (untouched), lead merge (the CRM has none).
+- **Not built (on purpose):** "sent / delivered" events from Setu-SMS (the tab polls, ticks follow; only a FINAL failure is announced, see Alerts), MSG91 anything (untouched), lead merge (the CRM has none).
+
+## Alerts (failed SMS, reading, STOP)
+
+Setu-SMS announces two more events on the same signed door (`POST /api/setusms/events`, `SetuSmsEventController`, handled by `SmsEvents`):
+- **`sms.failed`**: an SMS failed for good. A bell (channel `sms`, type `sms_failed`, title "SMS to *name* failed", body = the phone's reason and the first words of the text) **addressed to one person** (`meta.notify_user_ids`, the existing "Setu Pro" way to address a notification):
+  the person who wrote it; when the AI or a stage rule sent it, the lead's owner (`leads.assigned_to`); nobody left to name = everyone who may see the lead. It opens the lead's Messenger tab (the message shows with its red mark and the reason) and lights the card for that person like any unread SMS, until they open the tab.
+  Idempotent per message (`setusms_failed_events`, unique on `admin_id + sms_message_id`; Setu-SMS retries a call it did not hear back from).
+- **`sms.read`**: someone read the chat in the Setu-SMS app or on its Chats page, so their bell items for that lead's SMS are read (`SmsUnread::markRead`) and the card stops glowing for them.
+
+The tab's unread number and the board's glow only count bell items **meant for that person** (`Notification::visibleTo`): another employee's failed-SMS bell is not yours.
+
+**STOP asks first, on every screen.** Setu-SMS answers a person's SMS to a customer who texted STOP with `409 opted_out_confirm` until the call carries `confirm_opted_out`. The tab shows a red banner above the composer when the chosen number is opted out (the flag comes with each number in `lead/messages`) and asks "Send anyway?" before sending; if the banner was not up yet (the customer texted STOP a second ago) the 409 triggers the same question and the same click is sent again with the same `ref`.
+MCP `send_lead_sms` refuses such a customer with a plain explanation and takes `confirm_opted_out` (to be used only after a person clearly said yes). Automatic SMS (AI auto-reply, stage rules) are refused outright, as before.
+
+Tests: `tests/Unit/SmsAlertsTest.php` (14). Needs the migration `2026_12_03_100000_setusms_failed_events`.
 
 ## Settings (`.env`)
 

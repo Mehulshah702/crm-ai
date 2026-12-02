@@ -158,10 +158,16 @@ window.SetuSmsLead = window.SetuSmsLead || (function () {
         sel.style.display = st.numbers.length > 1 ? '' : 'none';
         wrap.querySelector('[data-to-one]').textContent = st.numbers.length === 1 ? st.numbers[0].phone : '';
         if (phoneBefore !== selectedPhone()) st.templates = null;   // ##contact_phone## follows the number being texted
+        refreshStop();
         refreshSendButton();
     }
 
     const selectedPhone = () => { const s = st && st.el.querySelector('[data-to]'); return s && s.value ? s.value : (st && st.numbers[0] ? st.numbers[0].phone : ''); };
+
+    // A customer who texted STOP may still be written to by a person, but never by accident: a red banner, and "Send anyway?" before the SMS goes (Setu-SMS enforces it: 409).
+    const STOP_Q = 'This customer texted STOP earlier. Send anyway?';
+    const optedOutNow = () => { if (!st) return false; const p = selectedPhone(); const n = st.numbers.find((x) => x.phone === p); return !!(n && n.opted_out); };
+    function refreshStop() { const b = st && st.el.querySelector('[data-stop]'); if (b) b.style.display = optedOutNow() ? '' : 'none'; }
 
     function refreshSendButton() {
         const ta = st.el.querySelector('[data-text]'), btn = st.el.querySelector('[data-send]');
@@ -262,7 +268,19 @@ window.SetuSmsLead = window.SetuSmsLead || (function () {
             const body = { text, ref: 'lead' + st.leadId + '-' + Date.now() + '-' + Math.random().toString(36).slice(2, 8) };
             if (st.numbers.length) body.phone = st.el.querySelector('[data-to]').value;
             if (st.templateId) body.template_id = st.templateId;
-            const d = await api(url('send', st.leadId), { method: 'POST', body: JSON.stringify(body) });
+            if (optedOutNow()) {
+                if (!window.confirm(STOP_Q)) return;   // asked about STOP and the person said no: nothing is sent (the finally below frees the button)
+                body.confirm_opted_out = true;
+            }
+            let d;
+            try { d = await api(url('send', st.leadId), { method: 'POST', body: JSON.stringify(body) }); }
+            catch (e) {
+                // the tab did not know yet (the customer texted STOP a moment ago): ask now and send again with the same ref
+                if (e.code !== 'opted_out_confirm' || body.confirm_opted_out) throw e;
+                if (st !== mine || !window.confirm(STOP_Q)) { if (st === mine) refreshStop(); return; }
+                body.confirm_opted_out = true;
+                d = await api(url('send', st.leadId), { method: 'POST', body: JSON.stringify(body) });
+            }
             if (st !== mine) return;
             ta.value = ''; ta.style.height = 'auto'; st.errShown = false; st.draftShown = false; st.templateId = null;
             if (d.warning) { showNotice('', d.warning); st.errShown = true; }
@@ -286,6 +304,7 @@ window.SetuSmsLead = window.SetuSmsLead || (function () {
             <div class="ss-head"><span class="ss-title"><i class="fi fi-rr-comment-sms"></i> Messenger <span style="font-weight:400;font-size:12px;color:var(--bs-secondary-color)">SMS</span></span><span class="ss-via" data-via></span><button type="button" data-refresh title="Refresh">&#8635;</button></div>
             <div class="ss-scroll" data-scroll><div class="ss-state" data-state>Loading&hellip;</div></div>
             <div class="ss-notice" data-notice style="display:none"></div>
+            <div class="ss-notice ss-bad" data-stop role="alert" style="display:none"><b>This customer texted STOP.</b> You can still write to them, but you will be asked to confirm.</div>
             <div class="ss-composer">
                 <div class="ss-to">To <span data-to-one></span><select data-to></select>
                     <button type="button" class="ss-tool" data-tpl-btn title="Insert an SMS template, filled in for this lead"><i class="fi fi-rr-document"></i> Templates</button>
@@ -302,7 +321,7 @@ window.SetuSmsLead = window.SetuSmsLead || (function () {
         st.el.querySelector('[data-refresh]').addEventListener('click', () => load(false));
         st.el.querySelector('[data-tpl-btn]').addEventListener('click', openPicker);
         st.el.querySelector('[data-ai-btn]').addEventListener('click', draft);
-        st.el.querySelector('[data-to]').addEventListener('change', () => { st.templates = null; closePicker(); });
+        st.el.querySelector('[data-to]').addEventListener('change', () => { st.templates = null; closePicker(); refreshStop(); });
         load(true);
         api(url('ai', leadId)).then((d) => { if (st === mine) { st.ai = d; refreshSendButton(); } }).catch(() => { if (st === mine) { st.ai = { available: false, reason: 'AI draft is not available right now.' }; refreshSendButton(); } });
         st.timer = setInterval(() => {

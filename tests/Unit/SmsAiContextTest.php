@@ -138,6 +138,7 @@ class SmsAiContextTest extends MessengerTestCase
 
     public function test_an_agent_reads_the_conversation_through_setu_sms(): void
     {
+        \Illuminate\Support\Carbon::setTestNow(now()->startOfSecond());   // the fake answer and the assertion both read now(): a second ticking between them made this test flaky
         Http::fake(['sms.example.com/*' => Http::response($this->conversation(['opted_out' => true, 'last_human_out_at' => '2026-12-01T10:00:00+05:30']))]);
 
         $r = app(McpToolRegistry::class)->call('list_lead_sms_messages', ['lead_id' => $this->lead->id, 'limit' => 5], $this->owner);
