@@ -280,6 +280,11 @@ class PipelineVacationService
 
         $built = false;
 
+        // Automatic follow-ups are off for now (config/features.php → AUTO_FOLLOWUPS).
+        if (! config('features.auto_followups')) {
+            return false;
+        }
+
         if ($setting->call_followup_template_id) {
             $this->createFollowupsFromTemplate($lead, 'call', $setting->call_followup_template_id);
             $built = true;

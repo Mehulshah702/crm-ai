@@ -256,6 +256,8 @@
                         <li class="menu-item" data-menu-item="automation.formula"><a class="menu-link {{ $is('admin.formula-rules.*') ? 'active' : '' }}" href="{{ route('admin.formula-rules.index') }}"><i class="fi fi-rr-calculator"></i><span class="menu-label">Submission rules</span></a></li>
                         @endcan
                         @endcanany
+                        @if (config('features.call_followup_pages'))
+                        {{-- Call follow-ups section: hidden for now (config/features.php → CALL_FOLLOWUP_PAGES). --}}
                         @canany(['role.view', 'user.view', 'lead.view'])
                         <li class="menu-heading mt-1"><span class="menu-label">Call follow-ups</span></li>
                         @endcanany
@@ -269,6 +271,7 @@
                         <li class="menu-item" data-menu-item="automation.callsetup"><a class="menu-link {{ $is('admin.followup.setup*') ? 'active' : '' }}" href="{{ route('admin.followup.setup') }}"><i class="fi fi-rr-settings-sliders"></i><span class="menu-label">Default follow-ups</span></a></li>
                         <li class="menu-item" data-menu-item="automation.reporttypes"><a class="menu-link {{ $is('admin.followup.type*') ? 'active' : '' }}" href="{{ route('admin.followup.type') }}"><i class="fi fi-rr-list-check"></i><span class="menu-label">Call report types</span></a></li>
                         @endcanany
+                        @endif
                         @if ($u->can('bulk_sms.view') || $u->can('bulk_email.view') || $u->can('sms.view') || $has('leadmail.templates.index') || ($setuSmsUrl && $pc('sms_chat.view')))
                         <li class="menu-heading mt-1"><span class="menu-label">SMS &amp; email</span></li>
                         @endif

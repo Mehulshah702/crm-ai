@@ -308,21 +308,21 @@ Route::middleware(['auth', 'admin'])->name('admin.')->group(function () {
     // Follow-ups
     Route::get('/followups/today', [FollowUpController::class, 'todayFollowups'])->name('followup.today');
     Route::get('/followup-scheduled', [FollowUpController::class, 'getLeadFeed'])->name('followup.scheduled');
-    Route::get('/followup-type', [FollowUpController::class, 'type'])->name('followup.type');
-    Route::get('/followup-type/create', [FollowUpController::class, 'type_create'])->name('followup.type.create');
-    Route::post('/followup-type/store', [FollowUpController::class, 'type_store'])->name('followup.type.store');
-    Route::get('/followup-type/{type}/edit', [FollowUpController::class, 'type_edit'])->name('followup.type.edit');
-    Route::post('/followup-type/{type}/update', [FollowUpController::class, 'type_update'])->name('followup.type.update');
-    Route::delete('/followup-type/{type}/delete', [FollowUpController::class, 'type_destroy'])->name('followup.type.destroy');
+    Route::get('/followup-type', [FollowUpController::class, 'type'])->name('followup.type')->middleware('call-followup-pages');
+    Route::get('/followup-type/create', [FollowUpController::class, 'type_create'])->name('followup.type.create')->middleware('call-followup-pages');
+    Route::post('/followup-type/store', [FollowUpController::class, 'type_store'])->name('followup.type.store')->middleware('call-followup-pages');
+    Route::get('/followup-type/{type}/edit', [FollowUpController::class, 'type_edit'])->name('followup.type.edit')->middleware('call-followup-pages');
+    Route::post('/followup-type/{type}/update', [FollowUpController::class, 'type_update'])->name('followup.type.update')->middleware('call-followup-pages');
+    Route::delete('/followup-type/{type}/delete', [FollowUpController::class, 'type_destroy'])->name('followup.type.destroy')->middleware('call-followup-pages');
     Route::get('/followup-scheduled/data', [FollowUpController::class, 'getScheduledData'])->name('followup.scheduled.data');
     // Manual call follow-ups (scheduled by hand, on top of the stage schedule).
-    Route::get('/followup-manual', [\App\Http\Controllers\Admin\ManualCallFollowupController::class, 'index'])->name('followup.manual.index');
-    Route::get('/followup-manual/leads', [\App\Http\Controllers\Admin\ManualCallFollowupController::class, 'searchLeads'])->name('followup.manual.leads');
-    Route::post('/followup-manual', [\App\Http\Controllers\Admin\ManualCallFollowupController::class, 'store'])->name('followup.manual.store');
-    Route::delete('/followup-manual/{followup}', [\App\Http\Controllers\Admin\ManualCallFollowupController::class, 'destroy'])->name('followup.manual.destroy');
-    Route::get('/followup-setup', [FollowUpController::class, 'setup'])->name('followup.setup');
-    Route::get('/followup-setup/create', [FollowUpController::class, 'setup_create'])->name('followup.setup.create');
-    Route::post('/followup-setup/store', [FollowUpController::class, 'setup_store'])->name('followup.setup.store');
+    Route::get('/followup-manual', [\App\Http\Controllers\Admin\ManualCallFollowupController::class, 'index'])->name('followup.manual.index')->middleware('call-followup-pages');
+    Route::get('/followup-manual/leads', [\App\Http\Controllers\Admin\ManualCallFollowupController::class, 'searchLeads'])->name('followup.manual.leads')->middleware('call-followup-pages');
+    Route::post('/followup-manual', [\App\Http\Controllers\Admin\ManualCallFollowupController::class, 'store'])->name('followup.manual.store')->middleware('call-followup-pages');
+    Route::delete('/followup-manual/{followup}', [\App\Http\Controllers\Admin\ManualCallFollowupController::class, 'destroy'])->name('followup.manual.destroy')->middleware('call-followup-pages');
+    Route::get('/followup-setup', [FollowUpController::class, 'setup'])->name('followup.setup')->middleware('call-followup-pages');
+    Route::get('/followup-setup/create', [FollowUpController::class, 'setup_create'])->name('followup.setup.create')->middleware('call-followup-pages');
+    Route::post('/followup-setup/store', [FollowUpController::class, 'setup_store'])->name('followup.setup.store')->middleware('call-followup-pages');
     Route::get('/leads/{lead}/followup-feed', [FollowUpController::class, 'getLeadFollowupFeed'])->name('leads.followup_feed');
     Route::get('/leads/{lead}/followups-paged', [FollowUpController::class, 'getLeadFollowupsPaged'])->name('leads.followups_paged');
     Route::post('/followups/{followup}/complete', [FollowUpController::class, 'complete'])->name('followup.complete');
@@ -330,9 +330,9 @@ Route::middleware(['auth', 'admin'])->name('admin.')->group(function () {
     Route::patch('/followups/{followup}/reschedule', [FollowUpController::class, 'reschedule'])->name('followup.reschedule');
     Route::patch('/followups/{followup}/type', [FollowUpController::class, 'updateType'])->name('followup.update_type');
 
-    Route::get('/followup-setup/{setup}/edit', [FollowUpController::class, 'setup_edit'])->name('followup.setup.edit');
-    Route::post('/followup-setup/{setup}/update', [FollowUpController::class, 'setup_update'])->name('followup.setup.update');
-    Route::delete('/followup-setup/{setup}/delete', [FollowUpController::class, 'setup_destroy'])->name('followup.setup.destroy');
+    Route::get('/followup-setup/{setup}/edit', [FollowUpController::class, 'setup_edit'])->name('followup.setup.edit')->middleware('call-followup-pages');
+    Route::post('/followup-setup/{setup}/update', [FollowUpController::class, 'setup_update'])->name('followup.setup.update')->middleware('call-followup-pages');
+    Route::delete('/followup-setup/{setup}/delete', [FollowUpController::class, 'setup_destroy'])->name('followup.setup.destroy')->middleware('call-followup-pages');
 
     // Tag Management (admin only - enforced in controller)
     Route::get('/tags', [TagController::class, 'index'])->name('tags.index');

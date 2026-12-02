@@ -63,7 +63,8 @@ class SettingsController extends Controller
     // -------------------------------------------------------------------------------------- rules
 
     // The rules are built in (Services\BuiltInRules): the system writes them for every company, so nobody creates or edits one,
-    // here or anywhere else (there is no tool for them in the MCP server either). The code that did is kept, switched off,
+    // here or anywhere else; each one is only switched on or off per company (BuiltInRules::SETTINGS, MCP update_builtin_followup_rules).
+    // The code that let a person write rules is kept, switched off,
     // until it is removed on purpose: ruleData() below and views/callfollowups/rule-form.blade.php.
 
     public function storeRule(Request $request)
@@ -78,7 +79,7 @@ class SettingsController extends Controller
 
     /**
      * A rule somebody wrote by hand before the rules were built in can still be switched off (and only off).
-     * A built-in rule cannot: every lead always gets its follow-ups.
+     * A built-in rule cannot here: it follows the company's switch (BuiltInRules::SETTINGS).
      */
     public function ruleState(Request $request, CallFollowupRule $rule)
     {

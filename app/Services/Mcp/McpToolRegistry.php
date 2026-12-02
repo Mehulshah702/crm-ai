@@ -67,6 +67,8 @@ class McpToolRegistry
         \App\Services\Mcp\Tools\LeadAiTools::class,
         // The lead panel's Messenger tab: SMS through Setu-SMS (send_lead_sms is guarded by the per-lead AI switch like the WhatsApp sends)
         \App\Services\Mcp\Tools\SmsMessengerTools::class,
+        // The per-company switches for the built-in auto follow-up rules
+        \App\Services\Mcp\Tools\BuiltinFollowupRuleTools::class,
         // Bulk gate: sync_changes (change log)
         \App\BulkGate\Mcp\ChangeTools::class,
         \App\BulkGate\Mcp\LeadBatchTools::class,
@@ -908,7 +910,13 @@ class McpToolRegistry
         ];
     }
 
+    /** Every AI tool call runs inside AiContext, so the code it reaches knows the AI is acting. */
     public function call(string $name, array $args, ?User $admin, bool $isMaster = false): array
+    {
+        return \App\Support\AiContext::run(fn () => $this->dispatchTool($name, $args, $admin, $isMaster));
+    }
+
+    private function dispatchTool(string $name, array $args, ?User $admin, bool $isMaster = false): array
     {
         if ($isMaster) {
             if ($name === 'list_admins') {

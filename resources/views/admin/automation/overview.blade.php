@@ -622,10 +622,12 @@
                                         <a href="#collapseCall{{ $stage->id }}_{{ $callTemplate->id }}" class="ao-block-edit" data-bs-toggle="collapse" title="Toggle Steps" aria-expanded="false">
                                             <i class="fi fi-rr-angle-down"></i>
                                         </a>
+                                        @if (config('features.call_followup_pages'))
                                         <a href="{{ route('admin.followup.setup.edit', $callTemplate->id) }}"
                                            class="ao-block-edit ms-1" title="Edit">
                                             <i class="fi fi-rr-pencil"></i>
                                         </a>
+                                        @endif
                                         <button class="ao-block-delete ms-1"
                                                 title="Remove followup"
                                                 data-delete-type="call"
