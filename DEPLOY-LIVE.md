@@ -317,3 +317,70 @@ No migration. Jobs already waiting on the `webhooks` queue are still worked by t
 - Run a bulk import (or wait for 00:01) and send a WhatsApp message to a linked number: its `walite.message.received`
   delivery must reach the Spark within seconds (Webhooks → delivery log, or `webhook_deliveries.created_at` vs.
   `delivered_at`), while the `bulk` / `low` lanes still show a backlog in `webhooks:lag`.
+
+## Every bulk flow through the bulk lane, a faster live lane (Dec 2026)
+
+**What changes**
+- WhatsApp Lite reconnect catch-up (`append` upserts, history batches) is one bulk batch per reconnect (origin `walite_sync`):
+  bulk-lane webhooks, one `bulk.completed` for v2 summary endpoints, no auto-lead, no Salesbot, no unread. Only a customer
+  message sent while the number was offline and younger than `WALITE_CATCHUP_LIVE_MAX_HOURS` (6) stays live.
+- Bulk flows tagged: `followups:plan` (`--idle` one batch; the minute run turns bulk after 20 events), `telecaller:sync-followups`,
+  `pro:calls`, `pro:nudges`, `social:poll`, `website:pump` (bulk after 20), `walite:leads-for-new-chats`,
+  `whatsapp:backfill-messages`, WhatsApp Lite broadcasts, company deletion, more MCP tools and mass routes.
+- Burst guard: more than `BULKGATE_BURST_MAX_PER_MIN` (60) events of one non-live type per company per minute outside a bulk
+  batch → the rest of that minute goes to the bulk lane (logged `[BulkGate] burst`).
+- Live lane: SMS events (`sms.received`, `sms.sent`, `sms.failed`; `sms.delivered` is normal), 4 workers, 5 s timeout,
+  retries after 15 s and 60 s, then the normal ladder. API limits live 600 / bulk 60 a minute per company, 2000 per server.
+
+**Deploy, in this order**
+
+1. Migration (additive: `walite_accounts.last_disconnected_at`, `walite_messages.catchup`, `change_events.origin` value `walite_sync`):
+   ```bash
+   php artisan migrate --force
+   ```
+2. Laravel code: pull, then
+   ```bash
+   php artisan config:cache && php artisan route:cache && php artisan view:cache
+   ```
+3. Queue workers:
+   ```bash
+   php artisan queue:restart
+   ```
+4. WhatsApp gateway (sends `catchup` and `last_disconnected_at`):
+   ```bash
+   cd wa-gateway && pm2 restart setucrm-wa-gateway
+   ```
+5. In each brand's webhook settings (v2 endpoints): **Imports, syncs and bulk actions = summary**.
+6. Check:
+   ```bash
+   php artisan webhooks:lag
+   ```
+   `live` must show low waits, 4 workers, and deliveries per minute while a bulk job runs. Re-link a test number: old chats
+   arrive on the bulk lane (`bulk_batch_id` `walite:<id>:<time>` in the webhook log), a new message to it goes live within seconds.
+
+**New `.env` keys (all optional; defaults shown)**
+
+```dotenv
+QUEUE_WEBHOOK_LIVE_WORKERS=4
+QUEUE_WEBHOOK_V2_LIVE_WORKERS=2
+WEBHOOKS_LIVE_TIMEOUT=5
+WEBHOOKS_V2_LIVE_ENDPOINT_INFLIGHT=4
+RATE_LIMIT_LIVE_PER_MIN=600
+RATE_LIMIT_BULK_PER_MIN=60
+RATE_LIMIT_SERVER_PER_MIN=2000
+RATE_LIMIT_SERVER_LIVE_RESERVE=0.25
+BULKGATE_BURST_MAX_PER_MIN=60
+BULKGATE_RUN_BULK_AFTER=20
+WALITE_CATCHUP_LIVE_MAX_HOURS=6
+```
+
+**Capacity check (staging copy, before raising workers on the 2-CPU server):**
+
+```bash
+php artisan webhooks:loadtest --admin=<test company email> --lane=live --events=2000 --bulk-events=3000
+```
+
+If it warns that CPU went over 80 %, lower `QUEUE_WEBHOOK_LIVE_WORKERS` (and `QUEUE_WEBHOOK_WORKERS`) and run it again.
+
+**Rollback by env:** `QUEUE_WEBHOOK_LIVE_WORKERS=2`, `RATE_LIMIT_MODE=off`, `BULKGATE_BURST_MAX_PER_MIN=0`, then
+`php artisan config:cache && php artisan queue:restart`.
