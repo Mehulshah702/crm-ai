@@ -82,13 +82,22 @@ class V2Pump
 
                 continue;
             }
-            if (V2Send::query()->where('endpoint_id', $endpointId)->whereIn('status', V2Send::OPEN)->count() >= $cap) {
+            // Live sends may have more open at once (WEBHOOKS_V2_LIVE_ENDPOINT_INFLIGHT), so a burst of live events to one
+            // endpoint is not held to the normal limit.
+            $liveCap = max($cap, (int) config('bulkgate.webhooks_v2.live_endpoint_inflight', 4));
+            $open = V2Send::query()->where('endpoint_id', $endpointId)->whereIn('status', V2Send::OPEN)->count();
+            if ($open >= $liveCap) {
                 continue;
             }
             $items = $this->pick($endpoint);
-            if ($items->isNotEmpty()) {
-                return $this->claim($endpoint, $items);
+            if ($items->isEmpty()) {
+                continue;
             }
+            if ($open >= $cap && WebhookLanes::laneForMany($items->map(fn ($i) => ['event' => $i->event_type, 'bulk_batch_id' => $i->bulk_batch_id])) !== WebhookLanes::LIVE) {
+                continue;   // only live sends may use the extra room
+            }
+
+            return $this->claim($endpoint, $items);
         }
 
         return null;
@@ -147,6 +156,17 @@ class V2Pump
         }
 
         return $out;
+    }
+
+    /** The lane of a v2 send: the most urgent lane of its item(s) (WebhookLanes). */
+    public static function laneForSend(int $sendId): string
+    {
+        $items = V2Item::query()->where('webhook_v2_items.send_id', $sendId)
+            ->leftJoin('change_events', 'change_events.id', '=', 'webhook_v2_items.change_event_id')
+            ->get(['change_events.event_type', 'change_events.bulk_batch_id'])
+            ->map(fn ($r) => ['event' => $r->event_type, 'bulk_batch_id' => $r->bulk_batch_id]);
+
+        return WebhookLanes::laneForMany($items);
     }
 
     /** The queue of a v2 send: the lane of its event(s) (WebhookLanes). */

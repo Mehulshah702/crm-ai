@@ -59,8 +59,9 @@ class V2Sender
 
         $started = hrtime(true);
         try {
-            $response = Http::timeout((int) config('webhooks.timeout', 10))
-                ->connectTimeout((int) config('webhooks.connect_timeout', 5))
+            $timeout = \App\Services\Webhooks\WebhookLanes::timeout(V2Pump::laneForSend((int) $send->id));
+            $response = Http::timeout($timeout)
+                ->connectTimeout(min((int) config('webhooks.connect_timeout', 5), $timeout))
                 ->withoutRedirecting()
                 // hints for the Transaction logs page (ignored by Guzzle, and by everything when logging is off)
                 ->withOptions(['setu_log' => [
@@ -114,7 +115,9 @@ class V2Sender
 
     private function finish(V2Send $send, ?WebhookEndpoint $endpoint, bool $ok, ?bool $retryable, $response, ?string $error, ?int $ms): V2Send
     {
-        $schedule = (array) config('bulkgate.webhooks_v2.retry_seconds', [30, 120, 600, 1800, 7200, 21600]);
+        // Live sends: two quick retries (15 s, 60 s) before the normal ladder.
+        $schedule = \App\Services\Webhooks\WebhookLanes::retrySeconds(V2Pump::laneForSend((int) $send->id),
+            (array) config('bulkgate.webhooks_v2.retry_seconds', [30, 120, 600, 1800, 7200, 21600]));
         $retry = ! $ok && $retryable && $send->attempts <= count($schedule);
 
         $send->fill([

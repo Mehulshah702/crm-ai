@@ -80,6 +80,8 @@ return [
         'queue' => env('WEBHOOKS_V2_QUEUE', 'webhooks-v2'),
         // POSTs one endpoint may have open (sending or waiting to retry) at once.
         'endpoint_inflight' => (int) env('WEBHOOKS_V2_ENDPOINT_INFLIGHT', 2),
+        // …and live sends (WhatsApp, SMS, new leads) up to this many.
+        'live_endpoint_inflight' => (int) env('WEBHOOKS_V2_LIVE_ENDPOINT_INFLIGHT', 4),
         // Retry waits after a failed attempt (seconds); after the last one the send is failed.
         'retry_seconds' => [30, 120, 600, 1800, 7200, 21600],
         // A bulk batch with no new change for this long is summed up as bulk.completed.
