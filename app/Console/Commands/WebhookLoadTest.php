@@ -10,6 +10,7 @@ use App\Services\Webhooks\WebhookLanes;
 use App\Services\Webhooks\WebhookPayload;
 use Illuminate\Console\Command;
 use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Facades\Schema;
 use Illuminate\Support\Str;
 use Symfony\Component\Process\Process;
 
@@ -114,7 +115,7 @@ class WebhookLoadTest extends Command
     {
         $event = self::EVENT[$lane];
         $batch = $lane === 'bulk' ? 'loadtest:'.Str::random(8) : null;
-        $hasOrigin = \Illuminate\Support\Facades\Schema::hasColumn('webhook_deliveries', 'bulk_batch_id');
+        $hasOrigin = Schema::hasColumn('webhook_deliveries', 'bulk_batch_id');
         for ($i = 1; $i <= $n; $i++) {
             $envelope = WebhookPayload::envelope((int) $endpoint->admin_id, $event, ['loadtest' => ['n' => $i, 'lane' => $lane]]);
             $d = WebhookDelivery::create([
@@ -129,7 +130,7 @@ class WebhookLoadTest extends Command
     {
         $dir = storage_path('app/loadtest');
         @mkdir($dir, 0775, true);
-        file_put_contents($dir.'/receiver.php', "<?php usleep(".max(0, $ms)." * 1000); http_response_code(200); echo 'ok';\n");
+        file_put_contents($dir.'/receiver.php', '<?php usleep('.max(0, $ms)." * 1000); http_response_code(200); echo 'ok';\n");
         $p = new Process([PHP_BINARY, '-S', "127.0.0.1:{$port}", $dir.'/receiver.php']);
         $p->setTimeout(null);
         $p->start();
