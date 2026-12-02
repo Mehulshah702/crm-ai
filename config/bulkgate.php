@@ -103,6 +103,18 @@ return [
         'start_bulk_batch', 'resend_bulk_batch', 'retry_failed_bulk_recipients', 'retry_bulk_recipient',
         'send_bulk_sms', 'send_bulk_whatsapp', 'send_bulk_email',
         'bulk_delete_contacts', 'delete_contacts', 'convert_datasource_contacts',
+        // Stage / data-source set-up that re-plans or moves many leads, sheet syncs, broadcasts, imports.
+        'set_stage_followups', 'remove_stage_followups', 'update_builtin_followup_rules',
+        'set_datasource_stage_connection', 'update_datasource_pipeline', 'sync_google_sheet_import', 'add_google_sheet_import',
+        'walite_create_broadcast', 'walite_broadcast_action', 'delete_automations', 'import_contacts', 'revert_contact_import',
+        // Deletes and moves that reach every lead of a pipeline, stage, user, number or company.
+        'delete_pipeline', 'delete_stage', 'set_pipeline_vacation', 'delete_user', 'delete_company', 'walite_delete_account',
+    ],
+
+    // Tools that are bulk only when they get more than one record in this argument (one record stays live).
+    // groups_share_lead is not here: it takes exactly one lead.
+    'mcp_bulk_tools_when_many' => [
+        'walite_run_salesbot' => 'lead_ids',
     ],
 
     // Bulk lane limits.
