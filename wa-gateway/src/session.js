@@ -83,6 +83,10 @@ export class Session {
     if (changed || extra.force) {
       sendEvent(this.id, 'connection', {
         status,
+        at: new Date().toISOString(), // when it changed here (the outbox may deliver this event late)
+        // When the connection last dropped: messages a customer sent between then and this reconnect come in
+        // as catch-up, and only those are treated as live by the CRM (MessageIngestor::catchupIsLive).
+        last_disconnected_at: this.lastDisconnect?.at ?? null,
         phone: this.phone,
         name: this.name,
         code: this.lastDisconnect?.code ?? null,
@@ -357,7 +361,10 @@ export class Session {
       const n = await normalize(this, m, { download: true });
       if (n) out.push(n);
     }
-    if (out.length) sendEvent(this.id, 'messages', { history: false, messages: out });
+    // "notify" = a new message (live). "append" = catch-up WhatsApp delivers after a (re)connect: messages missed while
+    // offline and older ones. The CRM puts catch-up through the bulk lane and keeps only recent customer messages
+    // from the offline gap live.
+    if (out.length) sendEvent(this.id, 'messages', { history: false, catchup: type !== 'notify', messages: out });
   }
 
   async onHistory({ messages = [], contacts = [] }) {
@@ -378,11 +385,11 @@ export class Session {
       const n = await normalize(this, m, { download: false });
       if (n) batch.push(n);
       if (batch.length >= 200) {
-        sendEvent(this.id, 'messages', { history: true, messages: batch });
+        sendEvent(this.id, 'messages', { history: true, catchup: true, messages: batch });
         batch = [];
       }
     }
-    if (batch.length) sendEvent(this.id, 'messages', { history: true, messages: batch });
+    if (batch.length) sendEvent(this.id, 'messages', { history: true, catchup: true, messages: batch });
   }
 
   onUpdates(updates) {
