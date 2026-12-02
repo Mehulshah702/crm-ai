@@ -6,6 +6,7 @@ use App\BulkGate\Flags;
 use App\BulkGate\Ops\DeliveryHealth;
 use App\Http\Controllers\Controller;
 use App\Models\User;
+use App\Services\Webhooks\WebhookLag;
 use App\SetuPro\Services\Settings;
 use Illuminate\Http\Request;
 
@@ -28,7 +29,7 @@ class DeliveryHealthController extends Controller
         'bulk_lane.max_items_per_min' => 'Bulk lane items a minute',
     ];
 
-    public function index(DeliveryHealth $health)
+    public function index(DeliveryHealth $health, WebhookLag $lag)
     {
         return view('superadmin.delivery-health.index', [
             'rows' => $health->rows(),
@@ -36,6 +37,7 @@ class DeliveryHealthController extends Controller
             'mode' => Flags::rateLimitMode(),
             'globals' => collect(['change_log', 'webhooks_v2', 'bulk_lane', 'ops_alerts'])->mapWithKeys(fn ($f) => [$f => Flags::global($f)]),
             'bulkQueue' => config('bulkgate.webhooks_bulk_queue'),
+            'lanes' => $lag->latest(),
         ]);
     }
 

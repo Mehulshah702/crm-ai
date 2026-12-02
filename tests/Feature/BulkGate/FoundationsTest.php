@@ -51,7 +51,8 @@ class FoundationsTest extends TestCase
         $this->assertFalse(Flags::webhooksV2($admin->id));
         $this->assertFalse(Flags::bulkLane($admin->id, 'imports'));
         $this->assertSame('off', Flags::rateLimitMode());
-        $this->assertNull(config('bulkgate.webhooks_bulk_queue'));
+        // The one exception: bulk webhooks have their own queue by default (webhook lanes, config/webhooks.php).
+        $this->assertSame('webhooks-bulk', config('bulkgate.webhooks_bulk_queue'));
     }
 
     public function test_a_feature_needs_both_the_global_switch_and_the_company_setting(): void

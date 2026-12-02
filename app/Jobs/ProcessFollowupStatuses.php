@@ -2,7 +2,9 @@
 
 namespace App\Jobs;
 
+use App\BulkGate\Origin;
 use App\Models\Followup;
+use App\Observers\FollowupWebhookObserver;
 use App\Models\Lead;
 use App\Models\Pipeline;
 use Carbon\Carbon;
@@ -35,6 +37,11 @@ use Illuminate\Support\Facades\Log;
  * is the whole of vacation mode as far as this job is concerned: a frozen
  * follow-up keeps its date and its status, so it neither accumulates `missed`
  * rows nor spawns a replacement every single night of someone's holiday.
+ *
+ * Webhooks: step 1 can mark thousands of follow-ups missed in one go (18,000 on 1 Dec 2026). It runs as
+ * one bulk batch ("followups-nightly-YYYY-MM-DD"), so every webhook it causes goes to the bulk lane and
+ * never delays live WhatsApp events (App\Services\Webhooks\WebhookLanes), and follow-ups booked by the
+ * built-in auto rules get no followup.missed webhook of their own at all (FollowupWebhookObserver).
  */
 class ProcessFollowupStatuses implements ShouldQueue
 {
@@ -58,6 +65,37 @@ class ProcessFollowupStatuses implements ShouldQueue
         // rows on every page boundary, so with plain chunk() some past-due
         // follow-ups were silently left behind each night. Keying off the id
         // makes the walk independent of the rows already handled.
+        FollowupWebhookObserver::quietBuiltInMissed(true);
+        try {
+            Origin::run(Origin::SYSTEM, 'followups-nightly-'.$today->toDateString(), function () use ($today, $pausedPipelineIds, &$missedCount, &$newFollowupCount) {
+                $this->markMissed($today, $pausedPipelineIds, $missedCount, $newFollowupCount);
+            });
+        } finally {
+            FollowupWebhookObserver::quietBuiltInMissed(false);
+        }
+
+        // 2. Today's pending follow-ups → in_progress
+        // This will include the newly created ones from step 1
+        $inProgressCount = $this->exemptPaused(
+            Followup::where('status', 'pending')->whereDate('followup_date', $today),
+            $pausedPipelineIds
+        )->update(['status' => 'in_progress']);
+
+        $summary = [
+            'missed'              => $missedCount,
+            'new_followups'       => $newFollowupCount,
+            'promoted_to_active'  => $inProgressCount,
+            'paused_pipelines'    => count($pausedPipelineIds),
+        ];
+
+        Log::info('ProcessFollowupStatuses ran', $summary);
+
+        return $summary;
+    }
+
+    /** Step 1 (see the class comment). */
+    private function markMissed(Carbon $today, array $pausedPipelineIds, int &$missedCount, int &$newFollowupCount): void
+    {
         $this->exemptPaused(
             Followup::whereIn('status', Followup::OPEN)->whereDate('followup_date', '<', $today),
             $pausedPipelineIds
@@ -96,24 +134,6 @@ class ProcessFollowupStatuses implements ShouldQueue
                 }
             });
         });
-
-        // 2. Today's pending follow-ups → in_progress
-        // This will include the newly created ones from step 1
-        $inProgressCount = $this->exemptPaused(
-            Followup::where('status', 'pending')->whereDate('followup_date', $today),
-            $pausedPipelineIds
-        )->update(['status' => 'in_progress']);
-
-        $summary = [
-            'missed'              => $missedCount,
-            'new_followups'       => $newFollowupCount,
-            'promoted_to_active'  => $inProgressCount,
-            'paused_pipelines'    => count($pausedPipelineIds),
-        ];
-
-        Log::info('ProcessFollowupStatuses ran', $summary);
-
-        return $summary;
     }
 
     /**

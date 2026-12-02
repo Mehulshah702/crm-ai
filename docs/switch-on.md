@@ -34,7 +34,7 @@ Branch `feature/bulk-gate-webhooks-v2`. After deploying, **nothing changes** unt
 | `CHANGE_LOG_ENABLED` | false | Writing the change log (for companies with **Change log** on) |
 | `WEBHOOKS_V2_ENABLED` | false | Webhooks v2; `webhooks:v2-pump` every minute; `QUEUE_WEBHOOK_V2_WORKERS` (2) workers on `webhooks-v2` |
 | `BULK_LANE_ENABLED` | false | Bulk lane; `bulk:work` × `BULK_LANE_WORKERS` (1) every minute |
-| `WEBHOOKS_BULK_QUEUE` | empty | v1 webhooks made by bulk work go to this queue (e.g. `webhooks-bulk`), with `QUEUE_WEBHOOK_BULK_WORKERS` (1) workers. Bodies are unchanged. |
+| `WEBHOOKS_BULK_QUEUE` | `webhooks-bulk` | v1 webhooks made by bulk work go to this queue, with `QUEUE_WEBHOOK_BULK_WORKERS` (1) workers. Bodies are unchanged. Set empty to keep them on the normal queue. See DEPLOY-LIVE.md, "Webhook lanes". |
 | `RATE_LIMIT_MODE` | off | `observe`: headers and counting only; `enforce`: 429 |
 | `RATE_LIMIT_STORE` | database | `redis` if production has Redis |
 | `OPS_ALERTS_ENABLED` | false | `ops:delivery-health` every 5 min, alert emails |

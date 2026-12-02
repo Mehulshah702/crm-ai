@@ -259,3 +259,61 @@ Keeping the database is also fine: the old code ignores the new tables and colum
 - **LinkedIn:** works only after LinkedIn grants Lead Sync API access.
 - **WhatsApp Lite:** uses linked-device WhatsApp, not the official API. Keep the sending volume human, because WhatsApp can ban numbers that send in bulk.
 - **City list:** not included (only countries and states); the city box stays free text.
+
+## Webhook lanes: live WhatsApp events get their own queue (Dec 2026)
+
+**Why:** on 1 Dec 2026 the 00:01 job `followups-manage --sync` marked ~18,000 follow-ups missed and queued one
+`followup.missed` webhook each on the one `webhooks` queue, which had one worker. Every `walite.message.*` event
+to the Spark watcher arrived ~15 hours late and the offices' WhatsApp bots went silent.
+
+**What changes:** each webhook delivery goes to a queue chosen by its event (`config/webhooks.php`,
+`App\Services\Webhooks\WebhookLanes`), checked in this order:
+
+| Lane | Queue | Events | Workers (default) |
+|---|---|---|---|
+| bulk | `webhooks-bulk` | anything made by an import, telecaller catch-up, sheet sync, bulk action or the nightly follow-up job | `QUEUE_WEBHOOK_BULK_WORKERS` (1) |
+| live | `webhooks-live` | `walite.message.*`, `walite.group.message.*`, `whatsapp.message.received/sent`, `lead.created` | `QUEUE_WEBHOOK_LIVE_WORKERS` (2), live only |
+| low | `webhooks-low` | `followup.missed/created/completed/updated`, `note.created` | `QUEUE_WEBHOOK_LOW_WORKERS` (1) |
+| normal | `webhooks` | everything else | `QUEUE_WEBHOOK_WORKERS` (2), take live jobs first |
+
+Retries (`webhooks:work`) go back to the delivery's own lane, live ones first. The nightly job now runs as one bulk
+batch, and follow-ups booked by the built-in auto rules get no `followup.missed` webhook from it at all.
+Webhooks v2 (only with `WEBHOOKS_V2_ENABLED`) uses the same lanes on `webhooks-v2-live`, `webhooks-v2`,
+`webhooks-v2-low` and `webhooks-v2-bulk`. Payloads do not change.
+
+`webhooks:lag` runs every minute. It logs the age of the oldest waiting delivery per lane and warns when the live
+lane is over 2 minutes behind (normal 15 minutes, low and bulk 2 hours). The result shows on
+Super admin → Delivery health, and `ops:delivery-health` emails about it when `OPS_ALERTS_ENABLED`.
+
+**1. `.env`:**
+
+```dotenv
+WEBHOOKS_LIVE_QUEUE=webhooks-live
+WEBHOOKS_LOW_QUEUE=webhooks-low
+WEBHOOKS_BULK_QUEUE=webhooks-bulk
+QUEUE_WEBHOOK_LIVE_WORKERS=2
+QUEUE_WEBHOOK_WORKERS=2
+QUEUE_WEBHOOK_LOW_WORKERS=1
+QUEUE_WEBHOOK_BULK_WORKERS=1
+```
+
+These are also the defaults. Optional: `WEBHOOKS_LIVE_EVENTS` / `WEBHOOKS_LOW_EVENTS` (comma-separated) replace
+the event lists. A lane queue set empty (e.g. `WEBHOOKS_LIVE_QUEUE=`) sends that lane to the normal `webhooks`
+queue, as before. Each worker is one more PHP process and database connection: 6 webhook workers in all, up from 1.
+
+**2. Apply:**
+
+```bash
+php artisan config:cache && php artisan queue:restart
+```
+
+No migration. Jobs already waiting on the `webhooks` queue are still worked by the normal workers.
+
+**3. Check:**
+
+- `php artisan schedule:list` shows `queue:work --name=webhooks-live-1 --queue=webhooks-live`, `webhooks-1` with
+  `--queue=webhooks-live,webhooks`, `webhooks-low-1` and `webhooks-bulk-1`.
+- `php artisan webhooks:lag` prints the four lanes; `live` must say `—` or a few seconds.
+- Run a bulk import (or wait for 00:01) and send a WhatsApp message to a linked number: its `walite.message.received`
+  delivery must reach the Spark within seconds (Webhooks → delivery log, or `webhook_deliveries.created_at` vs.
+  `delivered_at`), while the `bulk` / `low` lanes still show a backlog in `webhooks:lag`.
