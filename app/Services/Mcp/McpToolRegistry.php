@@ -65,6 +65,8 @@ class McpToolRegistry
         SetuGroupsTools::class,
         // The per-lead AI switch
         \App\Services\Mcp\Tools\LeadAiTools::class,
+        // The per-company switches for the built-in auto follow-up rules
+        \App\Services\Mcp\Tools\BuiltinFollowupRuleTools::class,
         // Bulk gate: sync_changes (change log)
         \App\BulkGate\Mcp\ChangeTools::class,
         \App\BulkGate\Mcp\LeadBatchTools::class,
