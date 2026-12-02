@@ -14,6 +14,7 @@ import {
   normalizeMessageContent,
 } from 'baileys';
 import { config, mediaDir } from './config.js';
+import { withTimeout } from './timeout.js';
 import { baileysLogger, logger } from './logger.js';
 
 const toNum = (v) => (v == null ? null : typeof v === 'number' ? v : typeof v.toNumber === 'function' ? v.toNumber() : Number(v));
@@ -47,7 +48,7 @@ export async function resolvePnJid(sock, jid, alt) {
   if (!isLidUser(jid)) return jidNormalizedUser(jid);
   if (alt && !isLidUser(alt)) return jidNormalizedUser(alt);
   try {
-    const pn = await sock?.signalRepository?.lidMapping?.getPNForLID(jid);
+    const pn = await withTimeout(Promise.resolve(sock?.signalRepository?.lidMapping?.getPNForLID(jid)), 5_000, 'LID lookup');
     if (pn) return jidNormalizedUser(pn);
   } catch {
     /* mapping not known yet */
@@ -149,7 +150,14 @@ export async function normalize(session, msg, { download = true } = {}) {
     else if (size > config.maxMediaMb * 1024 * 1024) out.media.skipped = 'too_large';
     else {
       try {
-        const buf = await downloadMediaMessage(msg, 'buffer', {}, { logger: baileysLogger, reuploadRequest: session.sock.updateMediaMessage });
+        // Time-limited: an expired file makes Baileys ask the phone to re-upload it and wait for the answer,
+        // which arrives as an event of this same session, queued behind this very handler. Without a limit
+        // the wait never ends and every later message of the number is stuck (status still "connected").
+        const buf = await withTimeout(
+          downloadMediaMessage(msg, 'buffer', {}, { logger: baileysLogger, reuploadRequest: session.sock.updateMediaMessage }),
+          config.mediaTimeoutMs,
+          'media download',
+        );
         const file = `${crypto.createHash('sha1').update(`${session.id}:${key.id}`).digest('hex').slice(0, 24)}.${extFor(mime, d.fileName)}`;
         const dir = path.join(mediaDir, session.id);
         await fs.mkdir(dir, { recursive: true });
