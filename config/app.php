@@ -178,6 +178,7 @@ return [
         App\CallFollowups\CallFollowupsServiceProvider::class,
         App\BulkGate\BulkGateServiceProvider::class,
         App\TransactionLog\TransactionLogServiceProvider::class,
+        App\SetuSms\Sync\SetuSmsSyncServiceProvider::class,
     ])->toArray(),
 
     /*

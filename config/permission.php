@@ -122,7 +122,8 @@ return [
      *
      * To enable, set to true, and then create listeners to watch these events.
      */
-    'events_enabled' => false,
+    // On since the Setu-SMS sync listens to them: when a role or a permission is attached or detached, Setu-SMS is told its directory changed.
+    'events_enabled' => true,
 
     /*
      * Teams Feature.

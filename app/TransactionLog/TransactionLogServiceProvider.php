@@ -26,7 +26,7 @@ use Illuminate\Support\ServiceProvider;
  *
  * Incoming requests are logged by the LogRequests middleware (a global middleware, see the HTTP
  * kernel). This provider hooks up everything else: calls out (Http client), mail, queue jobs
- * (the trace id travels with the job), the records a transaction touches, and the nightly purge.
+ * (the trace id travels with the job), the records a transaction touches, and the hourly purge (everything older than 24 hours goes).
  * Every hook starts with the on/off switch, so with TXLOG_ENABLED=false nothing here does any work.
  */
 class TransactionLogServiceProvider extends ServiceProvider
@@ -102,7 +102,8 @@ class TransactionLogServiceProvider extends ServiceProvider
         }
 
         $this->callAfterResolving(Schedule::class, function (Schedule $schedule) {
-            $schedule->command('txlog:purge')->dailyAt('03:10')->withoutOverlapping(60)->runInBackground();
+            // every hour: deletes everything older than 24 hours from both log tables, then checks that none is left
+            $schedule->command('txlog:purge')->hourly()->withoutOverlapping(60)->runInBackground();
         });
         if ($this->app->runningInConsole()) {
             $this->commands([PurgeTransactionLogs::class]);

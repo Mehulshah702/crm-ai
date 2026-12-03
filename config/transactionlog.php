@@ -22,10 +22,11 @@ return [
     'connection' => env('TXLOG_DB_CONNECTION'),
 
     'retention' => [
-        /** Rows (who / what / status / time) are kept this long. */
-        'meta_days' => (int) env('TXLOG_RETENTION_DAYS', 90),
-        /** Request / response bodies of successful calls are kept this long. Failed calls keep theirs as long as the row. */
-        'bodies_days' => (int) env('TXLOG_BODIES_DAYS', 14),
+        /**
+         * Everything older than this many hours is deleted, from BOTH tables (the row and its headers / bodies),
+         * failed calls included. `txlog:purge` checks every hour (see TransactionLogServiceProvider).
+         */
+        'hours' => (int) env('TXLOG_RETENTION_HOURS', 24),
     ],
 
     /** Largest body stored, in bytes. Longer bodies are cut and marked "truncated". */

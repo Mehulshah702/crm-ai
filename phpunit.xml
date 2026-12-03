@@ -27,6 +27,10 @@
         <env name="PULSE_ENABLED" value="false"/>
         <env name="QUEUE_CONNECTION" value="sync"/>
         <env name="SESSION_DRIVER" value="array"/>
+        <!-- the Setu-SMS link is OFF in tests whatever the developer's .env says; the tests that need it switch it on with config() -->
+        <env name="SETU_SMS_URL" value=""/>
+        <env name="SETU_SMS_SECRET" value=""/>
+        <env name="SETU_SMS_NUDGE" value="false"/>
         <env name="TELESCOPE_ENABLED" value="false"/>
         <env name="TXLOG_ENABLED" value="false"/>
     </php>

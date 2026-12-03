@@ -28,6 +28,21 @@ Route::post('/msg91/webhook', 'App\Http\Controllers\Api\WhatsappWebhookControlle
 Route::post('/setusms/events', [\App\Http\Controllers\Api\SetuSmsEventController::class, 'receive'])
     ->middleware([\App\Http\Middleware\VerifySetuSmsSignature::class, 'throttle:240,1'])->name('setusms.events');
 
+// Setu-SMS keeps its OWN database: what it asks SetuCRM for to stay in step (the directory, the first load and the change feed of leads and contacts, the
+// sign-in check, template text, the timeline write-back). Same signature as the events door. See docs/setu-sms-sync.md.
+// Full URL: POST /api/setusms/v1/{companies|auth/check|directory|rows|changes|fingerprint|render|timeline}
+Route::prefix('setusms/v1')->middleware([\App\Http\Middleware\VerifySetuSmsSignature::class, 'throttle:600,1'])->group(function () {
+    $c = \App\Http\Controllers\Api\SetuSmsSyncController::class;
+    Route::post('companies', [$c, 'companies'])->name('setusms.v1.companies');
+    Route::post('auth/check', [$c, 'authCheck'])->name('setusms.v1.auth');
+    Route::post('directory', [$c, 'directory'])->name('setusms.v1.directory');
+    Route::post('rows', [$c, 'rows'])->name('setusms.v1.rows');
+    Route::post('changes', [$c, 'changes'])->name('setusms.v1.changes');
+    Route::post('fingerprint', [$c, 'fingerprint'])->name('setusms.v1.fingerprint');
+    Route::post('render', [$c, 'render'])->name('setusms.v1.render');
+    Route::post('timeline', [$c, 'timeline'])->name('setusms.v1.timeline');
+});
+
 // Ecommerce website events: a shopper action on the site moves their lead.
 // Public on purpose — websites call these directly with no app session. The
 // token identifies the website, the X-Webhook-Secret header authenticates it.

@@ -92,6 +92,87 @@ class SetuSms
         return trim(preg_replace('/[ \t]{2,}/', ' ', $text));
     }
 
+    // ------------------------------------------------------------------ the nudge (docs/setu-sms-sync.md: POST {site}/api/crm/v1/changed)
+
+    /** @var array<int, array<string, true>> company => scopes waiting to be announced at the end of this request */
+    private static array $nudges = [];
+
+    private static ?\WeakReference $nudgeApp = null;
+
+    /**
+     * Tell Setu-SMS that something changed for a company, so it syncs at once (scopes: "directory" = people, roles, pipelines, templates, shares; "big" = leads,
+     * contacts and their phones and emails). A hint only, best effort: Setu-SMS also pulls every minute, so a lost nudge costs seconds, never data.
+     * Sent once per company at the end of the request (after the answer has gone out), at most one per company every 2 seconds, never waits more than 3 seconds,
+     * is skipped for 30 seconds after one failed, and never throws.
+     *
+     * @param  list<string>  $scopes
+     */
+    public static function nudge(int $adminId, array $scopes): void
+    {
+        if ($adminId <= 0 || ! self::enabled() || ! config('services.setu_sms.nudge', true)) {
+            return;
+        }
+        foreach ($scopes as $scope) {
+            if (in_array($scope, ['directory', 'big'], true)) {
+                self::$nudges[$adminId][$scope] = true;
+            }
+        }
+        if (! isset(self::$nudges[$adminId])) {
+            return;
+        }
+        // one callback per application: Laravel runs every terminating callback at every terminate() of a long-lived process, and an empty queue sends nothing
+        $app = app();
+        if (self::$nudgeApp?->get() !== $app) {
+            self::$nudgeApp = \WeakReference::create($app);
+            $app->terminating(fn () => self::flushNudges());
+        }
+    }
+
+    /** Throw away what nudge() collected and forget the terminating callback (tests: the queue is static). */
+    public static function resetNudges(): void
+    {
+        self::$nudges = [];
+        self::$nudgeApp = null;
+    }
+
+    /** Send what nudge() collected (the terminating callback; public so a test or a long import can flush on purpose). */
+    public static function flushNudges(): void
+    {
+        $batch = self::$nudges;
+        self::$nudges = [];
+        foreach ($batch as $adminId => $scopes) {
+            try {
+                self::sendNudge((int) $adminId, array_keys($scopes));
+            } catch (\Throwable $e) {
+                Log::warning('SetuSms: nudge failed: '.$e->getMessage());
+            }
+        }
+    }
+
+    private static function sendNudge(int $adminId, array $scopes): void
+    {
+        // No "one per two seconds" window any more: it DROPPED the change that came a moment after another one, which then waited for the
+        // next minute's pull. One hint per request is already collapsed in nudge(); the website joins hints that arrive while it is copying
+        // (Runner: "again" note), and a site that does not answer is left alone for 30 seconds ("down").
+        if (! self::enabled() || \Illuminate\Support\Facades\Cache::has('setusms:nudge:down')) {
+            return;
+        }
+        sort($scopes);
+        $body = json_encode(['admin_id' => $adminId, 'scopes' => array_values(array_reverse($scopes))]);   // "directory" before "big"
+        $ts = (string) now()->timestamp;
+        try {
+            $res = Http::connectTimeout(1)->timeout(3)->acceptJson()->withHeaders(['X-SetuCRM-Timestamp' => $ts, 'X-SetuCRM-Signature' => self::sign($ts, $body, (string) config('services.setu_sms.secret'))])
+                ->withBody($body, 'application/json')->post(rtrim((string) config('services.setu_sms.url'), '/').'/api/crm/v1/changed');
+            \App\SetuSms\Sync\Status::nudged($adminId, $res->successful(), $res->status());
+            if ($res->serverError()) {
+                \Illuminate\Support\Facades\Cache::put('setusms:nudge:down', 1, 30);
+            }
+        } catch (\Throwable $e) {
+            \Illuminate\Support\Facades\Cache::put('setusms:nudge:down', 1, 30);
+            \App\SetuSms\Sync\Status::nudged($adminId, false);
+        }
+    }
+
     /**
      * Ask Setu-SMS to send $text to the lead from its employee's phone. $ref names this SMS: asking twice with the same ref texts the customer once.
      *

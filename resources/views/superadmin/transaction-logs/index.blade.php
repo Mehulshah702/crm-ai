@@ -27,6 +27,7 @@
             <a class="btn btn-sm btn-outline-primary" href="{{ request()->fullUrl() }}">Refresh</a>
         </div>
     </div>
+    <div class="small text-muted mb-2">Only the last {{ config('transactionlog.retention.hours') }} hours are kept: older entries are deleted automatically, checked every hour.</div>
 
     @unless ($enabled)
         <div class="alert alert-warning">

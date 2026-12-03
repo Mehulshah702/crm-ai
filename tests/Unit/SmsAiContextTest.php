@@ -9,60 +9,47 @@ use App\Services\LeadAi;
 use App\Services\Mcp\McpToolRegistry;
 use App\SetuPro\Services\LeadContext;
 use App\SetuSms\SmsFacts;
+use Illuminate\Http\Client\Factory;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Http;
 
 /**
  * Phase "AI and agents see SMS": the lead's SMS conversation reaches the Summary tab, the AI's context (Setu AI, Ai Lead Card, nudges) and the MCP tools, and an MCP
  * agent cannot text a lead whose AI switch is off.
- * Setu-SMS' tables live in the same database on a real install; here minimal copies are created (through a second connection, so the test's own transaction survives).
+ * Setu-SMS has its OWN database: the conversation is ASKED for (the signed lead/conversation call, faked here with Http::fake), never read from tables.
  * DB_CONNECTION=mysql DB_DATABASE=setucrm_test php vendor/phpunit/phpunit/phpunit tests/Unit/SmsAiContextTest.php
  */
 class SmsAiContextTest extends MessengerTestCase
 {
-    private static bool $siteTables = false;
+    /** @var array<int, list<array>> lead id => the messages Setu-SMS would answer with (oldest first) */
+    private array $conv = [];
 
     protected function setUp(): void
     {
         parent::setUp();
-        if ($this->ensureSiteTables()) {
-            $this->seedCompany();   // the transaction was restarted, which took the company seeded a moment ago with it
-        }
         SmsFacts::forget();
-        DB::table('sms_messages')->delete();
-        DB::table('sms_threads')->delete();
+        // Setu-SMS answers lead/conversation for whichever lead is asked about (history imports are never in its answer, failed messages are)
+        Http::fake(['sms.example.com/*' => function ($request) {
+            $leadId = (int) json_decode($request->body(), true)['lead_id'];
+
+            return Http::response($this->conversation(['lead_id' => $leadId, 'messages' => $this->conv[$leadId] ?? []]));
+        }]);
     }
-
-    /** CREATE TABLE IF NOT EXISTS on its own connection: DDL on the test's connection would commit its transaction. */
-    private function ensureSiteTables(): bool
-    {
-        if (self::$siteTables) {
-            return false;
-        }
-        $c = config('database.connections.'.config('database.default'));
-        $pdo = new \PDO("mysql:host={$c['host']};port={$c['port']};dbname={$c['database']};charset=utf8mb4", $c['username'], $c['password']);
-        $pdo->exec('CREATE TABLE IF NOT EXISTS sms_threads (id BIGINT UNSIGNED AUTO_INCREMENT PRIMARY KEY, admin_id BIGINT UNSIGNED NOT NULL, device_id BIGINT UNSIGNED NULL, user_id BIGINT UNSIGNED NULL,
-            phone VARCHAR(20) NOT NULL, phone_key VARCHAR(10) NOT NULL, name VARCHAR(190) NULL, lead_id BIGINT UNSIGNED NULL, created_at TIMESTAMP NULL, updated_at TIMESTAMP NULL)');
-        $pdo->exec('CREATE TABLE IF NOT EXISTS sms_messages (id BIGINT UNSIGNED AUTO_INCREMENT PRIMARY KEY, admin_id BIGINT UNSIGNED NOT NULL, thread_id BIGINT UNSIGNED NOT NULL, direction VARCHAR(3) NOT NULL,
-            body TEXT NOT NULL, status VARCHAR(12) NOT NULL, source VARCHAR(20) NOT NULL DEFAULT \'manual\', sent_by_user_id BIGINT UNSIGNED NULL, is_history TINYINT(1) NOT NULL DEFAULT 0,
-            sent_at TIMESTAMP NULL, created_at TIMESTAMP NULL, updated_at TIMESTAMP NULL)');
-        self::$siteTables = true;
-        // the test's transaction began before these tables existed: restart it (MySQL error 1412 otherwise)
-        DB::connection()->rollBack();
-        DB::connection()->beginTransaction();
-
-        return true;
-    }
-
-    private int $thread = 0;
 
     private function sms(string $dir, string $body, string $status = 'received', string $source = 'manual', ?int $by = null, bool $history = false, ?int $leadId = null, ?string $at = null): int
     {
-        $this->thread = $this->thread ?: DB::table('sms_threads')->insertGetId(['admin_id' => $this->owner->id, 'phone' => '919876543210', 'phone_key' => '9876543210', 'lead_id' => $leadId ?? $this->lead->id]);
-        $at ??= now()->subMinutes(10 - DB::table('sms_messages')->count())->toDateTimeString();
+        $leadId ??= $this->lead->id;
+        if ($history) {
+            return 0;   // the phone's imported history is not part of the conversation Setu-SMS answers with
+        }
+        $n = count($this->conv[$leadId] ?? []);
+        $id = 100 + $n;
+        $this->conv[$leadId][] = ['id' => $id, 'direction' => $dir, 'body' => $body, 'status' => $status, 'source' => $source, 'sent_by_user_id' => $by,
+            'time' => ($at ? \Illuminate\Support\Carbon::parse($at) : now()->subMinutes(10 - $n))->toIso8601String()];
+        SmsFacts::forget();
+        \Illuminate\Support\Facades\Cache::flush();   // a fresh answer for the next question
 
-        return DB::table('sms_messages')->insertGetId(['admin_id' => $this->owner->id, 'thread_id' => $this->thread, 'direction' => $dir, 'body' => $body, 'status' => $status, 'source' => $source,
-            'sent_by_user_id' => $by, 'is_history' => $history, 'sent_at' => $at, 'created_at' => $at]);
+        return $id;
     }
 
     // ---------------------------------------------------------------- what the AI reads
@@ -89,6 +76,17 @@ class SmsAiContextTest extends MessengerTestCase
         $this->assertStringNotContainsString('Imported from the phone long ago', $text);
     }
 
+    public function test_a_person_is_named_when_setu_sms_names_them_and_is_just_a_person_when_it_does_not(): void
+    {
+        $this->sms('out', 'Named by Setu-SMS', 'sent', 'manual', $this->ravi->id);
+        $this->conv[$this->lead->id][] = ['id' => 300, 'direction' => 'out', 'body' => 'No author in the answer', 'status' => 'sent', 'source' => 'manual', 'time' => now()->toIso8601String()];
+        SmsFacts::forget();
+
+        $text = LeadContext::text($this->lead->id);
+        $this->assertStringContainsString('SMS from us (Ravi): Named by Setu-SMS', $text);
+        $this->assertStringContainsString('SMS from us (a person): No author in the answer', $text);
+    }
+
     public function test_the_one_line_timeline_rows_are_not_repeated_next_to_the_full_conversation(): void
     {
         $this->sms('in', 'What is the price?');
@@ -103,17 +101,40 @@ class SmsAiContextTest extends MessengerTestCase
         $this->assertStringContainsString('SMS Sent (Stage Rule)', $text, 'a gateway SMS (MSG91) has no conversation: its row stays');
     }
 
+    public function test_when_setu_sms_cannot_be_asked_the_one_line_rows_stay_and_nobody_waits_for_it_again(): void
+    {
+        Http::swap(new Factory);   // a second Http::fake() would MERGE with the one of setUp (the first stub wins)
+        Http::fake(['sms.example.com/*' => Http::response(['message' => 'down'], 503)]);
+        LeadHistory::create(['lead_id' => $this->lead->id, 'user_id' => $this->ravi->id, 'action' => 'SMS Received', 'description' => 'SMS from Asha: What is the price?']);
+
+        $text = LeadContext::text($this->lead->id);
+        $this->assertStringContainsString('SMS Received: SMS from Asha: What is the price?', $text, 'the conversation could not be fetched: the timeline row is all there is');
+        $this->assertNull(SmsFacts::stats($this->lead->id));
+
+        // for the next 30 seconds nothing asks again, for any lead
+        $before = count(Http::recorded());
+        SmsFacts::forget();
+        LeadContext::text($this->lead->id);
+        $this->assertCount($before, Http::recorded());
+    }
+
     public function test_only_this_leads_conversation_is_read_and_without_setu_sms_nothing_changes(): void
     {
         $contact2 = \App\Models\Contact::create(['name' => 'Someone Else', 'admin_id' => $this->owner->id, 'created_by' => $this->owner->id]);
         \App\Models\ContactCompanyPhone::create(['contact_id' => $contact2->id, 'phone' => '+919811122233', 'type' => 'Personal']);
         $otherLead = \App\Models\Lead::create(['contact_id' => $contact2->id, 'title' => 'Other', 'pipeline_id' => $this->pipeline->id, 'stage_id' => $this->stage->id, 'admin_id' => $this->owner->id, 'status' => 'open', 'priority' => 'low']);
         $this->sms('in', 'Hello from the first lead');
-        $this->thread = 0;
         $this->sms('in', 'Hello from ANOTHER lead', 'received', 'manual', null, false, $otherLead->id);
 
         $this->assertStringContainsString('Hello from the first lead', LeadContext::text($this->lead->id));
         $this->assertStringNotContainsString('Hello from ANOTHER lead', LeadContext::text($this->lead->id));
+
+        // the link off: nothing is asked and nothing is added
+        config(['services.setu_sms.url' => '', 'services.setu_sms.secret' => '']);
+        SmsFacts::forget();
+        $this->assertFalse(SmsFacts::available());
+        $this->assertNull(SmsFacts::stats($this->lead->id));
+        $this->assertSame([], SmsFacts::lines($this->lead->id));
     }
 
     public function test_the_summary_tab_counts_the_sms_and_shows_the_latest(): void
@@ -134,10 +155,38 @@ class SmsAiContextTest extends MessengerTestCase
         $this->assertStringContainsString('3 SMS (2 received, 1 sent).', $r->json('summary.narrative'));
     }
 
+    public function test_the_conversation_is_asked_once_a_minute_per_lead_not_for_every_question(): void
+    {
+        $this->sms('in', 'What is the price?');
+        LeadContext::text($this->lead->id);
+        SmsFacts::stats($this->lead->id);
+        SmsFacts::forget();   // a new request
+        SmsFacts::lines($this->lead->id);
+        Http::assertSentCount(1);
+    }
+
+    public function test_the_conversation_is_never_read_from_setu_smss_tables(): void
+    {
+        // Setu-SMS has its own database: no file of this application may query its tables
+        $bad = [];
+        foreach (new \RecursiveIteratorIterator(new \RecursiveDirectoryIterator(app_path(), \FilesystemIterator::SKIP_DOTS)) as $file) {
+            if ($file->getExtension() !== 'php') {
+                continue;
+            }
+            $code = file_get_contents($file->getPathname());
+            if (preg_match("/(table|from|join|into|update|delete)\\s*\\(?\\s*['\"`]sms_(messages|threads|devices|optouts|excluded_numbers|campaigns)\\b/i", $code)
+                || preg_match('/hasTable\\(\\s*[\'"]sms_(messages|threads|devices|optouts)/', $code)) {
+                $bad[] = str_replace(base_path().DIRECTORY_SEPARATOR, '', $file->getPathname());
+            }
+        }
+        $this->assertSame([], $bad, 'These files query Setu-SMS tables directly: ask Setu-SMS (SetuSms::conversation) instead');
+    }
+
     // ---------------------------------------------------------------- MCP
 
     public function test_an_agent_reads_the_conversation_through_setu_sms(): void
     {
+        Http::swap(new Factory);   // a second Http::fake() would MERGE with the one of setUp (the first stub wins)
         \Illuminate\Support\Carbon::setTestNow(now()->startOfSecond());   // the fake answer and the assertion both read now(): a second ticking between them made this test flaky
         Http::fake(['sms.example.com/*' => Http::response($this->conversation(['opted_out' => true, 'last_human_out_at' => '2026-12-01T10:00:00+05:30']))]);
 
@@ -151,6 +200,7 @@ class SmsAiContextTest extends MessengerTestCase
 
     public function test_an_agent_texts_a_lead_with_ai_on_and_it_is_written_on_the_timeline(): void
     {
+        Http::swap(new Factory);   // a second Http::fake() would MERGE with the one of setUp (the first stub wins)
         Http::fake(['sms.example.com/*' => Http::response(['message' => ['id' => 9, 'status' => 'queued', 'number' => self::PHONE], 'warning' => null, 'duplicate' => false], 201)]);
 
         $r = app(McpToolRegistry::class)->call('send_lead_sms', ['lead_id' => $this->lead->id, 'text' => '  Your order ships today.  '], $this->owner);
@@ -165,6 +215,7 @@ class SmsAiContextTest extends MessengerTestCase
 
     public function test_an_agent_cannot_text_a_lead_whose_ai_is_off_unless_a_person_dictated_it(): void
     {
+        Http::swap(new Factory);   // a second Http::fake() would MERGE with the one of setUp (the first stub wins)
         Http::fake(['sms.example.com/*' => Http::response(['message' => ['id' => 9, 'status' => 'queued'], 'warning' => null, 'duplicate' => false], 201)]);
         DB::table('leads')->where('id', $this->lead->id)->update(['ai_enabled' => false]);
         LeadAi::forget();
@@ -185,6 +236,7 @@ class SmsAiContextTest extends MessengerTestCase
         $this->assertSame(1, LeadHistory::where('lead_id', $this->lead->id)->where('action', 'ai_off_person_message')->count(), 'the use of human_confirmed is on the timeline');
 
         // reading is always fine
+        Http::swap(new Factory);
         Http::fake(['sms.example.com/*' => Http::response($this->conversation())]);
         $registry->call('list_lead_sms_messages', ['lead_id' => $this->lead->id], $this->owner);
     }
@@ -201,6 +253,7 @@ class SmsAiContextTest extends MessengerTestCase
 
     public function test_an_agent_is_refused_a_foreign_lead_an_empty_text_and_a_down_setu_sms(): void
     {
+        Http::swap(new Factory);   // a second Http::fake() would MERGE with the one of setUp (the first stub wins)
         Http::fake(['sms.example.com/*' => Http::response(['message' => 'Setu-SMS is down', 'code' => 'x'], 503)]);
         $registry = app(McpToolRegistry::class);
         $other = User::factory()->create(['name' => 'Another company']);

@@ -18,6 +18,9 @@ class Kernel extends ConsoleKernel
         // limit, memory, restart) never releases its lock, and a day-long
         // lock once silently stopped every sheet sync until it ran out.
 
+        // Setu-SMS sync: drop change-log rows older than 7 days and timeline keys older than 90 days (does nothing useful while the link is off)
+        $schedule->command('setusms:prune')->dailyAt('03:20')->onOneServer();
+
         // Nightly follow-up status maintenance:
         //  - past-due in_progress  -> missed (+ create next-day pending child)
         //  - today's  pending      -> in_progress

@@ -45,8 +45,8 @@ class LeadContext
             if (str_starts_with((string) $h->action, 'WhatsApp Lite ')) {
                 continue;   // WhatsApp messages come from the chat itself below
             }
-            if (in_array($h->action, ['SMS Sent', 'SMS Received'], true) && \App\SetuSms\SmsFacts::available()) {
-                continue;   // Setu-SMS messages come from the conversation itself below, in full
+            if (in_array($h->action, ['SMS Sent', 'SMS Received'], true) && \App\SetuSms\SmsFacts::available($leadId)) {
+                continue;   // Setu-SMS messages come from the conversation itself below, in full (when it could not be fetched, the one-line rows stay)
             }
             $rows[] = [$h->created_at, Pro::userName($h->user_id).' — '.$h->action.': '.$h->description];
         }

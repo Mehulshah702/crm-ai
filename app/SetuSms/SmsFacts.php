@@ -2,83 +2,139 @@
 
 namespace App\SetuSms;
 
+use App\Models\Lead;
+use Illuminate\Support\Carbon;
+use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\DB;
-use Illuminate\Support\Facades\Schema;
 
 /**
- * What a lead's SMS conversation (Setu-SMS' tables, same database) adds to the places that describe a lead: the Summary tab, the AI Lead Card, Setu AI and the
- * MCP tools. READ ONLY, and only the chats linked to the lead. Messages that never left (failed) and the history the phone imported are left out, since the
- * customer never got / this is not part of the conversation. Everything returns "nothing" when Setu-SMS' tables are not on this database (the link was never installed).
+ * What a lead's SMS conversation adds to the places that describe a lead: the Summary tab, the AI Lead Card, Setu AI and the MCP tools.
+ *
+ * The conversation lives in Setu-SMS's own database now, so it is ASKED for (SetuSms::conversation, the signed call), never read from tables here:
+ * the latest 50 messages, cached 60 seconds per lead. Messages that never left (failed) are left out, and so is the history the phone imported (Setu-SMS leaves it out too).
+ * When Setu-SMS cannot be asked (link off, down, slow) every method answers "nothing", and for 30 seconds nobody asks again, so an outage never slows a page down.
+ * Counts are of the latest 50 messages: a conversation longer than that is counted as 50.
  */
 class SmsFacts
 {
-    private static ?bool $tables = null;
+    private const KEEP = 50;
 
-    public static function available(): bool
+    /** @var array<int, ?array> lead id => messages (oldest first), null = could not be asked; one answer per request */
+    private static array $memo = [];
+
+    /**
+     * Is the SMS conversation available? Without a lead: is the link on. With a lead: could Setu-SMS be asked about it (callers that hide the one-line
+     * timeline rows because the full conversation is shown must not hide them when it could not be fetched).
+     */
+    public static function available(?int $leadId = null): bool
     {
-        return self::$tables ??= Schema::hasTable('sms_messages') && Schema::hasTable('sms_threads');
+        if (! SetuSms::enabled()) {
+            return false;
+        }
+
+        return $leadId === null ? true : self::messages($leadId) !== null;
     }
 
-    /** Forget whether Setu-SMS' tables exist (tests create them part-way). */
+    /** Forget what was asked in this request (tests, and long processes that want fresh answers). */
     public static function forget(): void
     {
-        self::$tables = null;
+        self::$memo = [];
     }
 
-    private static function base(int $leadId)
+    /** @return list<array{id: int, direction: string, body: string, time: string, source: string, status: string, sent_by_user_id?: ?int}>|null oldest first */
+    private static function messages(int $leadId): ?array
     {
-        return DB::table('sms_messages as m')->join('sms_threads as t', 't.id', '=', 'm.thread_id')->where('t.lead_id', $leadId)->where('m.is_history', 0)->where('m.status', '!=', 'failed');
+        if (array_key_exists($leadId, self::$memo)) {
+            return self::$memo[$leadId];
+        }
+        if (! SetuSms::enabled()) {
+            return self::$memo[$leadId] = null;
+        }
+        $key = 'setusms:facts:'.$leadId;
+        try {
+            $cached = Cache::get($key);
+            if (is_array($cached)) {
+                return self::$memo[$leadId] = $cached;
+            }
+            if (Cache::has('setusms:facts:down')) {
+                return self::$memo[$leadId] = null;
+            }
+        } catch (\Throwable $e) {
+            // no cache: ask every time
+        }
+
+        $lead = Lead::withoutGlobalScopes()->find($leadId);
+        if (! $lead) {
+            return self::$memo[$leadId] = null;
+        }
+        [$ok, $r] = SetuSms::conversation($lead, self::KEEP);
+        if (! $ok) {
+            try {
+                Cache::put('setusms:facts:down', 1, 30);
+            } catch (\Throwable $e) {
+            }
+
+            return self::$memo[$leadId] = null;
+        }
+        $messages = array_values(array_filter((array) ($r['messages'] ?? []), fn ($m) => is_array($m) && ($m['status'] ?? '') !== 'failed'));
+        try {
+            Cache::put($key, $messages, 60);
+        } catch (\Throwable $e) {
+        }
+
+        return self::$memo[$leadId] = $messages;
     }
 
     /** @return array{received: int, sent: int, last: ?array{direction: string, text: string, at: string, by: string}}|null null when there is no SMS conversation */
     public static function stats(int $leadId): ?array
     {
-        if (! self::available()) {
+        $all = self::messages($leadId);
+        if (! $all) {
             return null;
         }
-        $received = (clone self::base($leadId))->where('m.direction', 'in')->count();
-        $sent = (clone self::base($leadId))->where('m.direction', 'out')->whereIn('m.status', ['sent', 'delivered'])->count();
+        $received = count(array_filter($all, fn ($m) => $m['direction'] === 'in'));
+        $sent = count(array_filter($all, fn ($m) => $m['direction'] === 'out' && in_array($m['status'], ['sent', 'delivered'], true)));
         if (! $received && ! $sent) {
             return null;
         }
-        $last = self::base($leadId)->orderByRaw('COALESCE(m.sent_at, m.created_at) DESC')->orderByDesc('m.id')->first(['m.direction', 'm.body', 'm.source', 'm.sent_by_user_id', 'm.sent_at', 'm.created_at']);
+        $last = end($all);
 
-        return ['received' => $received, 'sent' => $sent, 'last' => $last ? [
-            'direction' => $last->direction === 'in' ? 'received' : 'sent',
-            'text' => mb_strimwidth(trim(preg_replace('/\s+/', ' ', (string) $last->body)), 0, 200, '…'),
-            'at' => \Illuminate\Support\Carbon::parse($last->sent_at ?: $last->created_at)->toIso8601String(),
-            'by' => $last->direction === 'in' ? 'customer' : self::who($last->source, $last->sent_by_user_id),
-        ] : null];
+        return ['received' => $received, 'sent' => $sent, 'last' => [
+            'direction' => $last['direction'] === 'in' ? 'received' : 'sent',
+            'text' => mb_strimwidth(trim(preg_replace('/\s+/', ' ', (string) $last['body'])), 0, 200, '…'),
+            'at' => Carbon::parse($last['time'])->toIso8601String(),
+            'by' => $last['direction'] === 'in' ? 'customer' : self::who($last['source'] ?? null, $last['sent_by_user_id'] ?? null),
+        ]];
     }
 
     /**
-     * The conversation as dated lines for an AI's reading: [time, text], newest $limit. The caller sorts and trims them into its own timeline.
+     * The conversation as dated lines for an AI's reading: [time, text], the newest $limit. The caller sorts and trims them into its own timeline.
+     * The time is written like the database's own ('Y-m-d H:i:s', the app's time zone), so lines sort next to timeline rows.
      *
      * @return array<int, array{0: string, 1: string}>
      */
     public static function lines(int $leadId, int $limit = 40): array
     {
-        if (! self::available()) {
-            return [];
-        }
         $out = [];
-        $rows = self::base($leadId)->orderByRaw('COALESCE(m.sent_at, m.created_at) DESC')->orderByDesc('m.id')->limit($limit)->get(['m.direction', 'm.body', 'm.status', 'm.source', 'm.sent_by_user_id', 'm.sent_at', 'm.created_at']);
-        foreach ($rows as $m) {
-            $who = $m->direction === 'in' ? 'SMS from customer' : 'SMS from us ('.self::who($m->source, $m->sent_by_user_id).')'.(in_array($m->status, ['queued', 'sending'], true) ? ' [not delivered to the phone yet]' : '');
-            $out[] = [(string) ($m->sent_at ?: $m->created_at), $who.': '.trim((string) $m->body)];
+        foreach (array_slice(self::messages($leadId) ?? [], -$limit) as $m) {
+            $who = $m['direction'] === 'in' ? 'SMS from customer' : 'SMS from us ('.self::who($m['source'] ?? null, $m['sent_by_user_id'] ?? null).')'.(in_array($m['status'], ['queued', 'sending'], true) ? ' [not delivered to the phone yet]' : '');
+            $out[] = [Carbon::parse($m['time'])->setTimezone(config('app.timezone'))->toDateTimeString(), $who.': '.trim((string) $m['body'])];
         }
 
-        return $out;
+        return array_reverse($out);
     }
 
-    /** Who wrote an outgoing SMS, in words. */
+    /**
+     * Who wrote an outgoing SMS, in words. Setu-SMS names the person (sent_by_user_id) when its conversation answer carries it; without it a person is "a person".
+     */
     public static function who(?string $source, $userId): string
     {
         return match ($source) {
             'ai' => 'AI auto-reply',
             'stage_rule' => 'stage rule',
             'bulk' => 'campaign',
-            default => $userId ? (string) (DB::table('users')->where('id', $userId)->value('name') ?? 'a person') : 'typed on the employee\'s phone',
+            'phone' => $userId ? (string) (DB::table('users')->where('id', $userId)->value('name') ?? 'a person') : 'typed on the employee\'s phone',
+            default => $userId ? (string) (DB::table('users')->where('id', $userId)->value('name') ?? 'a person') : 'a person',
         };
     }
 }

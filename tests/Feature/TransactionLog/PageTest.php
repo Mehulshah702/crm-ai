@@ -351,11 +351,12 @@ class PageTest extends TestCase
         $res->assertSee('curl -X POST', false)->assertSee('https://graph.facebook.com/v18/1/messages?limit=5', false)->assertSee('Secrets are hidden');
     }
 
-    public function test_a_transaction_whose_bodies_were_purged_says_so(): void
+    public function test_a_transaction_without_stored_details_says_so(): void
     {
         $id = $this->row(['summary' => 'MARK-NOBODY']);   // has_body = 0, no body row
 
-        $this->actingAs($this->super)->get(route('superadmin.transaction-logs.show', $id))->assertOk()->assertSee('were removed to save space');
+        $this->actingAs($this->super)->get(route('superadmin.transaction-logs.show', $id))->assertOk()
+            ->assertSee('No headers or bodies were stored for this transaction')->assertSee('deleted automatically after 24 hours');
         $this->actingAs($this->super)->get('/superadmin/transaction-logs/999999')->assertNotFound();
         $this->actingAs($this->super)->get('/superadmin/transaction-logs/abc')->assertNotFound();
     }
@@ -389,25 +390,20 @@ class PageTest extends TestCase
 
     /* ---------------- purge ---------------- */
 
-    public function test_the_purge_removes_old_bodies_first_then_old_rows_and_keeps_failures_longer(): void
+    public function test_the_purge_deletes_everything_older_than_24_hours_from_both_tables(): void
     {
         $body = ['request_body' => 'x', 'response_body' => 'y'];
-        $okOld = $this->row(['started_at' => now()->subDays(20)->format('Y-m-d H:i:s.v')], $body);
-        $failedOld = $this->row(['outcome' => 'server_error', 'status_code' => 500, 'started_at' => now()->subDays(20)->format('Y-m-d H:i:s.v')], $body);
-        $ancient = $this->row(['outcome' => 'server_error', 'started_at' => now()->subDays(100)->format('Y-m-d H:i:s.v')], $body);
-        $fresh = $this->row(['started_at' => now()->subDay()->format('Y-m-d H:i:s.v')], $body);
+        $okOld = $this->row(['started_at' => now()->subHours(25)->format('Y-m-d H:i:s.v')], $body);
+        $failedOld = $this->row(['outcome' => 'server_error', 'status_code' => 500, 'started_at' => now()->subDays(3)->format('Y-m-d H:i:s.v')], $body);
+        $fresh = $this->row(['started_at' => now()->subHours(23)->format('Y-m-d H:i:s.v')], $body);
 
         Artisan::call('txlog:purge');
 
-        $this->assertFalse((bool) DB::table('transaction_logs')->where('id', $okOld)->value('has_body'), 'a successful call loses its body after 14 days');
-        $this->assertSame(0, DB::table('transaction_log_bodies')->where('log_id', $okOld)->count());
-        $this->assertNotNull(DB::table('transaction_logs')->where('id', $okOld)->first(), 'but its row stays');
-
-        $this->assertSame(1, DB::table('transaction_log_bodies')->where('log_id', $failedOld)->count(), 'a failed call keeps its body as long as its row');
-
-        $this->assertNull(DB::table('transaction_logs')->where('id', $ancient)->first(), 'rows go after 90 days');
-        $this->assertSame(0, DB::table('transaction_log_bodies')->where('log_id', $ancient)->count());
-
+        foreach ([$okOld, $failedOld] as $id) {
+            $this->assertNull(DB::table('transaction_logs')->where('id', $id)->first(), 'a row older than 24 hours is gone, failed or not');
+            $this->assertSame(0, DB::table('transaction_log_bodies')->where('log_id', $id)->count(), 'and so is its body');
+        }
+        $this->assertNotNull(DB::table('transaction_logs')->where('id', $fresh)->first(), 'a row from 23 hours ago stays');
         $this->assertSame(1, DB::table('transaction_log_bodies')->where('log_id', $fresh)->count());
     }
 }

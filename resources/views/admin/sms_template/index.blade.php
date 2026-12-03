@@ -31,6 +31,9 @@
     @if ($ai)
         @include('admin.sms_template.partials.ai_settings', ['ai' => $ai])
     @endif
+    @if (! empty($link))
+        @include('admin.sms_template.partials.link_status', ['link' => $link])
+    @endif
 
     <div class="row">
         <div class="col-lg-12">

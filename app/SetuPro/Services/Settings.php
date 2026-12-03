@@ -51,5 +51,8 @@ class Settings
                 ['value' => $v === '' ? null : $v, 'updated_by' => $userId, 'updated_at' => now(), 'created_at' => now()]);
         }
         unset(self::$cache[$adminId]);
+        if (array_key_exists('shares.enabled', $values)) {
+            \App\SetuSms\SetuSms::nudge($adminId, ['directory']);   // the one company setting Setu-SMS copies
+        }
     }
 }

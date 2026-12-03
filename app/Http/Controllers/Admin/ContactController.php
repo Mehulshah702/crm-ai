@@ -304,6 +304,7 @@ class ContactController extends Controller
             $contact->brandings()->sync($request->branding_ids ?? []);
 
             // Sync emails
+            \App\SetuSms\Sync\ChangeLog::beforeBulkDelete($contact->emails());   // a relation delete fires no model events: Setu-SMS's change log is told what goes
             $contact->emails()->delete();
             if ($request->has('emails')) {
                 foreach ($request->emails as $key => $email) {
@@ -317,6 +318,7 @@ class ContactController extends Controller
             }
 
             // Sync phones
+            \App\SetuSms\Sync\ChangeLog::beforeBulkDelete($contact->phones());
             $contact->phones()->delete();
             if ($request->has('phones')) {
                 foreach ($request->phones as $key => $phone) {
@@ -331,6 +333,8 @@ class ContactController extends Controller
 
             // Sync companies
             $contact->companies()->each(function ($company) {
+                \App\SetuSms\Sync\ChangeLog::beforeBulkDelete($company->emails());
+                \App\SetuSms\Sync\ChangeLog::beforeBulkDelete($company->phones());
                 $company->emails()->delete();
                 $company->phones()->delete();
                 $company->delete();

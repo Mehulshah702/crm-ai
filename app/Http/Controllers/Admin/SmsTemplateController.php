@@ -64,8 +64,10 @@ class SmsTemplateController extends Controller
             ->latest()
             ->get();
         $ai = null;
+        $link = null;
         if (\App\SetuSms\SetuSms::enabled()) {
             $adminId = $this->adminId();
+            $link = \App\SetuSms\Sync\Status::forCompany($adminId);
             $ai = [
                 'settings'   => \App\SetuSms\SmsAiSettings::forAdmin($adminId),
                 'library'    => \App\SetuSms\SmsAutoReply::library($adminId)->count(),
@@ -75,7 +77,7 @@ class SmsTemplateController extends Controller
             $ai['titles'] = \App\Models\Lead::whereIn('id', $ai['recent']->pluck('lead_id')->filter()->all())->pluck('title', 'id');
         }
 
-        return view('admin.sms_template.index', compact('templates', 'ai'));
+        return view('admin.sms_template.index', compact('templates', 'ai', 'link'));
     }
 
     /** Save "AI replies by SMS" (the Messenger tab's AI draft and auto-reply). Same permission as editing a template. */

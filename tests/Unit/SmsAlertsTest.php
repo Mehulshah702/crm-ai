@@ -100,6 +100,22 @@ class SmsAlertsTest extends MessengerTestCase
         $this->assertSame(2, Notification::where('type', 'sms_failed')->count());
     }
 
+    public function test_a_recreated_setu_sms_database_reuses_message_numbers_without_being_mistaken_for_the_old_one(): void
+    {
+        // failed SMS number 71 from the first Setu-SMS database
+        $this->announce($this->failedEvent(['instance' => 'aaaaaaaaaaaa']))->assertStatus(202);
+        // the same number again from the SAME database: a retry, answered "seen"
+        $this->announce($this->failedEvent(['instance' => 'aaaaaaaaaaaa']))->assertOk()->assertJson(['duplicate' => true]);
+        // the same number from a RECREATED database (another instance): a different SMS, it must ring
+        $this->announce($this->failedEvent(['instance' => 'bbbbbbbbbbbb', 'body' => 'A new one']))->assertStatus(202);
+        // an older Setu-SMS that sends no instance keeps the old key ('') and does not collide with either
+        $this->announce($this->failedEvent())->assertStatus(202);
+        $this->announce($this->failedEvent())->assertOk()->assertJson(['duplicate' => true]);
+
+        $this->assertSame(3, Notification::where('type', 'sms_failed')->count());
+        $this->assertSame(['', 'aaaaaaaaaaaa', 'bbbbbbbbbbbb'], SmsFailedEvent::orderBy('instance')->pluck('instance')->all());
+    }
+
     public function test_a_lead_that_is_gone_is_a_final_404_and_a_bad_call_is_refused(): void
     {
         $this->announce($this->failedEvent(['lead_id' => 999999]))->assertStatus(404)->assertJsonPath('code', 'no_lead');

@@ -103,6 +103,8 @@ return [
     'setu_sms' => [
         'url' => env('SETU_SMS_URL'),         // https://sms.example.com (the nav link, and where rules send SMS requests)
         'secret' => env('SETU_SMS_SECRET'),   // the same value as SETUCRM_SHARED_SECRET in Setu-SMS's .env
+        // "something changed" hints sent to Setu-SMS so it syncs at once (docs/setu-sms-sync.md). false = pull only: Setu-SMS still catches up every minute.
+        'nudge' => env('SETU_SMS_NUDGE', true),
     ],
 
 ];

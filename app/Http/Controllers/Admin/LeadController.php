@@ -615,6 +615,7 @@ class LeadController extends Controller
 
                     $companyPhones = array_filter($request->input('company_phones', []), fn($p) => !empty($p));
                     if (!empty($companyPhones)) {
+                        \App\SetuSms\Sync\ChangeLog::beforeBulkDelete($company->phones());
                         $company->phones()->delete();
                         foreach ($companyPhones as $phone) {
                             $company->phones()->create(['phone' => $phone, 'contact_id' => $contact->id, 'type' => 'Work']);
@@ -623,6 +624,7 @@ class LeadController extends Controller
 
                     $companyEmails = array_filter($request->input('company_emails', []), fn($e) => !empty($e));
                     if (!empty($companyEmails)) {
+                        \App\SetuSms\Sync\ChangeLog::beforeBulkDelete($company->emails());
                         $company->emails()->delete();
                         foreach ($companyEmails as $email) {
                             $company->emails()->create(['email' => $email, 'contact_id' => $contact->id, 'type' => 'Work']);

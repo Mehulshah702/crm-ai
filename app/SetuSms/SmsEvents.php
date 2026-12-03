@@ -27,7 +27,9 @@ class SmsEvents
             return [404, ['message' => 'That lead does not exist in this company.', 'code' => 'no_lead']];
         }
 
-        $event = SmsInboundEvent::createOrFirst(['admin_id' => $adminId, 'sms_message_id' => (int) $p['message_id']],
+        // keyed by company + the sending database's own name + the SMS number: the numbers repeat if Setu-SMS's database is ever recreated (see the migration
+        // setusms_instance_in_event_keys); a Setu-SMS that sends no instance keeps the old key (instance '')
+        $event = SmsInboundEvent::createOrFirst(['admin_id' => $adminId, 'instance' => self::instance($p), 'sms_message_id' => (int) $p['message_id']],
             ['lead_id' => $lead->id, 'phone' => mb_substr((string) ($p['phone'] ?? ''), 0, 32)]);
         if (! $event->wasRecentlyCreated) {
             return [200, ['ok' => true, 'duplicate' => true]];
@@ -66,7 +68,7 @@ class SmsEvents
         }
 
         $recipient = self::recipient($lead, (string) ($p['source'] ?? ''), (int) ($p['author_user_id'] ?? 0));
-        $event = SmsFailedEvent::createOrFirst(['admin_id' => $adminId, 'sms_message_id' => (int) $p['message_id']],
+        $event = SmsFailedEvent::createOrFirst(['admin_id' => $adminId, 'instance' => self::instance($p), 'sms_message_id' => (int) $p['message_id']],
             ['lead_id' => $lead->id, 'notified_user_id' => $recipient, 'source' => mb_substr((string) ($p['source'] ?? ''), 0, 20) ?: null]);
         if (! $event->wasRecentlyCreated) {
             return [200, ['ok' => true, 'duplicate' => true]];
@@ -128,6 +130,12 @@ class SmsEvents
         }
 
         return [200, ['ok' => true, 'marked' => SmsUnread::markRead($lead, (int) $p['user_id'])]];
+    }
+
+    /** The random name of the Setu-SMS database that sent the event ('' from a Setu-SMS older than the separate database). */
+    private static function instance(array $p): string
+    {
+        return mb_substr(preg_replace('/[^A-Za-z0-9_-]/', '', (string) ($p['instance'] ?? '')), 0, 32);
     }
 
     /** Who a failed SMS's bell is addressed to: its author when a person wrote it, else the lead's owner, else nobody in particular (null). */
