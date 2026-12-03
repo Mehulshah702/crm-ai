@@ -1,6 +1,6 @@
 import path from 'node:path';
 import QRCode from 'qrcode';
-import makeWASocket, { Browsers, DisconnectReason, makeCacheableSignalKeyStore } from 'baileys';
+import makeWASocket, { Browsers, DisconnectReason, isJidBroadcast, isJidStatusBroadcast, makeCacheableSignalKeyStore } from 'baileys';
 import { useSafeAuthState, wipeAuth, hasSavedLogin } from './auth-state.js';
 import { TtlCache } from './cache.js';
 import { config, sessionsDir } from './config.js';
@@ -136,7 +136,10 @@ export class Session {
         defaultQueryTimeoutMs: 60_000,
         generateHighQualityLinkPreview: false,
         msgRetryCounterCache: this.retryCache,
-        shouldIgnoreJid: (jid) => !isSupportedChat(jid),
+        // 3 Dec 2026 (owner approved): do NOT ignore Status (status@broadcast) or broadcast lists here. Baileys answers
+        // an ignored jid with NACK UnhandledError; for Status media WhatsApp then closes the stream ("Stream Errored
+        // (ack)"), which dropped every number every 50 min. normalize() still drops these chats (isSupportedChat).
+        shouldIgnoreJid: (jid) => !isSupportedChat(jid) && !isJidStatusBroadcast(jid) && !isJidBroadcast(jid),
         getMessage: async (key) => this.sentCache.get(key.id),
       });
       this.sock = sock;
