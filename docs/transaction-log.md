@@ -14,7 +14,7 @@ Run `php artisan migrate` first: it adds `transaction_logs` and `transaction_log
 
 This release also adds routes and a sidebar link. On a server that caches routes, run `php artisan route:clear && php artisan route:cache` (as the web user) after pulling, or every super-admin page fails with `Route [superadmin.transaction-logs.index] not defined`.
 
-Switching it off again is the same line with `false`. The tables and old rows stay (and are purged on the normal schedule).
+Switching it off again is the same line with `false`. The tables and old rows stay until the hourly purge removes them (24 hours after they were written).
 
 ## What is logged
 
@@ -46,7 +46,7 @@ Time (15 m … 90 d, or custom) · **company** · **employee / user** (the list 
 Passwords, tokens, API keys, secrets, OTPs, PAN / Aadhaar fields, signatures, `Authorization`, cookies and CSRF tokens are masked before anything is stored (`App\TransactionLog\Redactor`). Secrets inside a URL path (`/webhooks/receive/{secret}`) and sensitive query parameters (`?access_token=`, `?key=`) are masked. Customer data (names, phone numbers, lead fields) **is** kept, because reading it is the point; that is why the page is super-admin only.
 
 ## Keeping it small
-`php artisan txlog:purge` runs daily (03:10): bodies of successful calls after **14 days** (`TXLOG_BODIES_DAYS`), whole rows after **90 days** (`TXLOG_RETENTION_DAYS`). Failed calls keep their bodies as long as the row.
+`php artisan txlog:purge` runs **every hour** and deletes everything older than **24 hours** (`TXLOG_RETENTION_HOURS`, default 24) from both tables, `transaction_logs` and `transaction_log_bodies`: the row and its headers / bodies, failed calls included. It then counts again and, if anything old is still there, the run fails and a warning goes to `laravel.log`. Every run writes one line there (`[TransactionLog] hourly purge check ok ...` with the counts removed), so `grep "hourly purge" storage/logs/laravel*.log` shows each hourly check. It needs the normal Laravel scheduler cron (`* * * * * php artisan schedule:run`). To run it by hand: `php artisan txlog:purge` (or `--hours=6`).
 
 ## Logging can never hurt what it logs
 Rows are written after the response has gone out, never inside a database transaction (a rollback would delete them), and every failure is swallowed (one warning a minute in `laravel.log`). If the tables are missing it backs off for a minute.
@@ -69,5 +69,5 @@ New integrations: add the path (incoming) or host (outgoing) to `config/transact
 - Google Sheets / Drive calls use raw Guzzle and are not captured yet.
 - Meta (Facebook / Instagram) webhooks are logged but not yet tied to a company.
 - Artisan commands and the scheduler are not logged as transactions of their own, only the calls they make (each as its own trace).
-- A repeated read-only MCP poll is one row per call (no hourly roll-up yet). If MCP volume is large, lower `TXLOG_BODIES_DAYS` or add a roll-up.
+- A repeated read-only MCP poll is one row per call (no hourly roll-up yet). Only 24 hours are kept, so the tables stay small; lower `TXLOG_RETENTION_HOURS` if MCP volume is very large.
 - "Records touched" are the changes attempted; one inside a transaction that later rolled back is still listed.

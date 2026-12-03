@@ -83,7 +83,7 @@
                     @empty
                         <div class="p-3 small text-muted">
                             @if ($body)No leads, contacts, notes or follow-ups were created, changed or deleted by this transaction.
-                            @else The details of this transaction were purged (bodies are kept {{ config('transactionlog.retention.bodies_days') }} days for successful calls).@endif
+                            @else No details were stored for this transaction (log entries are deleted automatically after {{ config('transactionlog.retention.hours') }} hours).@endif
                         </div>
                     @endforelse
                 </div>
@@ -130,7 +130,7 @@
             @endforeach
         </div>
     @else
-        <div class="alert alert-secondary">The headers and bodies of this transaction were removed to save space (kept {{ config('transactionlog.retention.bodies_days') }} days for successful calls, as long as the row for failed ones).</div>
+        <div class="alert alert-secondary">No headers or bodies were stored for this transaction (log entries are deleted automatically after {{ config('transactionlog.retention.hours') }} hours).</div>
     @endif
 
     @if ($curl)
