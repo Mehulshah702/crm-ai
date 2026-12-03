@@ -111,23 +111,8 @@ class Manager {
       }, 60_000).unref();
     }
 
-    // Media cleanup (SetuCRM keeps its own copy)
-    const cleanup = () => {
-      const cutoff = Date.now() - config.mediaRetentionDays * 86400_000;
-      for (const dir of fs.readdirSync(mediaDir)) {
-        const full = path.join(mediaDir, dir);
-        for (const f of fs.readdirSync(full, { withFileTypes: true })) {
-          if (!f.isFile()) continue;
-          const p = path.join(full, f.name);
-          try {
-            if (fs.statSync(p).mtimeMs < cutoff) fs.rmSync(p);
-          } catch {
-            /* ignore */
-          }
-        }
-      }
-    };
-    setInterval(cleanup, 6 * 3_600_000).unref();
+    // No media cleanup: SetuCRM keeps no copy of received files. This folder is their only home, so nothing
+    // here is deleted automatically (a purged number's folder is removed by DELETE /sessions/:id/media).
   }
 
   async stopAll() {

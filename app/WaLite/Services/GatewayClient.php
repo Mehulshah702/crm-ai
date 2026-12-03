@@ -166,10 +166,19 @@ class GatewayClient
         return $response->successful() ? $response->body() : null;
     }
 
+    /**
+     * Delete every received file the gateway holds for this number. Only for a purged number: the files are
+     * the only copy, and a number that is merely removed keeps its chat history (and so its files).
+     */
+    public function deleteMedia(WaLiteAccount $account): void
+    {
+        $this->call('delete', "/sessions/{$account->session_key}/media");
+    }
+
     /** Download a media file the gateway saved. Returns raw bytes or null. */
     public function downloadMedia(string $path): ?string
     {
-        if (! preg_match('#^/media/[A-Za-z0-9_-]+/[A-Za-z0-9_-]+\.[A-Za-z0-9]{1,8}$#', $path)) {
+        if (! GatewayMedia::validPath($path)) {
             return null;
         }
         try {

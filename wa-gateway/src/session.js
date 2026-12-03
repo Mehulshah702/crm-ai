@@ -5,6 +5,7 @@ import { useSafeAuthState, wipeAuth, hasSavedLogin } from './auth-state.js';
 import { TtlCache } from './cache.js';
 import { config, sessionsDir } from './config.js';
 import { baileysLogger, logger } from './logger.js';
+import { saveMedia, sentFileName } from './media.js';
 import { isSupportedChat, normalize, phoneOf, resolvePnJid } from './normalize.js';
 import { sendEvent } from './outbox.js';
 import { withTimeout } from './timeout.js';
@@ -49,6 +50,7 @@ export class Session {
     this.connecting = false;
     this.wantRunning = false;
     this.sentCache = new TtlCache({ ttlMs: 24 * 3_600_000, max: 5000 }); // for message retries
+    this.sentFiles = new TtlCache({ ttlMs: 3_600_000, max: 2000 }); // message id -> file we kept for it (see send)
     this.retryCache = new TtlCache({ ttlMs: 3_600_000, max: 10000 });
     this.numberCache = new TtlCache({ ttlMs: 24 * 3_600_000, max: 20000 });
   }
@@ -436,8 +438,9 @@ export class Session {
     this.requireConnected();
     const jid = await this.toJid(to);
     let content;
+    let buf = null;
+    let mimetype = null;
     if (media) {
-      let buf;
       if (media.base64) buf = Buffer.from(media.base64, 'base64');
       else if (media.url) {
         const r = await fetch(media.url, { signal: AbortSignal.timeout(60_000) });
@@ -445,7 +448,7 @@ export class Session {
         buf = Buffer.from(await r.arrayBuffer());
       } else throw httpError(422, 'media.base64 or media.url is required');
       if (buf.length > config.maxMediaMb * 1024 * 1024) throw httpError(413, `File is larger than ${config.maxMediaMb} MB`);
-      const mimetype = media.mimetype || 'application/octet-stream';
+      mimetype = media.mimetype || 'application/octet-stream';
       const cap = caption || text || undefined;
       if (mimetype.startsWith('image/') && !mimetype.includes('svg')) content = { image: buf, mimetype, caption: cap };
       else if (mimetype.startsWith('video/')) content = { video: buf, mimetype, caption: cap };
@@ -457,7 +460,23 @@ export class Session {
     }
     const sent = await withTimeout(this.sock.sendMessage(jid, content), 90_000, 'send');
     if (sent?.message) this.sentCache.set(sent.key.id, sent.message);
-    return { id: sent?.key?.id, jid, phone: phoneOf(jid), status: 'sent', timestamp: Math.floor(Date.now() / 1000) };
+    const out = { id: sent?.key?.id, jid, phone: phoneOf(jid), status: 'sent', timestamp: Math.floor(Date.now() / 1000) };
+
+    // media.store === true: SetuCRM keeps no copy of this file, so this folder holds the only one. It is named after its
+    // content, so the same file sent again (a catalogue to many customers) is still one file. Without the flag nothing
+    // is kept here (an attachment the CRM owns and re-sends, or an older SetuCRM that keeps its own copy).
+    // The message has already gone out: a failure here must not turn it into an error, the chat just lacks the file.
+    if (buf && media.store === true && sent?.key?.id) {
+      const file = sentFileName(buf, mimetype, media.filename);
+      try {
+        await saveMedia(this.id, file, buf, { onlyIfNew: true });
+        this.sentFiles.set(sent.key.id, { file, size: buf.length });
+        out.media = { file, path: `/media/${this.id}/${file}`, mime: mimetype, name: media.filename || null, size: buf.length };
+      } catch (err) {
+        this.log.error({ err: err.message, id: sent.key.id }, 'could not keep the file we sent (disk full?)');
+      }
+    }
+    return out;
   }
 
   async read({ jid, ids }) {

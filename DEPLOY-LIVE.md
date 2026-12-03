@@ -199,7 +199,7 @@ pm2 start ecosystem.config.cjs && pm2 save
 ```
 
 - Keep `HOST=127.0.0.1`; the gateway is only for SetuCRM on the same server.
-- Back up `wa-gateway/data/`, which holds the linked WhatsApp logins.
+- Back up `wa-gateway/data/`, which holds the linked WhatsApp logins **and every received photo / voice note / document** (`data/media/`): the CRM no longer keeps a copy of received files.
 - Full guide: `WALITE_INSTALL.md`.
 
 ### 7. Webhook and callback URLs to register
@@ -384,3 +384,42 @@ If it warns that CPU went over 80 %, lower `QUEUE_WEBHOOK_LIVE_WORKERS` (and `QU
 
 **Rollback by env:** `QUEUE_WEBHOOK_LIVE_WORKERS=2`, `RATE_LIMIT_MODE=off`, `BULKGATE_BURST_MAX_PER_MIN=0`, then
 `php artisan config:cache && php artisan queue:restart`.
+
+---
+
+## WhatsApp Lite chat files live only on the gateway (branch `walite-media-gateway-only`)
+
+Before: the gateway saved each received file under `wa-gateway/data/media/` and the CRM copied it into
+`storage/app/walite/<account>/<year>/<month>/`; the gateway then deleted its copy after 7 days. A file sent from the CRM chat
+was written to `storage/app/walite/` too, and the gateway downloaded it a second time when WhatsApp echoed it back.
+Now: **a chat file, received or sent, exists once: on the gateway** (kept forever). The CRM stores a reference in
+`walite_messages.media_path` (`gateway:/media/acc-<id>/<file>`) and streams the file from the gateway when it is opened.
+
+- A file you send from the chat is named after its content, so the same file sent to 200 customers is one file.
+- The gateway no longer downloads the echo of a message it sent itself (that was a hidden second copy).
+- Messages from before this deploy keep their copy in `storage/app/walite/` and keep working. Nothing is moved or deleted.
+- Template / broadcast / Salesbot attachments are files the CRM owns and sends again and again. They stay in
+  `storage/app/walite/` as the only copy, and the sent message points at that same file (no copy per recipient).
+- No migration. No new CRM `.env` key.
+
+**Deploy, in this order (gateway first, so nothing it saves is ever deleted):**
+
+1. Gateway: pull, then `cd wa-gateway && pm2 restart setucrm-wa-gateway`.
+   The 7-day cleanup is gone from the code. Delete the `MEDIA_RETENTION_DAYS` line from `wa-gateway/.env` (it is ignored now).
+2. CRM: pull, then `php artisan config:cache && php artisan route:cache`.
+3. Back up `wa-gateway/data/media/` together with `wa-gateway/data/sessions/` from now on.
+4. Check: on a test number send yourself a photo, open it in the chat, then send a PDF from the chat and open it too.
+   `ls wa-gateway/data/media/acc-<id>/` shows both files (the PDF has a 32-character hash name) and
+   `ls storage/app/walite/<id>/<this month>/` shows nothing new. Send the same PDF to a second chat: still one PDF in that folder.
+
+**Order matters:** if the CRM goes live while the gateway still runs the old code, new received files are still deleted after
+7 days, and a file sent from the chat goes out but shows as "open on phone" (an old gateway does not say where it kept it).
+If the gateway goes live first, an old CRM keeps working and keeps its own copy, as before.
+
+**Rollback:** redeploy the previous CRM code. Messages already saved with a `gateway:` reference then show no file until you redeploy this code again
+(the files themselves stay on the gateway).
+
+**Limits:** disk use of `wa-gateway/data/media/` only grows (one number's files are removed when that number is purged).
+Opening a file while the gateway is stopped fails with "not available right now". If the gateway disk is full, a sent message still
+goes out but has no file in the chat (the gateway logs `could not keep the file we sent`).
+Group chat files are not part of this: the v2 gateway has no group support, so there is nothing to change there.

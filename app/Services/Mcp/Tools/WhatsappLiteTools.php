@@ -14,6 +14,7 @@ use App\WaLite\Models\WaLiteChat;
 use App\WaLite\Models\WaLiteMessage;
 use App\WaLite\Services\CrmBridge;
 use App\WaLite\Services\GatewayClient;
+use App\WaLite\Services\GatewayMedia;
 use App\WaLite\Services\LeadSettings;
 use App\WaLite\Services\Sender;
 use Illuminate\Support\Carbon;
@@ -940,11 +941,21 @@ class WhatsappLiteTools implements ToolModule
         if (! $path) {
             throw new McpToolException("Message {$id} has no file, or WhatsApp no longer has it.");
         }
-        $disk = Storage::disk(config('walite.media_disk', 'local'));
-        if (! $disk->exists($path)) {
-            throw new McpToolException("The file of message {$id} is no longer stored.");
+        $bytes = null;
+        if (GatewayMedia::isRef($path)) {
+            // A file WhatsApp delivered is held only by the gateway.
+            $bytes = app(GatewayClient::class)->downloadMedia(GatewayMedia::gatewayPath($path));
+            if ($bytes === null) {
+                throw new McpToolException("The file of message {$id} is not available from the WhatsApp gateway.");
+            }
+            $size = strlen($bytes);
+        } else {
+            $disk = Storage::disk(config('walite.media_disk', 'local'));
+            if (! $disk->exists($path)) {
+                throw new McpToolException("The file of message {$id} is no longer stored.");
+            }
+            $size = $disk->size($path);
         }
-        $size = $disk->size($path);
         if ($size > self::MAX_FILE_KB * 1024) {
             throw new McpToolException("The file of message {$id} is larger than 16 MB.");
         }
@@ -954,7 +965,7 @@ class WhatsappLiteTools implements ToolModule
             'file_name'  => $name ?: basename($path),
             'mime'       => $mime ?: 'application/octet-stream',
             'size'       => $size,
-            'base64'     => base64_encode($disk->get($path)),
+            'base64'     => base64_encode($bytes ?? Storage::disk(config('walite.media_disk', 'local'))->get($path)),
         ];
     }
 

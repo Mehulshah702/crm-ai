@@ -11,8 +11,6 @@ use Illuminate\Support\Carbon;
 use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Log;
-use Illuminate\Support\Facades\Storage;
-use Illuminate\Support\Str;
 
 /** Turns gateway events into chats, messages, lead links and timeline entries. */
 class MessageIngestor
@@ -415,7 +413,9 @@ class MessageIngestor
                 $message->media_name = isset($media['filename']) ? mb_substr($media['filename'], 0, 250) : null;
                 $message->media_size = $media['size'] ?? null;
                 if (! empty($media['path'])) {
-                    $message->media_path = $this->storeMedia($account, $media['path']);
+                    // The file stays on the gateway (it exists: the gateway reports a file only after saving it).
+                    // The CRM keeps a reference, not a copy.
+                    $message->media_path = GatewayMedia::ref($media['path']);
                 }
             }
             $message->save();
@@ -436,18 +436,6 @@ class MessageIngestor
         }, 3);
 
         return $stored;
-    }
-
-    protected function storeMedia(WaLiteAccount $account, string $gatewayPath): ?string
-    {
-        $bytes = $this->gateway->downloadMedia($gatewayPath);
-        if ($bytes === null) {
-            return null;
-        }
-        $path = 'walite/'.$account->id.'/'.date('Y/m').'/'.Str::random(8).'-'.basename($gatewayPath);
-        Storage::disk(config('walite.media_disk', 'local'))->put($path, $bytes);
-
-        return $path;
     }
 
     /** Record a message the CRM just sent through the gateway. */
@@ -504,7 +492,10 @@ class MessageIngestor
                 $message->quoted_text = $quoted['quoted_text'];
             }
             if ($upload) {
-                $message->media_path = $upload['path'];
+                // No path = the gateway did not say where it kept the file: leave what WhatsApp's echo may have set.
+                if (! empty($upload['path'])) {
+                    $message->media_path = $upload['path'];
+                }
                 $message->media_mime = $upload['mime'];
                 $message->media_name = $upload['name'];
                 $message->media_size = $upload['size'];

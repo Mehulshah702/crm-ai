@@ -103,6 +103,13 @@ app.post('/sessions/:id/read', session(false), wrap(async (req, res) => res.json
 app.get('/sessions/:id/check', session(false), wrap(async (req, res) => res.json(await req.s.check(req.query.phone))));
 app.get('/sessions/:id/avatar', session(false), wrap(async (req, res) => res.json({ url: await req.s.avatar(String(req.query.jid || '')) })));
 
+/** Delete every received file of one number. SetuCRM calls this only when a number is purged (the files have no other copy). */
+app.delete('/sessions/:id/media', wrap(async (req, res) => {
+  if (!isValidSessionId(req.params.id)) return res.status(422).json({ error: 'Invalid session id' });
+  await fs.promises.rm(path.join(mediaDir, req.params.id), { recursive: true, force: true });
+  res.json({ ok: true });
+}));
+
 app.get('/media/:id/:file', (req, res) => {
   const { id, file } = req.params;
   if (!isValidSessionId(id) || !/^[A-Za-z0-9_-]+\.[A-Za-z0-9]{1,8}$/.test(file)) return res.status(422).end();
