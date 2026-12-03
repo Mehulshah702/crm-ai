@@ -39,7 +39,10 @@ return [
     // Phones are matched on their last N digits, so "+91 98765-43210" == "9876543210".
     'match_digits' => 10,
 
-    // Where received media files are stored (any Laravel disk; keep it private).
+    // Where the CRM keeps files it owns (any Laravel disk; keep it private): template / broadcast / Salesbot
+    // attachments, and messages from before chat files moved to the gateway. Chat files, received AND sent, are
+    // NOT copied here: they stay in the gateway's DATA_DIR/media (one copy) and the CRM streams them from there
+    // (App\WaLite\Services\GatewayMedia).
     'media_disk' => env('WALITE_MEDIA_DISK', 'local'),
     'max_upload_mb' => 16,
 

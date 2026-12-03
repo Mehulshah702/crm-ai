@@ -52,6 +52,8 @@ class Outbox
             $bytes = $disk->get($media['path']);
             $mime = $media['mime'] ?: 'application/octet-stream';
             $type = Str::startsWith($mime, 'image/') ? 'image' : (Str::startsWith($mime, 'video/') ? 'video' : (Str::startsWith($mime, 'audio/') ? 'audio' : 'document'));
+            // No 'store': this file is an attachment the CRM owns (template, broadcast, Salesbot) and sends again and again.
+            // The message just points at it, so no second copy is made anywhere, however many people receive it.
             $payload = ['base64' => base64_encode($bytes), 'mimetype' => $mime, 'filename' => $media['name'] ?: 'file'];
             $upload = ['type' => $type, 'path' => $media['path'], 'mime' => $mime, 'name' => mb_substr($media['name'] ?: 'file', 0, 250), 'size' => strlen($bytes)];
         }

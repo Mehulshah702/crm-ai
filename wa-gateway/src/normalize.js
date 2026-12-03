@@ -1,6 +1,3 @@
-import crypto from 'node:crypto';
-import fs from 'node:fs/promises';
-import path from 'node:path';
 import {
   downloadMediaMessage,
   getContentType,
@@ -13,25 +10,12 @@ import {
   jidNormalizedUser,
   normalizeMessageContent,
 } from 'baileys';
-import { config, mediaDir } from './config.js';
+import { config } from './config.js';
+import { receivedFileName, saveMedia } from './media.js';
 import { withTimeout } from './timeout.js';
 import { baileysLogger, logger } from './logger.js';
 
 const toNum = (v) => (v == null ? null : typeof v === 'number' ? v : typeof v.toNumber === 'function' ? v.toNumber() : Number(v));
-
-const EXT = {
-  'image/jpeg': 'jpg', 'image/png': 'png', 'image/webp': 'webp', 'image/gif': 'gif',
-  'video/mp4': 'mp4', 'video/3gpp': '3gp', 'audio/ogg': 'ogg', 'audio/mpeg': 'mp3', 'audio/mp4': 'm4a',
-  'audio/aac': 'aac', 'application/pdf': 'pdf', 'text/plain': 'txt', 'text/csv': 'csv',
-  'application/zip': 'zip', 'application/msword': 'doc', 'application/vnd.ms-excel': 'xls',
-  'application/vnd.openxmlformats-officedocument.wordprocessingml.document': 'docx',
-  'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet': 'xlsx',
-  'application/vnd.openxmlformats-officedocument.presentationml.presentation': 'pptx',
-};
-export const extFor = (mime, name) => {
-  const fromName = name && /\.([A-Za-z0-9]{1,8})$/.exec(name)?.[1];
-  return (fromName || EXT[(mime || '').split(';')[0].trim()] || 'bin').toLowerCase();
-};
 
 /** Chats the core connector handles: 1:1 chats only (no groups, status, channels). */
 export function isSupportedChat(jid) {
@@ -148,7 +132,15 @@ export async function normalize(session, msg, { download = true } = {}) {
     out.media = { mime, name: d.fileName || null, size, file: null, skipped: null };
     if (!download) out.media.skipped = 'history';
     else if (size > config.maxMediaMb * 1024 * 1024) out.media.skipped = 'too_large';
-    else {
+    else if (key.fromMe && session.sentCache.get(key.id)) {
+      // WhatsApp echoes back a message we just sent through the API. The file is already handled (send() kept it, or
+      // the CRM did not ask us to). Downloading it again would store the same file a second time.
+      const kept = session.sentFiles.get(key.id);
+      if (kept) {
+        out.media.file = kept.file;
+        out.media.size = kept.size;
+      }
+    } else {
       try {
         // Time-limited: an expired file makes Baileys ask the phone to re-upload it and wait for the answer,
         // which arrives as an event of this same session, queued behind this very handler. Without a limit
@@ -158,10 +150,8 @@ export async function normalize(session, msg, { download = true } = {}) {
           config.mediaTimeoutMs,
           'media download',
         );
-        const file = `${crypto.createHash('sha1').update(`${session.id}:${key.id}`).digest('hex').slice(0, 24)}.${extFor(mime, d.fileName)}`;
-        const dir = path.join(mediaDir, session.id);
-        await fs.mkdir(dir, { recursive: true });
-        await fs.writeFile(path.join(dir, file), buf);
+        const file = receivedFileName(session.id, key.id, mime, d.fileName);
+        await saveMedia(session.id, file, buf);
         out.media.file = file;
         out.media.size = buf.length;
       } catch (err) {

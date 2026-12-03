@@ -6,12 +6,15 @@ use App\WaLite\Models\WaLiteChat;
 use App\WaLite\Models\WaLiteMessage;
 use App\WaLite\Services\Access;
 use App\WaLite\Services\CrmBridge;
+use App\WaLite\Services\GatewayClient;
+use App\WaLite\Services\GatewayMedia;
 use App\WaLite\Services\MessageIngestor;
 use App\WaLite\Services\Presenter;
 use App\WaLite\Services\Sender;
 use Illuminate\Http\Request;
 use Illuminate\Routing\Controller;
 use Illuminate\Support\Facades\Storage;
+use Illuminate\Support\Str;
 
 /** Shared inbox, per-lead chat panel, sending and media. */
 class ChatController extends Controller
@@ -292,16 +295,35 @@ class ChatController extends Controller
         return response()->json(['lead_ids' => $q->pluck('o.lead_id')]);
     }
 
-    public function media(WaLiteMessage $message)
+    public function media(WaLiteMessage $message, GatewayClient $gateway)
     {
         $chat = $message->chat;
         // Anyone in the company who can open the lead may view its media.
         abort_unless($chat && $chat->account && (int) $chat->account->admin_id === Access::adminId(), 403);
         abort_unless($message->media_path, 404);
-        $disk = Storage::disk(config('walite.media_disk', 'local'));
-        abort_unless($disk->exists($message->media_path), 404);
 
         $inline = $message->media_mime && preg_match('#^(image|video|audio)/|^application/pdf$#', $message->media_mime);
+
+        // A file WhatsApp delivered is held only by the gateway (see GatewayMedia): stream it from there.
+        if (GatewayMedia::isRef($message->media_path)) {
+            $gatewayPath = GatewayMedia::gatewayPath($message->media_path);
+            $bytes = $gateway->downloadMedia($gatewayPath);
+            abort_unless($bytes !== null, 404, 'This file is not available from the WhatsApp gateway right now.');
+
+            $name = $message->media_name ?: basename($gatewayPath);
+            $response = response($bytes, 200, [
+                'Content-Type' => $message->media_mime ?: 'application/octet-stream',
+                'Cache-Control' => 'private, max-age=86400',
+            ]);
+            $response->headers->set('Content-Disposition', $response->headers->makeDisposition(
+                $inline ? 'inline' : 'attachment', $name, str_replace('%', '', Str::ascii($name))));
+
+            return $response;
+        }
+
+        // Older messages, and files we sent ourselves, are on the CRM disk.
+        $disk = Storage::disk(config('walite.media_disk', 'local'));
+        abort_unless($disk->exists($message->media_path), 404);
 
         return $disk->response($message->media_path, $message->media_name ?: basename($message->media_path), [
             'Content-Type' => $message->media_mime ?: 'application/octet-stream',

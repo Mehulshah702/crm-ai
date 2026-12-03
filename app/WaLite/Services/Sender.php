@@ -5,7 +5,6 @@ namespace App\WaLite\Services;
 use App\WaLite\Models\WaLiteAccount;
 use App\WaLite\Models\WaLiteMessage;
 use Illuminate\Http\UploadedFile;
-use Illuminate\Support\Facades\Storage;
 use Illuminate\Support\Str;
 use RuntimeException;
 
@@ -39,10 +38,9 @@ class Sender
             $name = $file->getClientOriginalName() ?: 'file';
             $bytes = file_get_contents($file->getRealPath());
             $type = Str::startsWith($mime, 'image/') ? 'image' : (Str::startsWith($mime, 'video/') ? 'video' : (Str::startsWith($mime, 'audio/') ? 'audio' : 'document'));
-            $path = 'walite/'.$account->id.'/'.date('Y/m').'/'.Str::random(8).'-'.preg_replace('/[^A-Za-z0-9._-]/', '_', $name);
-            Storage::disk(config('walite.media_disk', 'local'))->put($path, $bytes);
-            $media = ['base64' => base64_encode($bytes), 'mimetype' => $mime, 'filename' => $name];
-            $upload = ['type' => $type, 'path' => $path, 'mime' => $mime, 'name' => mb_substr($name, 0, 250), 'size' => strlen($bytes)];
+            // 'store': the gateway keeps the file and answers with where. The CRM writes nothing: one copy, on the gateway.
+            $media = ['base64' => base64_encode($bytes), 'mimetype' => $mime, 'filename' => $name, 'store' => true];
+            $upload = ['type' => $type, 'path' => null, 'mime' => $mime, 'name' => mb_substr($name, 0, 250), 'size' => strlen($bytes)];
         }
 
         $quoted = $replyTo && $replyTo->wa_message_id ? [
@@ -55,6 +53,11 @@ class Sender
         $sent = $this->gateway->send($account, $to, $text === '' ? null : $text, $media, $quoted);
         if (empty($sent['id']) || empty($sent['jid'])) {
             throw new RuntimeException('WhatsApp did not confirm the message.');
+        }
+        if ($upload) {
+            // Where the gateway kept it. Null when it could not (disk full) or is an older gateway that does not say:
+            // the message is recorded anyway, the chat then shows the file as "open on phone".
+            $upload['path'] = GatewayMedia::ref((string) ($sent['media']['path'] ?? ''));
         }
 
         $message = $this->ingestor->recordOutgoing($account, $sent, $text === '' ? null : $text, $upload, (int) auth()->id(),
