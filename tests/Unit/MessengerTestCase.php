@@ -58,7 +58,8 @@ abstract class MessengerTestCase extends TestCase
         ContactCompanyPhone::create(['contact_id' => $this->contact->id, 'phone' => self::PHONE, 'type' => 'Personal']);
         $this->lead = Lead::create(['contact_id' => $this->contact->id, 'title' => 'Seed order', 'pipeline_id' => $this->pipeline->id, 'stage_id' => $this->stage->id, 'admin_id' => $this->owner->id,
             'assigned_to' => $this->ravi->id, 'status' => 'open', 'priority' => 'medium']);
-        config(['services.setu_sms.url' => 'https://sms.example.com/', 'services.setu_sms.secret' => 's3cret', 'services.ai_reply.enabled' => false]);
+        // 'nudge' off: these tests count the requests made to Setu-SMS; the "something changed" hint has its own tests (SetuSmsSyncRecordingTest)
+        config(['services.setu_sms.url' => 'https://sms.example.com/', 'services.setu_sms.secret' => 's3cret', 'services.setu_sms.nudge' => false, 'services.ai_reply.enabled' => false]);
         app(PermissionRegistrar::class)->forgetCachedPermissions();
     }
 

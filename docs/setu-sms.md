@@ -1,9 +1,11 @@
-# Setu-SMS (separate website and app, same database)
+# Setu-SMS (separate website and app, its own database, always synced with this one)
 
 **Setu-SMS** is a separate website and an Android app for two-way SMS between employees and customers, sent and received on each employee's own SIM.
-It is **not part of this project**: it is its own Laravel application (`setu-sms/`) that uses **this application's database**: the same users and
-roles, leads, contacts and SMS templates. What is said by SMS appears on the lead's timeline here ("SMS Sent" / "SMS Received", with `meta.source = "setu-sms"`).
-Details: `setu-sms/docs/ARCHITECTURE.md`, `API.md`, `DEPLOY.md`.
+It is **not part of this project**: it is its own Laravel application (`setu-sms/`) with **its own MySQL database** (`setu-sms`). SetuCRM stays the only owner of people, roles,
+leads, contacts, pipelines and SMS templates; Setu-SMS keeps a read-only copy that this application keeps current (see "Sync with Setu-SMS's own database" below), asks
+this application to check passwords and to fill templates in, and reports what was said by SMS so that THIS application writes the lead's timeline row
+("SMS Sent" / "SMS Received", with `meta.source = "setu-sms"`). It never reads or writes this database.
+Details: `docs/setu-sms-sync.md` (the contract between the two), `setu-sms/docs/ARCHITECTURE.md`, `API.md`, `DEPLOY.md`.
 
 ## What SetuCRM has for it
 
@@ -51,7 +53,31 @@ The tab's unread number and the board's glow only count bell items **meant for t
 **STOP asks first, on every screen.** Setu-SMS answers a person's SMS to a customer who texted STOP with `409 opted_out_confirm` until the call carries `confirm_opted_out`. The tab shows a red banner above the composer when the chosen number is opted out (the flag comes with each number in `lead/messages`) and asks "Send anyway?" before sending; if the banner was not up yet (the customer texted STOP a second ago) the 409 triggers the same question and the same click is sent again with the same `ref`.
 MCP `send_lead_sms` refuses such a customer with a plain explanation and takes `confirm_opted_out` (to be used only after a person clearly said yes). Automatic SMS (AI auto-reply, stage rules) are refused outright, as before.
 
+The events carry `instance` (the random name of the Setu-SMS database); the texts and failures SetuCRM has seen are keyed by (company, instance, message number) so a recreated Setu-SMS database, whose message numbers start again, is never mistaken for the old one (migration `2026_12_05_100000_setusms_instance_in_event_keys`; an event without `instance` keeps the old key).
+
 Tests: `tests/Unit/SmsAlertsTest.php` (14). Needs the migration `2026_12_03_100000_setusms_failed_events`.
+
+## Sync with Setu-SMS's own database
+
+The contract is `docs/setu-sms-sync.md` (the same file lives in Setu-SMS's repo, and `tests/fixtures/crm_sync/*.json` are the shared sample answers: `SetuSmsSyncContractTest` fails when a real answer drifts from them).
+Everything here is **behind the link**: with `SETU_SMS_URL` / `SETU_SMS_SECRET` empty nothing is recorded, nothing is sent, the endpoints answer 503, and no write in SetuCRM does any extra work.
+
+- **Endpoints** (`POST /api/setusms/v1/...`, signed like the events door by `VerifySetuSmsSignature`; `SetuSmsSyncController`, services in `app/SetuSms/Sync/`): `companies`, `auth/check` (password check, throttled 10 tries a minute per login: Setu-SMS stores no password and no hash),
+  `directory` (people, roles + permissions, pipelines + stages + responsibles, lead shares, SMS templates, the setting `shares.enabled`: one snapshot with a sha1 `hash`), `rows` (first load and repairs of leads, contacts, phones, emails, in pages),
+  `changes` (the change feed of those four tables from a cursor), `fingerprint` (count + CRC-32 hash per table, for the audit Setu-SMS runs every 5 minutes), `render` (a saved template `template_id`, or free text `message` with ##placeholders##, filled in by the single renderer `SetuSms::data` + `fill`, plus `empty[]`; `lead_id` is optional: without a lead only `phone` and `name` fill ##contact_phone## / ##contact_name##),
+  `timeline` (writes the lead's `lead_histories` row and raises `last_activity_at`, once per key). `Tables.php` is the one list of what is copied (columns and types; never passwords, tokens, `last_activity_at`, PAN or Aadhaar).
+- **The change log** (`setusms_changes`, `ChangeLog.php`): a row per changed row of leads / contacts / contact_company_phones / contact_company_emails (only the id and the table; the answer carries the CURRENT row, so a burst is one change and a row that is gone comes out as a delete).
+  Fed by: model events (`ChangeObserver`: created, updated, deleted, with soft delete = upsert; only a change to a copied column counts); `Raw::update` / `Raw::created` in `app/BulkGate/Changes/Raw.php` (every place that writes with the query builder and is already wrapped for BulkGate's own log, whether or not that log is on;
+  a contact inserted with the query builder logs its phones and emails with it); `ChangeLog::beforeBulkDelete()` before the six bulk deletes of a contact's phones and emails (they fire no model events). Pruned after 7 days (`setusms:prune`, daily 03:20; the newest row is always kept: an idle company's cursor moves to it).
+  **Cursor:** `null` / absent = "from now" (`next_cursor` = this company's highest sequence, 0 when the log is empty, never older than the oldest retained row minus one, so the next call is not a reset); a number, **0 included**, = "after that sequence" (0 = from the very beginning, so the first change ever recorded is not skipped); `reset:true` for a cursor beyond the log's end or older than what it holds. When a company's entries are used up, `next_cursor` is the log's end.
+  What no hook sees (a raw write nobody wrapped) is found by Setu-SMS's fingerprint audit within 5 minutes.
+- **The nudge** (`SetuSms::nudge($adminId, ['directory'|'big'])`; `SETU_SMS_NUDGE=false` in `.env` = pull only, the change log is still written): a signed `POST {SETU_SMS_URL}/api/crm/v1/changed` so that Setu-SMS syncs at once. Once per company at the end of the request (after the answer has gone out), at most one per company every 2 seconds, 1 s connect / 3 s total, skipped for 30 s after a failure, never throws.
+  Triggered by the change log and by `DirectoryObserver` (users, roles, pipelines, stages, responsibles, SMS templates), the Spatie role/permission events (`permission.events_enabled` is on now), shares (`Shares::share/unshare`) and the setting `shares.enabled`. Best effort: Setu-SMS also pulls every minute.
+- **`SmsFacts`** (the Summary tab, Setu AI, the AI Lead Card, MCP) no longer reads Setu-SMS's tables: it asks `SetuSms::conversation()` (latest 50 messages, cached 60 s per lead, nobody asks again for 30 s after a failure; when it cannot be asked the one-line timeline rows stay). `SmsAiContextTest` fails if any file under `app/` queries an `sms_*` table.
+- **Switch a company off:** `setu_settings` key `setusms.sync` = `0` removes it from `companies` (its calls answer 403 `company_off`).
+- **The status card** ("Setu-SMS link", SMS Templates page): when each call last came in, the last nudge, how many changes are waiting after the cursor Setu-SMS sent last (kept in the cache).
+- **Migration** `2026_12_04_100000_setusms_sync_tables` (two tables: `setusms_changes`, `setusms_timeline_keys`); no existing table changes.
+- **Tests** (`tests/Unit`, MySQL): `SetuSmsSyncApiTest` (every endpoint, signature, scoping), `SetuSmsSyncRecordingTest` (change log, raw writes, nudge, directory hooks, the card), `SetuSmsSyncContractTest` (answers vs the shared samples), `SmsAiContextTest` (SmsFacts through the signed call).
 
 ## Settings (`.env`)
 

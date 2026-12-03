@@ -269,6 +269,7 @@ class Shares
             'shared_by' => $by, 'created_at' => now(), 'updated_at' => now(),
         ]);
         self::forget();
+        \App\SetuSms\SetuSms::nudge((int) $lead->admin_id, ['directory']);   // Setu-SMS copies who a lead is shared with
         $byName = $by ? Pro::userName($by) : ($source === 'group' ? 'WhatsApp group' : 'Setu');
         try {
             Pro::history((int) $lead->id, $by, 'lead_shared', 'Shared with '.Pro::userName($userId).($source === 'group' ? ' (member of the linked WhatsApp group)' : ''), ['user_id' => $userId, 'source' => $source]);
@@ -288,6 +289,7 @@ class Shares
         }
         DB::table('setu_lead_shares')->where('id', $shareId)->delete();
         self::forget();
+        \App\SetuSms\SetuSms::nudge((int) $s->admin_id, ['directory']);
         try {
             Pro::history((int) $s->lead_id, $by, 'lead_unshared', 'No longer shared with '.Pro::userName($s->user_id), ['user_id' => $s->user_id]);
         } catch (\Throwable $e) {

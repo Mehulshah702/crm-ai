@@ -47,7 +47,7 @@ class LeadSmsTabTest extends TestCase
         ContactCompanyPhone::create(['contact_id' => $contact->id, 'phone' => '+919876543210', 'type' => 'Personal']);
         $this->lead = Lead::create(['contact_id' => $contact->id, 'title' => 'Seed order', 'pipeline_id' => $pipeline->id, 'stage_id' => $stage->id, 'admin_id' => $this->owner->id,
             'assigned_to' => $this->ravi->id, 'status' => 'open', 'priority' => 'medium']);
-        config(['services.setu_sms.url' => 'https://sms.example.com/', 'services.setu_sms.secret' => 's3cret']);
+        config(['services.setu_sms.url' => 'https://sms.example.com/', 'services.setu_sms.secret' => 's3cret', 'services.setu_sms.nudge' => false]);   // this test counts the requests made to Setu-SMS
         app(PermissionRegistrar::class)->forgetCachedPermissions();
     }
 

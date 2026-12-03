@@ -60,6 +60,22 @@ class SetuSmsEventsTest extends MessengerTestCase
         $this->assertSame(2, Notification::where('channel', 'sms')->count());
     }
 
+    public function test_a_recreated_setu_sms_database_reuses_message_numbers_and_its_texts_are_still_announced(): void
+    {
+        $this->announce($this->event(['instance' => 'aaaaaaaaaaaa']))->assertStatus(202);
+        $this->announce($this->event(['instance' => 'aaaaaaaaaaaa']))->assertOk()->assertJson(['duplicate' => true]);   // a retry from the same database
+
+        // Setu-SMS's database was recreated: its message numbers start again, message 41 is a DIFFERENT text now
+        $this->announce($this->event(['instance' => 'bbbbbbbbbbbb', 'body' => 'A brand new question']))->assertStatus(202);
+        $this->assertSame(2, Notification::where('channel', 'sms')->where('lead_id', $this->lead->id)->count());
+        $this->assertSame(2, SmsInboundEvent::where('sms_message_id', 41)->count());
+        $this->assertSame('A brand new question', Notification::where('channel', 'sms')->latest('id')->value('body'));
+
+        // a Setu-SMS that sends no instance (older than the separate database) keeps working with the old key
+        $this->announce($this->event(['message_id' => 60]))->assertStatus(202);
+        $this->announce($this->event(['message_id' => 60]))->assertOk()->assertJson(['duplicate' => true]);
+    }
+
     public function test_the_title_falls_back_to_the_contacts_name_then_the_number(): void
     {
         $this->announce($this->event(['name' => null, 'message_id' => 50]))->assertStatus(202);

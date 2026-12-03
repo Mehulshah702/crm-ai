@@ -18,7 +18,8 @@ class SetuSmsEventController extends Controller
     public function receive(Request $request): JsonResponse
     {
         $event = $request->validate(['event' => 'required|in:sms.inbound,sms.failed,sms.read,sms.delivered'])['event'];
-        $common = ['admin_id' => 'required|integer', 'lead_id' => 'required|integer', 'thread_id' => 'nullable|integer'];
+        // instance = the random name of the Setu-SMS database (its SMS numbers are only unique inside it); absent from a Setu-SMS older than the separate database
+        $common = ['admin_id' => 'required|integer', 'lead_id' => 'required|integer', 'thread_id' => 'nullable|integer', 'instance' => 'nullable|string|max:64'];
 
         return match ($event) {
             'sms.failed' => $this->answer(SmsEvents::failed($request->validate($common + [

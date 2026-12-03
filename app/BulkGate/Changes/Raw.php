@@ -40,6 +40,19 @@ class Raw
      */
     public static function update(string $model, iterable $ids, Closure $write)
     {
+        // Setu-SMS's own change log (docs/setu-sms-sync.md) needs these writes too, whether or not BulkGate's change log is on; it does nothing while the link is off
+        $ids = array_values(array_unique(array_map('intval', is_array($ids) ? $ids : iterator_to_array($ids))));
+        $mark = \App\SetuSms\Sync\ChangeLog::rawBegin($model, $ids);
+        try {
+            return self::logged($model, $ids, $write);
+        } finally {
+            \App\SetuSms\Sync\ChangeLog::rawEnd($mark);
+        }
+    }
+
+    /** BulkGate's own change log for the write (what update() did before Setu-SMS's log was added next to it). */
+    private static function logged(string $model, iterable $ids, Closure $write)
+    {
         $observer = self::observer($model);
         $ids = array_values(array_unique(array_map('intval', is_array($ids) ? $ids : iterator_to_array($ids))));
         if (Observers::off() || $ids === []) {
@@ -102,6 +115,7 @@ class Raw
     /** Log a row just inserted with the query builder, as if it had been created as a model. */
     public static function created(string $model, ?int $id): void
     {
+        \App\SetuSms\Sync\ChangeLog::rawCreated($model, $id);   // Setu-SMS's change log (a contact's phones and emails with it)
         $observer = self::observer($model);
         if (Observers::off() || ! $id || ! method_exists($observer, 'created')) {
             return;

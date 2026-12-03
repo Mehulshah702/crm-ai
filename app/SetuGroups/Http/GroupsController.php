@@ -417,6 +417,7 @@ class GroupsController extends Controller
             if ($leadId) {
                 if ($deleteLead) {
                     DB::table('setu_lead_shares')->where('lead_id', $leadId)->delete();
+                    \App\SetuSms\SetuSms::nudge((int) $g->admin_id, ['directory']);
                     \App\BulkGate\Changes\Raw::update(\App\Models\Lead::class, [$leadId],
                         fn () => DB::table('leads')->where('id', $leadId)->whereNull('deleted_at')->update(['deleted_at' => now(), 'updated_at' => now()]));
                 }
