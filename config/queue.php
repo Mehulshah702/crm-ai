@@ -57,7 +57,7 @@ return [
         // event never waits behind a low or bulk job.
         'webhooks-live' => [
             'queues' => $webhookLive,
-            'processes' => (int) env('QUEUE_WEBHOOK_LIVE_WORKERS', 2),
+            'processes' => (int) env('QUEUE_WEBHOOK_LIVE_WORKERS', 4),
         ],
         'webhooks' => [
             'queues' => implode(',', array_unique([$webhookLive, $webhookNormal])),
@@ -81,7 +81,7 @@ return [
         // ("<WEBHOOKS_V2_QUEUE>-live", "-low", "-bulk"). Only with WEBHOOKS_V2_ENABLED.
         'webhooks-v2-live' => [
             'queues' => $v2.'-live',
-            'processes' => env('WEBHOOKS_V2_ENABLED') ? (int) env('QUEUE_WEBHOOK_V2_LIVE_WORKERS', 1) : 0,
+            'processes' => env('WEBHOOKS_V2_ENABLED') ? (int) env('QUEUE_WEBHOOK_V2_LIVE_WORKERS', 2) : 0,
         ],
         'webhooks-v2' => [
             'queues' => $v2.'-live,'.$v2,

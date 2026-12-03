@@ -24,6 +24,8 @@ return [
             'walite.message.received', 'walite.message.sent', 'walite.message.edited', 'walite.message.deleted',
             'walite.group.message.received', 'walite.group.message.sent', 'walite.group.message.edited', 'walite.group.message.deleted',
             'whatsapp.message.received', 'whatsapp.message.sent',
+            // SMS conversations (Setu-SMS). The delivered tick is not live: it goes to the normal lane.
+            'sms.received', 'sms.sent', 'sms.failed',
             'lead.created',
         ],
 
@@ -44,6 +46,11 @@ return [
 
     // Seconds to wait for the customer's server.
     'timeout' => (int) env('WEBHOOKS_TIMEOUT', 10),
+
+    // Live lane: a slow receiver must not hold a live worker, so a shorter timeout, and two quick retries
+    // (seconds) before the delivery joins the normal retry ladder below.
+    'live_timeout' => (int) env('WEBHOOKS_LIVE_TIMEOUT', 5),
+    'live_retry_seconds' => [15, 60],
     'connect_timeout' => 5,
 
     // Minutes to wait before each retry. 6 retries = 7 attempts over ~31 h.

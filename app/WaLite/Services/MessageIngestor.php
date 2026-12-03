@@ -32,9 +32,15 @@ class MessageIngestor
                 break;
             case 'messages':
                 $retry = null;
+                $catchup = (bool) ($data['catchup'] ?? false);
                 foreach ((array) ($data['messages'] ?? []) as $m) {
                     try {
-                        $this->message($account, self::gatewayMessage($account, (array) $m, (bool) ($data['history'] ?? false)));
+                        $gm = self::gatewayMessage($account, (array) $m, (bool) ($data['history'] ?? false));
+                        if ($catchup) {
+                            $this->catchupMessage($account, $gm);
+                        } else {
+                            $this->message($account, $gm);
+                        }
                     } catch (\Throwable $e) {
                         if (self::isTransient($e)) {
                             // The rest of the batch is still stored; the webhook answers 503 so the gateway sends it again.
@@ -149,8 +155,16 @@ class MessageIngestor
     {
         $status = (string) ($data['status'] ?? 'idle');
         $update = ['status' => $status, 'status_changed_at' => now()];
+        $at = self::gatewayTime($data['at'] ?? null) ?? now();
+        // When the connection last dropped: the gateway's own record, else the moment we first heard it was not connected.
+        $droppedAt = self::gatewayTime($data['last_disconnected_at'] ?? null);
+        if ($droppedAt) {
+            $update['last_disconnected_at'] = $droppedAt;
+        } elseif ($status !== 'connected' && $account->status === 'connected') {
+            $update['last_disconnected_at'] = $at;
+        }
         if ($status === 'connected') {
-            $update['connected_at'] = now();
+            $update['connected_at'] = $at;
             if (! empty($data['phone'])) {
                 $update['phone'] = CrmBridge::digits($data['phone']);
             }
@@ -159,6 +173,62 @@ class MessageIngestor
             }
         }
         $account->update($update);
+    }
+
+    /** A time from the gateway, never in the future; null when missing or unreadable. */
+    protected static function gatewayTime($value): ?Carbon
+    {
+        if (empty($value)) {
+            return null;
+        }
+        try {
+            $t = Carbon::parse((string) $value);
+        } catch (\Throwable $e) {
+            return null;
+        }
+
+        return $t->gt(now()) ? now() : $t;
+    }
+
+    /**
+     * A message WhatsApp re-delivered after a (re)connect. A recent customer message from the offline gap is live
+     * (handled exactly like a new message); everything else is stored inside ONE bulk batch per reconnect
+     * (origin walite_sync), so its webhooks and change events go to the bulk lane, not the live one.
+     */
+    protected function catchupMessage(WaLiteAccount $account, array $m): void
+    {
+        $sentAt = Carbon::createFromTimestamp((int) ($m['timestamp'] ?? time()));
+        if ($this->catchupIsLive($account, $sentAt, (bool) ($m['from_me'] ?? false))) {
+            $m['history'] = false;
+            $this->message($account, $m);
+
+            return;
+        }
+        $m['catchup'] = true;
+        $since = $account->connected_at ? $account->connected_at->getTimestamp() : now()->startOfMinute()->getTimestamp();
+        \App\BulkGate\Origin::run(\App\BulkGate\Origin::WALITE_SYNC, 'walite:'.$account->id.':'.$since, fn () => $this->message($account, $m));
+    }
+
+    /**
+     * Live although it came as catch-up: a customer's message (never ours) sent while the number was offline, i.e.
+     * between last_disconnected_at and the reconnect, and younger than walite.catchup_live_max_hours.
+     */
+    public function catchupIsLive(WaLiteAccount $account, Carbon $sentAt, bool $fromMe): bool
+    {
+        if ($fromMe) {
+            return false;
+        }
+        $down = $account->last_disconnected_at;
+        $up = $account->connected_at;
+        $hours = (int) config('walite.catchup_live_max_hours', 6);
+        if (! $down || ! $up || $hours <= 0) {
+            return false;   // never dropped while linked: what comes now is the first history import
+        }
+        $skew = max(0, (int) config('walite.catchup_clock_skew_seconds', 120));
+
+        return $sentAt->gte($down->copy()->subSeconds($skew))
+            && $sentAt->lte($up->copy()->addSeconds($skew))
+            && $sentAt->gte(now()->subHours($hours));
     }
 
     /** Find or create the chat a message belongs to. */
@@ -284,31 +354,27 @@ class MessageIngestor
         }
         $fromMe = (bool) ($m['from_me'] ?? false);
         $history = (bool) ($m['history'] ?? false);
+        $catchup = (bool) ($m['catchup'] ?? false);   // bulk catch-up (see catchupMessage): no lead, unread or Salesbot
         $sentAt = Carbon::createFromTimestamp((int) ($m['timestamp'] ?? time()));
-        // A customer's message that arrived while the number was offline comes through the
-        // history sync, but it is new to us: treat it as live (lead, unread, timeline, webhook).
-        if ($history && ! $fromMe && $this->missedWhileOffline($account, $sentAt)) {
-            $history = false;
-        }
 
-        $stored = $this->serialized($account, $m['phone'] ?? null, $m['jid'], fn () => $this->storeMessage($account, $m, $fromMe, $history));
+        $stored = $this->serialized($account, $m['phone'] ?? null, $m['jid'], fn () => $this->storeMessage($account, $m, $fromMe, $history, $catchup));
 
         // Salesbot / broadcast replies — only live incoming messages, never history or our own, and not to a
         // missed message that is already old (a bot answering hours later reads wrong).
         // After the lock is released: a bot may send messages, which must not hold up the customer's next one.
         $fresh = $sentAt->gte(now()->subMinutes(max(1, (int) config('walite.bot_reply_max_age_minutes', 30))));
-        if ($stored && ! $fromMe && ! $history && $fresh) {
+        if ($stored && ! $fromMe && ! $history && ! $catchup && $fresh) {
             \App\WaLite\Automation\Engine::onInbound($account, $stored[0]->fresh(), $stored[1]);
         }
     }
 
     /** @return array|null [chat, message] when a new message was saved */
-    protected function storeMessage(WaLiteAccount $account, array $m, bool $fromMe, bool $history): ?array
+    protected function storeMessage(WaLiteAccount $account, array $m, bool $fromMe, bool $history, bool $catchup = false): ?array
     {
         $stored = null;   // [chat, message] for automation, set when a new message is saved
         $sentAt = Carbon::createFromTimestamp((int) ($m['timestamp'] ?? time()));
         // A few attempts: MySQL may pick this transaction as the victim of a deadlock with another one.
-        DB::transaction(function () use ($account, $m, $fromMe, $history, $sentAt, &$stored) {
+        DB::transaction(function () use ($account, $m, $fromMe, $history, $catchup, $sentAt, &$stored) {
             $existing = WaLiteMessage::where('account_id', $account->id)->where('wa_message_id', $m['id'])->lockForUpdate()->first();
             if ($existing) {
                 // Already stored (e.g. sent from the CRM a moment ago) — only refresh status.
@@ -322,7 +388,7 @@ class MessageIngestor
             $chat = $this->chatFor($account, $m['jid'], $m['phone'] ?? null, $m['push_name'] ?? null, $fromMe);
             // A new number becomes a lead (history imports never do; numbers we write to first only when switched on).
             // The lead goes to the pipeline of the WhatsApp number it wrote to (CrmBridge::newLeadRoute).
-            if (! $chat->lead_id && ! $history && LeadSettings::shouldCreate($account, $fromMe, $chat->phone_key)) {
+            if (! $chat->lead_id && ! $history && ! $catchup && LeadSettings::shouldCreate($account, $fromMe, $chat->phone_key)) {
                 $this->linkLead($chat, $account, true, $fromMe ? 'out' : 'in');
             }
 
@@ -335,6 +401,7 @@ class MessageIngestor
                 'body' => $m['text'] ?? null,
                 'status' => $m['status'] ?? null,
                 'is_history' => $history,
+                'catchup' => $catchup,
                 'sent_at' => $sentAt,
             ]);
             if (! empty($m['quoted']['id'])) {
@@ -357,7 +424,7 @@ class MessageIngestor
                 $chat->last_message_at = $sentAt;
                 $chat->last_message_preview = ($fromMe ? 'You: ' : '').$message->preview();
             }
-            if (! $fromMe && ! $history) {
+            if (! $fromMe && ! $history && ! $catchup) {
                 $chat->unread_count++;
             }
             $chat->save();
@@ -369,23 +436,6 @@ class MessageIngestor
         }, 3);
 
         return $stored;
-    }
-
-    /**
-     * Sent after this number was linked to the CRM, and recently: the customer wrote while the
-     * phone / gateway was offline, so it is news, not an old chat being imported.
-     */
-    protected function missedWhileOffline(WaLiteAccount $account, Carbon $sentAt): bool
-    {
-        $days = (int) config('walite.missed_message_days', 7);
-        if ($days <= 0 || ! $account->created_at) {
-            return false;
-        }
-
-        // The first minutes after linking are WhatsApp's initial history import, never "missed" messages.
-        $linkedAt = $account->created_at->copy()->addMinutes(max(0, (int) config('walite.missed_message_link_grace_minutes', 30)));
-
-        return $sentAt->gte($linkedAt) && $sentAt->gte(now()->subDays($days)) && $sentAt->lte(now()->addMinutes(5));
     }
 
     protected function storeMedia(WaLiteAccount $account, string $gatewayPath): ?string

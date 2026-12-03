@@ -98,6 +98,8 @@ class WaLiteChanges
                 'media_mime' => $m->media_mime,
                 'status' => $m->status,
                 'sent_by' => $m->sent_by_user_id ? WebhookPayload::userRef((int) $m->sent_by_user_id) : null,
+                'catchup' => (bool) ($m->catchup ?? false),
+                'created_in_setu_at' => $m->created_at ? $m->created_at->toIso8601String() : null,
                 'created_at' => optional($m->sent_at ?? $m->created_at)->toIso8601String(),
             ],
             'chat' => $chat ? ['id' => $chat->id, 'jid' => $chat->jid, 'phone' => $chat->phone, 'name' => $chat->name] : null,

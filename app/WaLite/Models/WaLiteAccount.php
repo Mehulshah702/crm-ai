@@ -13,12 +13,13 @@ class WaLiteAccount extends Model
 
     protected $fillable = [
         'admin_id', 'name', 'user_id', 'pipeline_id', 'new_lead_stage_id', 'session_key', 'phone', 'wa_name',
-        'status', 'is_active', 'connected_at', 'status_changed_at', 'created_by',
+        'status', 'is_active', 'connected_at', 'status_changed_at', 'created_by', 'last_disconnected_at',
     ];
 
     protected $casts = [
         'is_active' => 'boolean',
         'connected_at' => 'datetime',
+        'last_disconnected_at' => 'datetime',
         'status_changed_at' => 'datetime',
     ];
 

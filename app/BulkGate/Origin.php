@@ -36,13 +36,16 @@ class Origin
 
     public const SYSTEM = 'system';
 
+    /** WhatsApp Lite catch-up after a reconnect (messages re-delivered by WhatsApp). */
+    public const WALITE_SYNC = 'walite_sync';
+
     public const ALL = [
         self::USER, self::API, self::MCP, self::IMPORT,
-        self::TELECALLER_SYNC, self::SHEET_SYNC, self::BULK_ACTION, self::SYSTEM,
+        self::TELECALLER_SYNC, self::SHEET_SYNC, self::BULK_ACTION, self::SYSTEM, self::WALITE_SYNC,
     ];
 
     /** Origins whose changes normally come in bulk. */
-    public const BULK_ORIGINS = [self::IMPORT, self::TELECALLER_SYNC, self::SHEET_SYNC, self::BULK_ACTION];
+    public const BULK_ORIGINS = [self::IMPORT, self::TELECALLER_SYNC, self::SHEET_SYNC, self::BULK_ACTION, self::WALITE_SYNC];
 
     /** @var array<int, array{origin: string, bulk_batch_id: ?string}> */
     private static array $stack = [];
@@ -54,6 +57,13 @@ class Origin
     public static function run(string $origin, ?string $bulkBatchId, callable $fn)
     {
         self::push($origin, $bulkBatchId);
+        // Code inside the run that registers DB::afterCommit(...) (an event listener, a job dispatched after commit)
+        // runs after this method has returned, when the transaction commits. Bracket those callbacks with the same
+        // context: one callback before them pushes it, one after them pops it (callbacks run in the order added).
+        $inTransaction = self::transactionLevel() > 0;
+        if ($inTransaction) {
+            \Illuminate\Support\Facades\DB::afterCommit(fn () => self::push($origin, $bulkBatchId));
+        }
         try {
             $result = $fn();
             // `fn () => SomeJob::dispatch()` returns a PendingDispatch, which only queues the job
@@ -65,6 +75,9 @@ class Origin
             return $result;
         } finally {
             self::pop();
+            if ($inTransaction) {
+                \Illuminate\Support\Facades\DB::afterCommit(fn () => self::pop());
+            }
         }
     }
 
@@ -74,6 +87,15 @@ class Origin
         $id = self::newBatchId();
 
         return self::run($origin, $id, fn () => $fn($id));
+    }
+
+    private static function transactionLevel(): int
+    {
+        try {
+            return app()->bound('db') ? (int) \Illuminate\Support\Facades\DB::transactionLevel() : 0;
+        } catch (\Throwable $e) {
+            return 0;
+        }
     }
 
     public static function push(string $origin, ?string $bulkBatchId = null): void

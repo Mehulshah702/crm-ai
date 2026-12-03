@@ -17,13 +17,16 @@ class SetuSmsEventController extends Controller
 {
     public function receive(Request $request): JsonResponse
     {
-        $event = $request->validate(['event' => 'required|in:sms.inbound,sms.failed,sms.read'])['event'];
+        $event = $request->validate(['event' => 'required|in:sms.inbound,sms.failed,sms.read,sms.delivered'])['event'];
         $common = ['admin_id' => 'required|integer', 'lead_id' => 'required|integer', 'thread_id' => 'nullable|integer'];
 
         return match ($event) {
             'sms.failed' => $this->answer(SmsEvents::failed($request->validate($common + [
                 'message_id' => 'required|integer', 'phone' => 'nullable|string|max:40', 'name' => 'nullable|string|max:190', 'body' => 'nullable|string|max:2000',
                 'error' => 'nullable|string|max:300', 'source' => 'nullable|string|max:20', 'author_user_id' => 'nullable|integer', 'failed_at' => 'nullable|string|max:40',
+            ]))),
+            'sms.delivered' => $this->answer(SmsEvents::delivered($request->validate($common + [
+                'message_id' => 'required|integer', 'phone' => 'nullable|string|max:40', 'delivered_at' => 'nullable|string|max:40',
             ]))),
             'sms.read' => $this->answer(SmsEvents::read($request->validate($common + ['user_id' => 'required|integer']))),
             default => $this->answer(SmsEvents::inbound($request->validate($common + [

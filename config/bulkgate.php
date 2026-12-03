@@ -35,12 +35,27 @@ return [
     // WEBHOOKS_BULK_QUEUE= (empty) to send them to the normal queue as before.
     'webhooks_bulk_queue' => env('WEBHOOKS_BULK_QUEUE', 'webhooks-bulk') ?: null,
 
+    // Safety net (App\BulkGate\Burst): more than max_per_min events of one NON-live type for one company within a
+    // minute, outside any bulk batch, and the rest of that minute's go to the bulk lane (rolling batch, logged).
+    // 0 = off.
+    'burst' => [
+        'max_per_min' => (int) env('BULKGATE_BURST_MAX_PER_MIN', 60),
+    ],
+
+    // Scheduled runs that are usually small but can be big: after this many events in one run, the rest of the
+    // run is one bulk batch (followups:plan, telecaller:sync-followups).
+    'run_bulk_after' => (int) env('BULKGATE_RUN_BULK_AFTER', 20),
+
     // API / MCP rate limiting: off | observe (headers + counting, never refuses) | enforce (429).
     'rate_limit' => [
         'mode' => env('RATE_LIMIT_MODE', 'off'),
         'store' => env('RATE_LIMIT_STORE', 'database'),   // database | redis
-        'live_per_min' => (int) env('RATE_LIMIT_LIVE_PER_MIN', 120),
-        'bulk_per_min' => (int) env('RATE_LIMIT_BULK_PER_MIN', 30),
+        'live_per_min' => (int) env('RATE_LIMIT_LIVE_PER_MIN', 600),
+        'bulk_per_min' => (int) env('RATE_LIMIT_BULK_PER_MIN', 60),
+        // Whole server, all companies together (0 = no server cap). Bulk calls are refused once less than
+        // server_live_reserve of it is left, so live calls still get through; live calls only when it is empty.
+        'server_per_min' => (int) env('RATE_LIMIT_SERVER_PER_MIN', 2000),
+        'server_live_reserve' => (float) env('RATE_LIMIT_SERVER_LIVE_RESERVE', 0.25),
     ],
 
     // Change log retention for sync_changes.
@@ -69,6 +84,8 @@ return [
         'queue' => env('WEBHOOKS_V2_QUEUE', 'webhooks-v2'),
         // POSTs one endpoint may have open (sending or waiting to retry) at once.
         'endpoint_inflight' => (int) env('WEBHOOKS_V2_ENDPOINT_INFLIGHT', 2),
+        // …and live sends (WhatsApp, SMS, new leads) up to this many.
+        'live_endpoint_inflight' => (int) env('WEBHOOKS_V2_LIVE_ENDPOINT_INFLIGHT', 4),
         // Retry waits after a failed attempt (seconds); after the last one the send is failed.
         'retry_seconds' => [30, 120, 600, 1800, 7200, 21600],
         // A bulk batch with no new change for this long is summed up as bulk.completed.
@@ -92,6 +109,18 @@ return [
         'start_bulk_batch', 'resend_bulk_batch', 'retry_failed_bulk_recipients', 'retry_bulk_recipient',
         'send_bulk_sms', 'send_bulk_whatsapp', 'send_bulk_email',
         'bulk_delete_contacts', 'delete_contacts', 'convert_datasource_contacts',
+        // Stage / data-source set-up that re-plans or moves many leads, sheet syncs, broadcasts, imports.
+        'set_stage_followups', 'remove_stage_followups', 'update_builtin_followup_rules',
+        'set_datasource_stage_connection', 'update_datasource_pipeline', 'sync_google_sheet_import', 'add_google_sheet_import',
+        'walite_create_broadcast', 'walite_broadcast_action', 'delete_automations', 'import_contacts', 'revert_contact_import',
+        // Deletes and moves that reach every lead of a pipeline, stage, user, number or company.
+        'delete_pipeline', 'delete_stage', 'set_pipeline_vacation', 'delete_user', 'delete_company', 'walite_delete_account',
+    ],
+
+    // Tools that are bulk only when they get more than one record in this argument (one record stays live).
+    // groups_share_lead is not here: it takes exactly one lead.
+    'mcp_bulk_tools_when_many' => [
+        'walite_run_salesbot' => 'lead_ids',
     ],
 
     // Bulk lane limits.

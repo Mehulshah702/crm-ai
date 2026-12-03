@@ -69,8 +69,10 @@ class WebhookSender
         $started = hrtime(true);
 
         try {
-            $response = Http::timeout((int) config('webhooks.timeout', 10))
-                ->connectTimeout((int) config('webhooks.connect_timeout', 5))
+            // The live lane waits less for a slow receiver (WebhookLanes::timeout).
+            $timeout = WebhookLanes::timeout(WebhookLanes::laneFor($delivery->event, $delivery->bulk_batch_id ?? null));
+            $response = Http::timeout($timeout)
+                ->connectTimeout(min((int) config('webhooks.connect_timeout', 5), $timeout))
                 ->withoutRedirecting()
                 // hints for the Transaction logs page (ignored by Guzzle, and by everything when logging is off)
                 ->withOptions(['setu_log' => [
@@ -128,7 +130,9 @@ class WebhookSender
         string $error,
         int $ms
     ): WebhookDelivery {
-        $schedule = config('webhooks.retry_minutes', [1, 5, 15, 60, 360, 1440]);
+        // Seconds before each retry: live deliveries get two quick ones (15 s, 60 s), then the normal ladder.
+        $lane = WebhookLanes::laneFor($delivery->event, $delivery->bulk_batch_id ?? null);
+        $schedule = WebhookLanes::retrySeconds($lane, array_map(fn ($m) => (int) $m * 60, (array) config('webhooks.retry_minutes', [1, 5, 15, 60, 360, 1440])));
 
         // 4xx means the receiver rejected the request itself (wrong URL,
         // bad signature check...). Retrying will not help, except for
@@ -138,7 +142,7 @@ class WebhookSender
 
         $delivery->update([
             'status' => $final ? WebhookDelivery::FAILED : WebhookDelivery::RETRYING,
-            'next_attempt_at' => $final ? null : now()->addMinutes($schedule[$delivery->attempts - 1]),
+            'next_attempt_at' => $final ? null : now()->addSeconds($schedule[$delivery->attempts - 1]),
             'response_status' => $status,
             'response_body' => $responseBody,
             'error' => Str::limit($error, 1000),
@@ -147,6 +151,16 @@ class WebhookSender
 
         if ($final && $delivery->event !== 'webhook.test') {
             $endpoint->recordFailure($error);
+        }
+
+        // A live retry is due in seconds: queue it now with that delay instead of waiting for webhooks:work's next
+        // minute. (Both may queue it; claimAndSend lets only one of them send.)
+        if (! $final && $lane === WebhookLanes::LIVE && $delivery->event !== 'webhook.test') {
+            try {
+                \App\Jobs\SendWebhookJob::dispatch($delivery->id)->onQueue(WebhookLanes::queue($lane))->delay($delivery->next_attempt_at);
+            } catch (\Throwable $e) {
+                // webhooks:work queues it at its next run.
+            }
         }
 
         return $delivery;

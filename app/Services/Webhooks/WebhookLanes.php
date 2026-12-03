@@ -89,6 +89,27 @@ class WebhookLanes
         return $best ?? self::NORMAL;
     }
 
+    /** HTTP timeout (seconds) for a send in this lane: the live lane waits less for a slow receiver. */
+    public static function timeout(string $lane): int
+    {
+        return max(1, $lane === self::LIVE ? (int) config('webhooks.live_timeout', 5) : (int) config('webhooks.timeout', 10));
+    }
+
+    /**
+     * Seconds to wait before each retry. Live: the quick retries (15 s, 60 s) first, then the normal ladder.
+     *
+     * @param  array<int, int>  $ladderSeconds  the lane-independent ladder of the sender (v1 or v2)
+     * @return array<int, int>
+     */
+    public static function retrySeconds(string $lane, array $ladderSeconds): array
+    {
+        $ladder = array_values(array_map('intval', $ladderSeconds));
+
+        return $lane === self::LIVE
+            ? array_merge(array_map('intval', (array) config('webhooks.live_retry_seconds', [15, 60])), $ladder)
+            : $ladder;
+    }
+
     /** Alert threshold of a lane in seconds (webhooks:lag). */
     public static function alertAfter(string $lane): int
     {

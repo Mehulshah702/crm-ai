@@ -40,6 +40,12 @@ final class WebhookEventCatalogue
         'whatsapp.message.received' => ['group' => 'WhatsApp', 'label' => 'WhatsApp message received', 'description' => 'A customer sent a WhatsApp message (reply received through MSG91).'],
         'whatsapp.message.sent' => ['group' => 'WhatsApp', 'label' => 'WhatsApp message sent', 'description' => 'A WhatsApp message was sent from the CRM (lead chat, stage rule, reply automation or bulk campaign).'],
 
+        // SMS conversations through Setu-SMS (the employee's phone).
+        'sms.received' => ['group' => 'SMS', 'label' => 'SMS received', 'description' => 'A customer texted a lead (reply received on the employee\'s phone through Setu-SMS).'],
+        'sms.sent' => ['group' => 'SMS', 'label' => 'SMS sent', 'description' => 'An SMS to a lead was handed to Setu-SMS for sending (Messenger tab, AI reply or stage rule).'],
+        'sms.delivered' => ['group' => 'SMS', 'label' => 'SMS delivered', 'description' => 'The phone confirmed the customer received an SMS.'],
+        'sms.failed' => ['group' => 'SMS', 'label' => 'SMS failed', 'description' => 'An SMS to a lead failed for good. Includes the reason.'],
+
         // WhatsApp Lite (QR-linked numbers) and the WhatsApp groups they are in.
         'walite.message.received' => ['group' => 'WhatsApp Lite', 'label' => 'WALite message received', 'description' => 'A customer sent a message to one of the company\'s WhatsApp Lite numbers.'],
         'walite.message.sent' => ['group' => 'WhatsApp Lite', 'label' => 'WALite message sent', 'description' => 'A message was sent from a WhatsApp Lite number (from the CRM, a Salesbot, a broadcast or the phone itself).'],

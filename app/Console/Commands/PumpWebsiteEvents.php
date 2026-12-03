@@ -21,6 +21,12 @@ class PumpWebsiteEvents extends Command
 
     public function handle(WebsiteEventPump $pump): int
     {
+        // Bulk gate: a run that creates more than 20 records (a backlog) turns into one bulk batch from then on.
+        return (int) \App\BulkGate\Burst::within((int) config('bulkgate.run_bulk_after', 20), \App\BulkGate\Origin::SYSTEM, fn () => $this->work($pump));
+    }
+
+    protected function work(WebsiteEventPump $pump): int
+    {
         $done = $pump->pumpPending((int) $this->option('limit'));
 
         $this->info($done === 0 ? 'Nothing outstanding.' : "Processed {$done} outstanding event(s).");

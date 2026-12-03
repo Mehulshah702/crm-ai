@@ -100,12 +100,14 @@ class CompanyDeletion
         abort_unless($deletion->backup_path && Storage::disk('local')->exists($deletion->backup_path), 422,
             'The backup file is missing, so the company was not deleted. Cancel this request and make a new one.');
 
-        DB::transaction(function () use ($deletion, $by) {
+        // Bulk gate: deleting a company deletes its leads and contacts one by one (lead.deleted / contact.deleted
+        // each): one bulk batch, so those events take the bulk lane.
+        \App\BulkGate\Origin::runBatch(\App\BulkGate\Origin::BULK_ACTION, fn () => DB::transaction(function () use ($deletion, $by) {
             $company = User::role('Admin')->find($deletion->company_id);
             if ($company) {
                 $company->delete();   // same deletion as before this flow existed
             }
             $deletion->update(['status' => CompanyDeletionRequest::DELETED, 'deleted_by' => $by->id, 'company_deleted_at' => now()]);
-        });
+        }));
     }
 }

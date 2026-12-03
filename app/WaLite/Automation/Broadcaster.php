@@ -32,7 +32,9 @@ class Broadcaster
             ->update(['status' => 'sending', 'started_at' => now(), 'last_error' => null]);
         $sent = 0;
         foreach (Broadcast::where('status', 'sending')->orderBy('id')->get() as $b) {
-            $sent += self::pump($b);
+            // Bulk gate: a broadcast is bulk. All its sends share one batch, so their webhooks take the bulk lane.
+            // (A Salesbot reply to a live incoming message is not a broadcast and stays live.)
+            $sent += (int) \App\BulkGate\Origin::run(\App\BulkGate\Origin::BULK_ACTION, 'walite-broadcast:'.$b->id, fn () => self::pump($b));
         }
 
         return $sent;

@@ -150,6 +150,9 @@ class WaLiteWebhooks
                 'sent_by' => self::user($message->sent_by_user_id),
                 // Swipe-reply: the earlier message this one answers (null for a normal message).
                 'is_reply' => (bool) $message->quoted_wa_id,
+                // Re-delivered by WhatsApp after a reconnect and handled as bulk (old news), and when Setu stored it.
+                'catchup' => (bool) $message->catchup,
+                'created_in_setu_at' => optional($message->created_at)->toIso8601String(),
                 'reply_to' => \App\WaLite\Services\QuotedReply::forChat($message, $chat?->displayName()),
             ],
             'chat' => $chat ? [

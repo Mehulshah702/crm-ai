@@ -19,6 +19,12 @@ class PlanCommand extends Command
 
     public function handle(Planner $planner): int
     {
+        // Bulk gate: the daily idle sweep is one bulk batch; a minute's run turns into one after 20 events (an import, a catch-up).
+        return (int) ($this->option('idle') ? \App\BulkGate\Origin::runBatch(\App\BulkGate\Origin::SYSTEM, fn () => $this->work($planner)) : \App\BulkGate\Burst::within((int) config('bulkgate.run_bulk_after', 20), \App\BulkGate\Origin::SYSTEM, fn () => $this->work($planner)));
+    }
+
+    protected function work(Planner $planner): int
+    {
         if (! Planner::enabled()) {
             $this->info('Auto follow-ups are switched off (AUTO_FOLLOWUPS=false). Nothing to do.');
 

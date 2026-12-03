@@ -116,6 +116,21 @@ class RateLimitAndHealthTest extends TestCase
         $this->call_('sync_changes', [], $this->other)->assertOk();
     }
 
+    public function test_a_busy_server_refuses_bulk_calls_first_and_live_calls_last(): void
+    {
+        // Server bucket of 4 with half kept for live: bulk calls stop at 2 left, live calls only at 0.
+        config(['bulkgate.rate_limit.mode' => 'enforce', 'bulkgate.rate_limit.server_per_min' => 4, 'bulkgate.rate_limit.server_live_reserve' => 0.5,
+            'bulkgate.rate_limit.live_per_min' => 100, 'bulkgate.rate_limit.bulk_per_min' => 100]);
+
+        $this->call_('bulk_status', ['job_id' => 'nope'])->assertOk();
+        $this->call_('bulk_status', ['job_id' => 'nope'])->assertOk();
+        $this->call_('bulk_status', ['job_id' => 'nope'])->assertStatus(429);   // 2 left = the live reserve
+        $this->call_('sync_changes')->assertOk();
+        $this->call_('sync_changes')->assertOk();
+        $this->call_('sync_changes')->assertStatus(429);                         // now the server is full
+        $this->call_('sync_changes', [], $this->other)->assertStatus(429);       // for every company
+    }
+
     public function test_the_bucket_refills_and_bulk_tools_have_their_own_bucket(): void
     {
         config(['bulkgate.rate_limit.mode' => 'enforce', 'bulkgate.rate_limit.live_per_min' => 1, 'bulkgate.rate_limit.bulk_per_min' => 5]);
@@ -134,7 +149,7 @@ class RateLimitAndHealthTest extends TestCase
         Settings::put($this->admin->id, ['rate_limit.live_per_min' => '500']);
 
         $this->call_('sync_changes')->assertHeader('X-RateLimit-Limit', '500');
-        $this->call_('sync_changes', [], $this->other)->assertHeader('X-RateLimit-Limit', '120');
+        $this->call_('sync_changes', [], $this->other)->assertHeader('X-RateLimit-Limit', '600');
     }
 
     public function test_token_bucket_takes_and_refuses_atomically(): void

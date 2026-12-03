@@ -34,6 +34,10 @@ class SmsEvents
         }
 
         $who = trim((string) ($p['name'] ?? '')) ?: ($lead->contact?->name ?: (string) ($p['phone'] ?? 'a customer'));
+        SmsWebhooks::fire('sms.received', $adminId, (int) $lead->id, [
+            'id' => (int) $p['message_id'], 'phone' => $p['phone'] ?? null, 'name' => $p['name'] ?? null, 'body' => $p['body'] ?? null,
+            'thread_id' => $p['thread_id'] ?? null, 'received_at' => $p['received_at'] ?? null, 'status' => 'received',
+        ]);
         NotificationService::raise([
             'admin_id' => $adminId, 'channel' => 'sms', 'type' => 'sms_reply', 'lead_id' => $lead->id, 'contact_id' => $lead->contact_id,
             'title' => 'New SMS reply from '.$who, 'body' => (string) ($p['body'] ?? ''),
@@ -70,12 +74,40 @@ class SmsEvents
 
         $who = trim((string) ($p['name'] ?? '')) ?: ($lead->contact?->name ?: (string) ($p['phone'] ?? 'a customer'));
         $reason = trim((string) ($p['error'] ?? '')) ?: 'The phone could not send it.';
+        SmsWebhooks::fire('sms.failed', $adminId, (int) $lead->id, [
+            'id' => (int) $p['message_id'], 'phone' => $p['phone'] ?? null, 'name' => $p['name'] ?? null, 'body' => $p['body'] ?? null,
+            'thread_id' => $p['thread_id'] ?? null, 'error' => $reason, 'source' => $p['source'] ?? null, 'failed_at' => $p['failed_at'] ?? null, 'status' => 'failed',
+        ]);
         NotificationService::raise([
             'admin_id' => $adminId, 'channel' => 'sms', 'type' => 'sms_failed', 'lead_id' => $lead->id, 'contact_id' => $lead->contact_id,
             'title' => 'SMS to '.$who.' failed',
             'body' => $reason.' — “'.mb_strimwidth(trim((string) ($p['body'] ?? '')), 0, 120, '…').'”',
             'meta' => array_filter(['customer_name' => $who, 'phone' => $p['phone'] ?? null, 'sms_message_id' => (int) $p['message_id'], 'thread_id' => $p['thread_id'] ?? null,
                 'notify_user_ids' => $recipient ? [$recipient] : null], fn ($v) => $v !== null),
+        ]);
+
+        return [202, ['ok' => true]];
+    }
+
+    /**
+     * "sms.delivered": the phone confirmed the customer received an SMS. Only a webhook / change event (a tick, normal
+     * lane); sent once per message even if Setu-SMS repeats the call.
+     *
+     * @return array{0: int, 1: array}
+     */
+    public static function delivered(array $p): array
+    {
+        $adminId = (int) $p['admin_id'];
+        $lead = Lead::where('admin_id', $adminId)->find((int) $p['lead_id']);
+        if (! $lead) {
+            return [404, ['message' => 'That lead does not exist in this company.', 'code' => 'no_lead']];
+        }
+        if (! \Illuminate\Support\Facades\Cache::add('setusms:delivered:'.$adminId.':'.(int) $p['message_id'], 1, now()->addDays(2))) {
+            return [200, ['ok' => true, 'duplicate' => true]];
+        }
+        SmsWebhooks::fire('sms.delivered', $adminId, (int) $lead->id, [
+            'id' => (int) $p['message_id'], 'phone' => $p['phone'] ?? null, 'thread_id' => $p['thread_id'] ?? null,
+            'delivered_at' => $p['delivered_at'] ?? null, 'status' => 'delivered',
         ]);
 
         return [202, ['ok' => true]];

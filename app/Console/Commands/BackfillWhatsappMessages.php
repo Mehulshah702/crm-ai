@@ -27,6 +27,12 @@ class BackfillWhatsappMessages extends Command
 
     public function handle(): int
     {
+        // Bulk gate: a backfill is one bulk batch.
+        return (int) \App\BulkGate\Origin::runBatch(\App\BulkGate\Origin::SYSTEM, fn () => $this->work());
+    }
+
+    protected function work(): int
+    {
         $svc = new WhatsappApiService('x', 'y'); // creds unused for rendering
 
         $query = BulkWhatsappRecipient::with('batch')

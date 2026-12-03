@@ -164,8 +164,8 @@ Route::middleware(['auth', 'admin'])->name('admin.')->group(function () {
     Route::delete('/pipelines/{pipeline}', [PipelineController::class, 'destroy'])->name('pipelines.destroy');
     Route::post('/pipelines/{pipeline}/stages', [PipelineController::class, 'updateStages'])->name('pipelines.update_stages');
     Route::get('/stages/{stage}/settings', [PipelineController::class, 'getStageSettings'])->name('stages.settings');
-    Route::post('/stages/{stage}/settings', [PipelineController::class, 'saveStageSettings'])->name('stages.save_settings');
-    Route::delete('/stages/{stage}/followup/{type}', [PipelineController::class, 'removeStageFollowup'])->name('stages.remove_followup');
+    Route::post('/stages/{stage}/settings', [PipelineController::class, 'saveStageSettings'])->name('stages.save_settings')->middleware('bulkgate.bulk');
+    Route::delete('/stages/{stage}/followup/{type}', [PipelineController::class, 'removeStageFollowup'])->name('stages.remove_followup')->middleware('bulkgate.bulk');
 
     // Stage Tips
     Route::get('/stages/{stage}/tips', [TipController::class, 'index'])->name('stages.tips.index');
@@ -235,7 +235,7 @@ Route::middleware(['auth', 'admin'])->name('admin.')->group(function () {
     Route::get('/contacts/import/sample', [ContactImportController::class, 'sample'])->name('contact.import.sample');
     Route::post('/contacts/import/preview', [ContactImportController::class, 'preview'])->name('contact.import.preview');
     Route::post('/contacts/import', [ContactImportController::class, 'store'])->name('contact.import.store');
-    Route::post('/contacts/import/revert', [ContactImportController::class, 'revert'])->name('contact.import.revert');
+    Route::post('/contacts/import/revert', [ContactImportController::class, 'revert'])->name('contact.import.revert')->middleware('bulkgate.bulk');
     // Connect Google Drive: browse+pick a Google Sheet via the Picker, map its
     // columns once, then auto-import new rows on a schedule (sync:google-drive-sheets).
     Route::get('/contacts/google-drive/connect', [GoogleDriveController::class, 'connect'])->name('contact.google-drive.connect');
@@ -281,7 +281,7 @@ Route::middleware(['auth', 'admin'])->name('admin.')->group(function () {
     // Export the filtered data-source list (contact ids collected client-side) to CSV/Excel.
     Route::post('/datasource/export', [DataSourceController::class, 'export'])->name('datasource.export');
     Route::patch('/datasource/contacts/{contact}/move', [DataSourceController::class, 'moveContact'])->name('datasource.move_contact');
-    Route::delete('/datasource/contacts/bulk-delete', [DataSourceController::class, 'bulkDelete'])->name('datasource.bulk_delete');
+    Route::delete('/datasource/contacts/bulk-delete', [DataSourceController::class, 'bulkDelete'])->name('datasource.bulk_delete')->middleware('bulkgate.bulk');
     Route::post('/datasource/contacts/bulk-convert', [DataSourceController::class, 'bulkConvertToLead'])->name('datasource.bulk_convert_to_lead')->middleware('bulkgate.bulk');
     Route::post('/datasource/contacts/{contact}/convert', [DataSourceController::class, 'convertToLead'])->name('datasource.convert_to_lead');
     Route::get('/datasource/contacts/{contact}', [DataSourceController::class, 'showContact'])->name('datasource.show_contact');

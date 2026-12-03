@@ -16,6 +16,12 @@ class PollCommand extends Command
 
     public function handle(): int
     {
+        // Bulk gate: a run that creates more than 20 records (a backlog) turns into one bulk batch from then on.
+        return (int) \App\BulkGate\Burst::within((int) config('bulkgate.run_bulk_after', 20), \App\BulkGate\Origin::SYSTEM, fn () => $this->work());
+    }
+
+    protected function work(): int
+    {
         $q = SocialAccount::whereIn('provider', ['linkedin', 'indiamart'])->whereIn('status', ['connected', 'error']);
         if ($p = $this->option('provider')) {
             $q->where('provider', $p);
