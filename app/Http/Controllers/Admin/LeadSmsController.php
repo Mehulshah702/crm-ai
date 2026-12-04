@@ -5,8 +5,8 @@ namespace App\Http\Controllers\Admin;
 use App\Http\Controllers\Controller;
 use App\Models\Lead;
 use App\Models\Notification;
-use App\Models\SmsTemplate;
 use App\SetuSms\SetuSms;
+use App\SetuSms\SetuSmsTemplate;
 use App\SetuSms\SmsAiDraft;
 use App\SetuSms\SmsAiSettings;
 use App\SetuSms\SmsUnread;
@@ -71,25 +71,25 @@ class LeadSmsController extends Controller
         $v = $request->validate(['text' => 'required|string|max:1600', 'ref' => 'required|string|max:120', 'phone' => 'nullable|string|max:30', 'template_id' => 'nullable|integer',
             'confirm_opted_out' => 'nullable|boolean']);
         $l = $this->lead($lead);
-        $templateId = ! empty($v['template_id']) && SmsTemplate::where('admin_id', $l->admin_id)->whereKey((int) $v['template_id'])->exists() ? (int) $v['template_id'] : null;
+        $templateId = ! empty($v['template_id']) && SetuSmsTemplate::where('admin_id', $l->admin_id)->whereKey((int) $v['template_id'])->exists() ? (int) $v['template_id'] : null;
         [$ok, $r] = SetuSms::leadSend($request->user(), $l, trim($v['text']), $v['ref'], $v['phone'] ?? null, $templateId, ! empty($v['confirm_opted_out']));
 
         return $this->answer($ok, $r, ! empty($r['duplicate']) ? 200 : 201);
     }
 
     /**
-     * GET setusms/lead/{lead}/templates?phone= → the company's SMS templates already filled in for THIS lead (and the number being texted), for the picker.
-     * Setu-SMS templates (the ones the AI may send too) come first. A template whose text comes out empty for this lead is left out.
+     * GET setusms/lead/{lead}/templates?phone= → the company's Setu-SMS templates already filled in for THIS lead (and the number being texted), for the picker.
+     * Only Setu-SMS templates (MCP-made, the ones the AI may send too); MSG91's are another table. A template whose text comes out empty for this lead is left out.
      */
     public function templates(Request $request, int $lead): JsonResponse
     {
         $l = $this->lead($lead);
         $phone = trim((string) $request->query('phone')) ?: null;
-        $templates = SmsTemplate::where('admin_id', $l->admin_id)->orderByRaw('provider = ? DESC', [SetuSms::PROVIDER])->orderBy('name')->limit(100)->get();
+        $templates = SetuSmsTemplate::forCompany((int) $l->admin_id)->limit(100)->get();
         $text = SetuSms::renderMany($l, $templates, $phone);
 
-        return response()->json(['templates' => $templates->map(fn (SmsTemplate $t) => ['id' => $t->id, 'name' => $t->name, 'text' => $text[$t->id] ?? '',
-            'setu_sms' => $t->provider === SetuSms::PROVIDER, 'hint' => $t->ai_hint])->filter(fn ($t) => $t['text'] !== '')->values()]);
+        return response()->json(['templates' => $templates->map(fn (SetuSmsTemplate $t) => ['id' => $t->id, 'name' => $t->name, 'text' => $text[$t->id] ?? '',
+            'hint' => $t->ai_hint])->filter(fn ($t) => $t['text'] !== '')->values()]);
     }
 
     /** GET setusms/lead/{lead}/ai → whether the AI draft button is available to this person for this lead, and why not. */

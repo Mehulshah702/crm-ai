@@ -140,6 +140,9 @@ Route::middleware(['auth', 'admin'])->name('admin.')->group(function () {
     Route::get('/setusms/lead/{lead}/templates', [\App\Http\Controllers\Admin\LeadSmsController::class, 'templates'])->whereNumber('lead')->name('setusms.lead.templates');
     Route::get('/setusms/lead/{lead}/ai', [\App\Http\Controllers\Admin\LeadSmsController::class, 'ai'])->whereNumber('lead')->name('setusms.lead.ai');
     Route::post('/setusms/lead/{lead}/draft', [\App\Http\Controllers\Admin\LeadSmsController::class, 'draft'])->whereNumber('lead')->middleware('throttle:20,1')->name('setusms.lead.draft');
+    // Setu-SMS page in SetuCRM: link status, AI replies by SMS, the company's Setu-SMS templates (read-only). Separate from MSG91's SMS Templates page.
+    Route::get('/setusms/settings', [\App\Http\Controllers\Admin\SetuSmsSettingsController::class, 'index'])->name('setusms.settings');
+    Route::post('/setusms/settings/ai', [\App\Http\Controllers\Admin\SetuSmsSettingsController::class, 'saveAi'])->name('setusms.settings.ai');
 
     // Pipelines
     Route::get('/pipelines', [PipelineController::class, 'index'])->name('pipelines.index');
@@ -259,7 +262,6 @@ Route::middleware(['auth', 'admin'])->name('admin.')->group(function () {
     Route::get('/sms-templates', [SmsTemplateController::class, 'index'])->name('sms-template.index');
     Route::get('/sms-templates/create', [SmsTemplateController::class, 'create'])->name('sms-template.create');
     Route::post('/sms-templates', [SmsTemplateController::class, 'store'])->name('sms-template.store');
-    Route::post('/sms-templates/ai-settings', [SmsTemplateController::class, 'saveAiSettings'])->name('sms-template.ai-settings');
     Route::get('/sms-templates/{template}/edit', [SmsTemplateController::class, 'edit'])->name('sms-template.edit');
     Route::put('/sms-templates/{template}', [SmsTemplateController::class, 'update'])->name('sms-template.update');
     Route::delete('/sms-templates/{template}', [SmsTemplateController::class, 'destroy'])->name('sms-template.destroy');

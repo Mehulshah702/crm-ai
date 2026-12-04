@@ -248,7 +248,7 @@ class SmsAiContextTest extends MessengerTestCase
         $this->assertTrue($defs->has('send_lead_sms'));
         $this->assertArrayHasKey('human_confirmed', $defs['send_lead_sms']['inputSchema']['properties']);
         $this->assertArrayNotHasKey('human_confirmed', $defs['list_lead_sms_messages']['inputSchema']['properties']);
-        $this->assertSame(['lead_id', 'text'], $defs['send_lead_sms']['inputSchema']['required']);
+        $this->assertSame(['lead_id'], $defs['send_lead_sms']['inputSchema']['required'], 'text or template_id: the tool checks which');
     }
 
     public function test_an_agent_is_refused_a_foreign_lead_an_empty_text_and_a_down_setu_sms(): void

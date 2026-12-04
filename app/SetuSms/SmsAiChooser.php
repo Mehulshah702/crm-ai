@@ -3,24 +3,23 @@
 namespace App\SetuSms;
 
 use App\Models\Lead;
-use App\Models\SmsTemplate;
 use App\Services\AiReplyResolver;
 use Illuminate\Support\Collection;
 use Illuminate\Support\Facades\Log;
 
 /**
- * Which of the approved SMS templates answers a customer's text? The AI SELECTS, it never COMPOSES: it is handed the templates
- * (provider "Setu-SMS (employee phones)") and may only return the id of one of them; an unknown id, "fallback" or a failed call is "none",
+ * Which of the company's Setu-SMS templates answers a customer's text? The AI SELECTS, it never COMPOSES: it is handed the templates
+ * (SetuSmsTemplate) and may only return the id of one of them; an unknown id, "fallback" or a failed call is "none",
  * and then nothing is sent. Same rule, same provider settings (AI_REPLY_*) and the same answer parser as the WhatsApp auto-reply.
  */
 class SmsAiChooser
 {
     /**
-     * @param  Collection<int, SmsTemplate>  $templates  the AI-sendable templates
+     * @param  Collection<int, SetuSmsTemplate>  $templates  the AI-sendable templates
      * @param  array<int, array{direction: string, body: string}>  $conversation  oldest first, the customer's newest text last
-     * @return SmsTemplate|null null = no template fits (or the AI is off / failed): send nothing
+     * @return SetuSmsTemplate|null null = no template fits (or the AI is off / failed): send nothing
      */
-    public static function choose(Lead $lead, Collection $templates, array $conversation, ?string $instructions, ?string $phone = null): ?SmsTemplate
+    public static function choose(Lead $lead, Collection $templates, array $conversation, ?string $instructions, ?string $phone = null): ?SetuSmsTemplate
     {
         if ($templates->isEmpty() || ! AiReplyResolver::isConfigured() || ! ($client = AiReplyResolver::client()) || ! $client->isReady()) {
             return null;

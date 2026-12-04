@@ -159,7 +159,8 @@ class SetuSmsSyncApiTest extends SyncTestCase
         $this->ravi->assignRole($role);
         $this->otherOwner->assignRole($theirRole);
         $mine = $this->template('Price', 'Rs ##lead_value##');
-        $this->template('Theirs', 'secret', 'MSG91', null, $this->otherOwner->id);
+        $this->template('Theirs', 'secret', null, $this->otherOwner->id);
+        $this->msg91Template('Gateway', 'Rs ##lead_value## due');   // MSG91's table: never in the directory
         DB::table('setu_settings')->insert([['admin_id' => $this->owner->id, 'key' => 'shares.enabled', 'value' => '1', 'created_at' => now(), 'updated_at' => now()],
             ['admin_id' => $this->owner->id, 'key' => 'ai.openai.key', 'value' => 'SECRET-KEY', 'created_at' => now(), 'updated_at' => now()]]);
         DB::table('setu_lead_shares')->insert(['admin_id' => $this->owner->id, 'lead_id' => $this->lead->id, 'user_id' => $this->asha->id, 'created_at' => now(), 'updated_at' => now()]);
@@ -167,7 +168,7 @@ class SetuSmsSyncApiTest extends SyncTestCase
 
         $r = $this->sync('directory', $this->company())->assertOk()->assertJsonPath('unchanged', false);
         $t = $r->json('tables');
-        $this->assertSame(\App\SetuSms\Sync\Tables::DIRECTORY, array_keys($t));
+        $this->assertSame(array_merge(\App\SetuSms\Sync\Tables::DIRECTORY, \App\SetuSms\Sync\Tables::LEGACY), array_keys($t));
 
         $this->assertEqualsCanonicalizing([$this->owner->id, $this->ravi->id, $this->asha->id], array_column($t['users'], 'id'));
         $this->assertEqualsCanonicalizing(['id', 'name', 'email', 'phone', 'is_super_admin', 'admin_id', 'created_by', 'created_at', 'updated_at'], array_keys($t['users'][0]));
@@ -182,7 +183,11 @@ class SetuSmsSyncApiTest extends SyncTestCase
         $this->assertSame([$this->stage->id], array_column($t['pipleline_stages'], 'id'));
         $this->assertSame([$this->ravi->id], array_column($t['pipeline_responsibles'], 'responsible_id'));
         $this->assertSame([$this->asha->id], array_column($t['setu_lead_shares'], 'user_id'));
+        $this->assertSame([$mine->id], array_column($t['setusms_templates'], 'id'), 'only this company\'s Setu-SMS templates');
+        $this->assertEqualsCanonicalizing(['id', 'admin_id', 'name', 'message', 'created_at', 'updated_at'], array_keys($t['setusms_templates'][0]), 'no AI hint, no provider, no Template ID');
+        // hand-over key for the old website: the same Setu-SMS templates under the old name, never an MSG91 one
         $this->assertSame([$mine->id], array_column($t['sms_templates'], 'id'));
+        $this->assertStringNotContainsString('Gateway', json_encode($t));
         $this->assertSame(['shares.enabled'], array_column($t['setu_settings'], 'key'), 'only the setting Setu-SMS may read');
         $this->assertStringNotContainsString('SECRET-KEY', $r->getContent());
         $this->assertStringNotContainsString('$2y$', $r->getContent());
@@ -613,7 +618,7 @@ class SetuSmsSyncApiTest extends SyncTestCase
     public function test_render_refuses_what_is_not_this_companys(): void
     {
         $t = $this->template('Mine', 'Hi ##contact_name##');
-        $theirs = $this->template('Theirs', 'Hi', \App\SetuSms\SetuSms::PROVIDER, null, $this->otherOwner->id);
+        $theirs = $this->template('Theirs', 'Hi', null, $this->otherOwner->id);
         $this->sync('render', $this->company(['template_id' => $theirs->id, 'lead_id' => $this->lead->id]))->assertStatus(404)->assertJsonPath('code', 'no_template');
         $this->sync('render', $this->company(['template_id' => 999999]))->assertStatus(404)->assertJsonPath('code', 'no_template');
         $this->sync('render', $this->company(['template_id' => $t->id, 'lead_id' => $this->otherLead->id]))->assertStatus(404)->assertJsonPath('code', 'no_lead');

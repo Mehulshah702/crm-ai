@@ -11,6 +11,7 @@ use App\Models\SmsTemplate;
 use App\Models\User;
 use App\SetuPro\Services\Perm;
 use App\SetuSms\SetuSms;
+use App\SetuSms\SetuSmsTemplate;
 use App\SetuSms\SmsUnread;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Spatie\Permission\PermissionRegistrar;
@@ -76,9 +77,16 @@ abstract class MessengerTestCase extends TestCase
         return ['choices' => [['message' => ['content' => $content], 'finish_reason' => 'stop']]];
     }
 
-    protected function template(string $name, string $message, string $provider = SetuSms::PROVIDER, ?string $hint = null, ?int $adminId = null): SmsTemplate
+    /** A Setu-SMS template (its own table; MSG91's are made with msg91Template). */
+    protected function template(string $name, string $message, ?string $hint = null, ?int $adminId = null): SetuSmsTemplate
     {
-        return SmsTemplate::create(['admin_id' => $adminId ?? $this->owner->id, 'name' => $name, 'provider' => $provider, 'message' => $message, 'ai_hint' => $hint]);
+        return SetuSmsTemplate::create(['admin_id' => $adminId ?? $this->owner->id, 'name' => $name, 'message' => $message, 'ai_hint' => $hint]);
+    }
+
+    /** An MSG91 template: a different table, never offered to Setu-SMS. */
+    protected function msg91Template(string $name, string $message, ?int $adminId = null): SmsTemplate
+    {
+        return SmsTemplate::create(['admin_id' => $adminId ?? $this->owner->id, 'name' => $name, 'provider' => 'MSG91', 'template_id' => 'tpl_1', 'message' => $message]);
     }
 
     /** The answer Setu-SMS gives for lead/conversation. */

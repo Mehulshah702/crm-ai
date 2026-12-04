@@ -38,11 +38,14 @@
     "setu_lead_shares": [
       {"id":3,"admin_id":1,"lead_id":18,"user_id":2,"created_at":"2026-03-01 12:00:00","updated_at":"2026-03-01 12:00:00"}
     ],
-    "sms_templates": [
-      {"id":13,"admin_id":1,"name":"Price","provider":"Setu-SMS (employee phones)","template_id":null,"message":"Hi ##contact_name##, the price is Rs 100/kg.","created_at":"2026-12-01 11:00:00","updated_at":"2026-12-01 11:00:00"}
+    "setusms_templates": [
+      {"id":13,"admin_id":1,"name":"Price","message":"Hi ##contact_name##, the price is Rs 100/kg.","created_at":"2026-12-01 11:00:00","updated_at":"2026-12-01 11:00:00"}
     ],
     "setu_settings": [
       {"id":9,"admin_id":1,"key":"shares.enabled","value":"1","updated_at":"2026-03-01 12:00:00"}
+    ],
+    "sms_templates": [
+      {"id":13,"admin_id":1,"name":"Price","provider":"Setu-SMS (employee phones)","template_id":null,"message":"Hi ##contact_name##, the price is Rs 100/kg.","created_at":"2026-12-01 11:00:00","updated_at":"2026-12-01 11:00:00"}
     ]
   }
 }

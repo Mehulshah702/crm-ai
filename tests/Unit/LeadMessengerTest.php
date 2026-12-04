@@ -8,6 +8,7 @@ use App\Models\SmsTemplate;
 use App\Models\User;
 use App\Services\NotificationService;
 use App\SetuSms\SetuSms;
+use App\SetuSms\SetuSmsTemplate;
 use App\SetuSms\SmsAiDraft;
 use App\SetuSms\SmsAiSettings;
 use App\SetuSms\SmsUnread;
@@ -43,15 +44,13 @@ class LeadMessengerTest extends MessengerTestCase
     public function test_the_picker_gets_the_templates_already_filled_in_for_this_lead_and_the_number_being_texted(): void
     {
         $this->template('Hello', 'Hi ##contact_name##, call us on ##contact_phone##.');
-        $this->template('Gateway due', 'Rs ##lead_value## due', 'MSG91');
-        $this->template('Blank for this lead', '##lead_value##', SetuSms::PROVIDER);   // comes out empty here: not offered
-        $this->template('Someone else\'s', 'Not yours', SetuSms::PROVIDER, null, User::factory()->create(['name' => 'Other co'])->id);
+        $this->msg91Template('Gateway due', 'Rs ##lead_value## due');   // MSG91's own table: never offered here
+        $this->template('Blank for this lead', '##lead_value##');   // comes out empty here: not offered
+        $this->template('Someone else\'s', 'Not yours', null, User::factory()->create(['name' => 'Other co'])->id);
 
         $r = $this->actingAs($this->ravi)->getJson($this->url('templates').'?phone='.urlencode('+919000000001'))->assertOk();
-        $this->assertSame(['Hello', 'Gateway due'], array_column($r->json('templates'), 'name'));
+        $this->assertSame(['Hello'], array_column($r->json('templates'), 'name'));
         $this->assertSame('Hi Asha Patel, call us on +919000000001.', $r->json('templates.0.text'));
-        $this->assertSame('Rs due', $r->json('templates.1.text'));
-        $this->assertSame([true, false], array_column($r->json('templates'), 'setu_sms'));   // Setu-SMS templates (the AI may send them too) come first
 
         $this->actingAs($this->ravi)->getJson($this->url('templates'))->assertOk()->assertJsonPath('templates.0.text', 'Hi Asha Patel, call us on '.self::PHONE.'.');
     }
@@ -68,7 +67,7 @@ class LeadMessengerTest extends MessengerTestCase
     {
         Http::fake(['sms.example.com/*' => Http::response(['message' => ['id' => 9], 'warning' => null, 'duplicate' => false], 201)]);
         $mine = $this->template('Hello', 'Hi');
-        $foreign = $this->template('Foreign', 'Hi', SetuSms::PROVIDER, null, User::factory()->create(['name' => 'Other co'])->id);
+        $foreign = $this->template('Foreign', 'Hi', null, User::factory()->create(['name' => 'Other co'])->id);
 
         $this->actingAs($this->ravi)->postJson($this->url('send'), ['text' => 'Hi', 'ref' => 'a1', 'template_id' => $mine->id])->assertCreated();
         $this->actingAs($this->ravi)->postJson($this->url('send'), ['text' => 'Hi', 'ref' => 'a2', 'template_id' => $foreign->id])->assertCreated();
@@ -160,7 +159,7 @@ class LeadMessengerTest extends MessengerTestCase
     public function test_the_ai_draft_is_text_for_a_person_to_review_and_sends_nothing(): void
     {
         $this->enableAi();
-        $this->template('Price', 'The price is Rs 100/kg.', SetuSms::PROVIDER, 'asks about price');
+        $this->template('Price', 'The price is Rs 100/kg.', 'asks about price');
         Http::swap(new \Illuminate\Http\Client\Factory());
         Http::fake(['sms.example.com/*' => Http::response($this->conversation()), 'ai.example.com/*' => Http::response($this->aiAnswer('{"sms": "Hi Asha, the price is Rs 100/kg. Shall I send you the details?"}'))]);
 
@@ -246,29 +245,30 @@ class LeadMessengerTest extends MessengerTestCase
         $this->assertSame(600, mb_strlen(SmsAiDraft::clean('{"sms": "'.str_repeat('x', 900).'"}')));
     }
 
-    // ---------------------------------------------------------------- the settings screen and the template form
+    // ---------------------------------------------------------------- the Setu-SMS settings page (its own page: MSG91's SMS Templates screen has none of this)
 
-    /** The company owner as a real company has them: through a role that holds the SMS template permissions. */
+    /** The company owner as a real company has them: through a role that holds the Setu-SMS permissions. */
     private function ownerMaySms(): void
     {
-        $this->owner->givePermissionTo(['sms.view', 'sms.create', 'sms.edit', 'sms.delete']);
+        $this->owner->givePermissionTo(['sms_chat.view', 'sms_chat.manage_phones', 'sms.view', 'sms.create', 'sms.edit', 'sms.delete']);
         app(\Spatie\Permission\PermissionRegistrar::class)->forgetCachedPermissions();
     }
 
-    public function test_the_owner_saves_the_ai_settings_and_the_list_shows_them(): void
+    public function test_the_owner_saves_the_ai_settings_and_the_page_shows_them(): void
     {
         $this->ownerMaySms();
-        $this->actingAs($this->owner)->get('/sms-templates')->assertOk()->assertSee('AI replies by SMS');
+        $this->template('Hello', 'Hi ##contact_name##');
+        $this->actingAs($this->owner)->get('/setusms/settings')->assertOk()->assertSee('AI replies by SMS')->assertSee('Hello')->assertSee('create_setusms_template');
 
-        $this->actingAs($this->owner)->post('/sms-templates/ai-settings', ['draft_enabled' => '1', 'auto_reply' => '1', 'auto_max_per_day' => 3, 'auto_delay_seconds' => 60,
-            'human_cooldown_minutes' => 20, 'instructions' => 'Be polite.'])->assertRedirect(route('admin.sms-template.index'));
+        $this->actingAs($this->owner)->post('/setusms/settings/ai', ['draft_enabled' => '1', 'auto_reply' => '1', 'auto_max_per_day' => 3, 'auto_delay_seconds' => 60,
+            'human_cooldown_minutes' => 20, 'instructions' => 'Be polite.'])->assertRedirect(route('admin.setusms.settings'));
         $s = SmsAiSettings::forAdmin($this->owner->id);
         $this->assertTrue($s->draft_enabled);
         $this->assertTrue($s->auto_reply);
         $this->assertSame([3, 60, 20, 'Be polite.'], [$s->auto_max_per_day, $s->auto_delay_seconds, $s->human_cooldown_minutes, $s->instructions]);
 
         // unticked boxes are "off", and saving again updates the one row
-        $this->actingAs($this->owner)->post('/sms-templates/ai-settings', ['auto_max_per_day' => 2, 'auto_delay_seconds' => 45, 'human_cooldown_minutes' => 30])->assertRedirect();
+        $this->actingAs($this->owner)->post('/setusms/settings/ai', ['auto_max_per_day' => 2, 'auto_delay_seconds' => 45, 'human_cooldown_minutes' => 30])->assertRedirect();
         $s = SmsAiSettings::forAdmin($this->owner->id);
         $this->assertFalse($s->draft_enabled);
         $this->assertFalse($s->auto_reply);
@@ -289,28 +289,35 @@ class LeadMessengerTest extends MessengerTestCase
         $this->ownerMaySms();
         $ok = ['auto_max_per_day' => 2, 'auto_delay_seconds' => 45, 'human_cooldown_minutes' => 30];
         foreach ([['auto_max_per_day' => 11], ['auto_max_per_day' => -1], ['auto_delay_seconds' => 5], ['human_cooldown_minutes' => 2000], ['instructions' => str_repeat('x', 2001)]] as $bad) {
-            $this->actingAs($this->owner)->post('/sms-templates/ai-settings', $bad + $ok)->assertSessionHasErrors();
+            $this->actingAs($this->owner)->post('/setusms/settings/ai', $bad + $ok)->assertSessionHasErrors();
         }
         $this->assertSame(0, SmsAiSettings::count());
 
-        $this->actingAs($this->ravi)->post('/sms-templates/ai-settings', $ok)->assertForbidden();   // an employee without "SMS: edit"
+        $this->actingAs($this->ravi)->post('/setusms/settings/ai', $ok)->assertForbidden();   // an employee without "Setu-SMS: company SMS settings"
         $this->assertSame(0, SmsAiSettings::count());
     }
 
-    public function test_a_setu_sms_template_keeps_its_ai_hint_and_nothing_else_changes_for_other_templates(): void
+    public function test_the_msg91_template_screen_knows_nothing_of_setu_sms(): void
     {
         $this->ownerMaySms();
-        $this->actingAs($this->owner)->post('/sms-templates', ['name' => 'Price', 'provider' => SetuSms::PROVIDER, 'message' => 'Rs ##lead_value##', 'ai_hint' => 'The customer asks about price'])->assertRedirect();
-        $t = SmsTemplate::where('name', 'Price')->sole();
-        $this->assertSame('The customer asks about price', $t->ai_hint);
+        $this->actingAs($this->owner)->get('/sms-templates')->assertOk()->assertDontSee('AI replies by SMS')->assertDontSee('Setu-SMS link');
+        $this->actingAs($this->owner)->get('/sms-templates/create')->assertOk()->assertDontSee('Setu-SMS (employee phones)')->assertDontSee('When should the AI use this?');
 
-        $this->actingAs($this->owner)->put('/sms-templates/'.$t->id, ['name' => 'Price', 'provider' => SetuSms::PROVIDER, 'message' => 'Rs ##lead_value##', 'ai_hint' => ''])->assertRedirect();
-        $this->assertNull($t->fresh()->ai_hint, 'an emptied hint is no hint');
+        // the old provider name is just an unknown provider to the MSG91 form now; an ai_hint posted to it is not kept
+        $this->actingAs($this->owner)->post('/sms-templates', ['name' => 'Gateway', 'provider' => 'MSG91', 'message' => 'x', 'template_id' => 'abc', 'ai_hint' => 'ignored'])->assertRedirect();
+        $t = SmsTemplate::where('name', 'Gateway')->sole();
+        $this->assertFalse(\Illuminate\Support\Facades\Schema::hasColumn('sms_templates', 'ai_hint'), 'MSG91 templates have no AI hint column any more');
+        $this->assertSame('MSG91', $t->provider);
+        $this->assertSame(0, SetuSmsTemplate::count(), 'making an MSG91 template never makes a Setu-SMS one');
+    }
 
-        $this->actingAs($this->owner)->post('/sms-templates', ['name' => 'Gateway', 'provider' => 'MSG91', 'message' => 'x', 'template_id' => 'abc'])->assertRedirect();
-        $this->assertNull(SmsTemplate::where('name', 'Gateway')->value('ai_hint'));
-
-        $this->actingAs($this->owner)->get('/sms-templates/'.$t->id.'/edit')->assertOk()->assertSee('When should the AI use this?');
-        $this->actingAs($this->owner)->post('/sms-templates', ['name' => 'Long', 'provider' => SetuSms::PROVIDER, 'message' => 'x', 'ai_hint' => str_repeat('x', 301)])->assertSessionHasErrors('ai_hint');
+    public function test_the_bulk_sms_screen_is_back_to_all_msg91_templates(): void
+    {
+        $this->ownerMaySms();
+        $this->msg91Template('Gateway', 'Hello');
+        $this->template('Setu only', 'Hello');
+        $src = file_get_contents(base_path('app/Http/Controllers/Admin/BulkActionController.php'));
+        $this->assertStringNotContainsString('SetuSms', $src);
+        $this->assertSame(['Gateway'], \App\Models\SmsTemplate::where('admin_id', $this->owner->id)->pluck('name')->all());
     }
 }

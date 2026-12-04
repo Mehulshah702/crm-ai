@@ -1,5 +1,5 @@
 {{--
-    "AI replies by SMS": what the AI may do in the lead panel's Messenger tab (Setu-SMS). Shown on the SMS Template list when the Setu-SMS link is set up.
+    "AI replies by SMS": what the AI may do in the lead panel's Messenger tab (Setu-SMS). Shown on the Setu-SMS settings page.
     $ai = ['settings' => SmsAiSettings, 'library' => number of templates the AI may send, 'configured' => AI_REPLY_ENABLED, 'recent' => latest events, 'titles' => lead id => title]
 --}}
 @php
@@ -28,7 +28,7 @@
             @unless ($ai['configured'])
                 <div class="alert alert-warning py-2 small">AI is not set up on this server (<code>AI_REPLY_ENABLED</code> and the <code>AI_REPLY_*</code> settings in <code>.env</code>), so the AI draft and the auto-reply cannot run yet.</div>
             @endunless
-            <form method="POST" action="{{ route('admin.sms-template.ai-settings') }}">
+            <form method="POST" action="{{ route('admin.setusms.settings.ai') }}">
                 @csrf
                 <div class="row g-3">
                     <div class="col-lg-6">
@@ -42,9 +42,8 @@
                             <input class="form-check-input" type="checkbox" role="switch" id="aiAuto" name="auto_reply" value="1" @checked(old('auto_reply', $s->auto_reply))>
                             <label class="form-check-label fw-semibold" for="aiAuto">Answer customers' texts automatically</label>
                         </div>
-                        <div class="text-muted small">When a customer texts a lead, the AI picks <b>one of your approved templates</b> that fits and sends it from the employee's phone. It never writes text of its own.
-                            Only templates whose provider is <b>{{ \App\SetuSms\SetuSms::PROVIDER }}</b> can be sent
-                            (<b>{{ $ai['library'] }}</b> now). It does nothing for a lead whose AI switch is off, a customer who texted STOP, or when a person has just replied.
+                        <div class="text-muted small">When a customer texts a lead, the AI picks <b>one of your Setu-SMS templates</b> that fits and sends it from the employee's phone. It never writes text of its own.
+                            It chooses only from the Setu-SMS templates on this page (<b>{{ $ai['library'] }}</b> now), never from MSG91's. It does nothing for a lead whose AI switch is off, a customer who texted STOP, or when a person has just replied.
                             It uses the employee's own SIM and airtime, so keep the limits low.</div>
                     </div>
                     <div class="col-lg-6">
@@ -68,7 +67,7 @@
                         </div>
                     </div>
                 </div>
-                @can('sms.edit')
+                @can('sms_chat.manage_phones')
                     <div class="text-end mt-3"><button type="submit" class="btn btn-primary btn-sm">Save</button></div>
                 @endcan
             </form>

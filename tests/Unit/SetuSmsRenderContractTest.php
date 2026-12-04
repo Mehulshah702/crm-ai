@@ -2,7 +2,7 @@
 
 namespace Tests\Unit;
 
-use App\Models\SmsTemplate;
+use App\SetuSms\SetuSmsTemplate;
 use App\SetuSms\SetuSms;
 use Illuminate\Support\Facades\DB;
 
@@ -48,7 +48,7 @@ class SetuSmsRenderContractTest extends MessengerTestCase
         $this->assertNotEmpty($f['cases']);
         foreach ($f['cases'] as $i => $case) {
             $lead = $this->become($f, array_key_exists('lead_value', $case) ? $case['lead_value'] : $f['lead']['value']);
-            $template = new SmsTemplate(['message' => $case['template']]);
+            $template = new SetuSmsTemplate(['message' => $case['template']]);
 
             $this->assertSame($case['expected'], SetuSms::renderTemplate($lead, $template, $case['phone'] ?? null), 'case '.($i + 1).': '.$case['name']);
         }

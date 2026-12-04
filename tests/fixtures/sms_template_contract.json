@@ -1,5 +1,5 @@
 {
-  "_note": "ONE contract, two renderers. SetuCRM (SetuSms::renderTemplate: stage rules and the Messenger tab) and Setu-SMS (SmsTemplates::data + render: the website and the phone app) both fill ##placeholders## of an SMS template. Both repos keep this SAME file (setuCRM/tests/fixtures/ and setu-sms/tests/fixtures/) and render every case from it; change a case in one place and the other repo's test fails until the other renderer agrees. Copy the file to the other repo whenever you edit it.",
+  "_note": "ONE renderer, one contract. SetuCRM (SetuSms::renderTemplate: the Messenger tab, the AI, send_lead_sms) fills ##placeholders## of a Setu-SMS template; the Setu-SMS website and phone app ASK it (the render call) instead of filling templates themselves. Every case below is rendered by SetuSmsRenderContractTest; change a wording rule and a case together.",
   "refs": { "source": "Website", "pipeline": "Sales Pipeline", "stage": "Negotiation", "assignee": "Ravi Kumar" },
   "lead": { "title": "Wheat order", "value": "1500.50", "status": "open", "priority": "high", "created_at": "2026-11-20 09:00:00" },
   "contact": {

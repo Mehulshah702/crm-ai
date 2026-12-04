@@ -105,6 +105,9 @@ return [
         'secret' => env('SETU_SMS_SECRET'),   // the same value as SETUCRM_SHARED_SECRET in Setu-SMS's .env
         // "something changed" hints sent to Setu-SMS so it syncs at once (docs/setu-sms-sync.md). false = pull only: Setu-SMS still catches up every minute.
         'nudge' => env('SETU_SMS_NUDGE', true),
+        // Hand-over only: while the OLD Setu-SMS website is still live the directory answer also carries the Setu-SMS templates under the old key `sms_templates`.
+        // Switch to false (or delete Directory::legacy) once the new website is deployed. MSG91 templates are never in it either way.
+        'legacy_template_key' => env('SETU_SMS_LEGACY_TEMPLATE_KEY', true),
     ],
 
 ];
