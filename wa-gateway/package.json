@@ -7,7 +7,9 @@
   "private": true,
   "scripts": {
     "start": "node src/index.js",
-    "check": "for f in src/*.js; do node --check $f || exit 1; done"
+    "postinstall": "patch-package --error-on-fail",
+    "check": "for f in src/*.js; do node --check $f || exit 1; done && npm run check:patch",
+    "check:patch": "grep -q \"setucrm: status message acked without error code\" node_modules/baileys/lib/Socket/messages-recv.js && echo \"baileys status-ack patch: OK\" || { echo \"baileys status-ack patch: MISSING (run npm install)\"; exit 1; }"
   },
   "engines": {
     "node": ">=20"
@@ -16,6 +18,7 @@
     "baileys": "7.0.0-rc14",
     "dotenv": "16.4.7",
     "express": "4.21.2",
+    "patch-package": "8.0.0",
     "pino": "9.6.0",
     "qrcode": "1.5.4"
   }
