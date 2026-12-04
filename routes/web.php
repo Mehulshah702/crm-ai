@@ -280,7 +280,10 @@ Route::middleware(['auth', 'admin'])->name('admin.')->group(function () {
 
     // Data Source Workspace
     Route::get('/datasource', [DataSourceController::class, 'index'])->name('datasource.index');
-    // Export the filtered data-source list (contact ids collected client-side) to CSV/Excel.
+    // Paged data for the board ("Load more" per column) and the server-side list view.
+    Route::get('/datasource/board', [DataSourceController::class, 'boardColumn'])->name('datasource.board');
+    Route::get('/datasource/list', [DataSourceController::class, 'listContacts'])->name('datasource.list');
+    // Export the data-source list (search + filters, or explicit ids) to CSV/Excel.
     Route::post('/datasource/export', [DataSourceController::class, 'export'])->name('datasource.export');
     Route::patch('/datasource/contacts/{contact}/move', [DataSourceController::class, 'moveContact'])->name('datasource.move_contact');
     Route::delete('/datasource/contacts/bulk-delete', [DataSourceController::class, 'bulkDelete'])->name('datasource.bulk_delete')->middleware('bulkgate.bulk');

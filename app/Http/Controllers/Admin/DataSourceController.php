@@ -20,9 +20,17 @@ class DataSourceController extends Controller
 {
     use ExportsListCsv;
 
+    /** Cards drawn per board column on first load and per "Load more". */
+    private const BOARD_PAGE_SIZE = 20;
+
+    /** Largest page the list view may ask for. */
+    private const LIST_MAX_PAGE = 200;
+
     /**
-     * Export the filtered data-source contact list to CSV. The client posts the
-     * ids of the currently-filtered rows, so the file matches what is on screen.
+     * Export Data Source contacts to CSV. With `ids` it exports exactly those
+     * (legacy callers); otherwise it rebuilds the result set from the search +
+     * "Refine Audience" filters, so the list view's export matches what it
+     * shows without the browser having to hold every row.
      */
     public function export(Request $request)
     {
@@ -31,14 +39,30 @@ class DataSourceController extends Controller
         }
         $adminId = (int) (auth()->user()->admin_id ?? auth()->id());   // the company, for its admin and every employee
 
-        $ids = $this->parseExportIds($request->input('ids'));
+        $with = ['emails', 'phones', 'source', 'contactType', 'transport', 'brandings', 'creator'];
 
-        $contacts = Contact::with(['emails', 'phones', 'source', 'contactType', 'transport', 'brandings', 'creator'])
-            ->where('admin_id', $adminId)
-            ->whereIn('id', $ids)
-            ->get();
+        if ($request->filled('ids')) {
+            $ids = $this->parseExportIds($request->input('ids'));
 
-        return $this->streamContactsCsv($this->orderByIds($contacts, $ids), 'datasource_contacts');
+            $contacts = Contact::with($with)
+                ->where('admin_id', $adminId)
+                ->whereIn('id', $ids)
+                ->get();
+
+            return $this->streamContactsCsv($this->orderByIds($contacts, $ids), 'datasource_contacts');
+        }
+
+        $dsPipeline = $this->resolvePipeline($request, $adminId);
+        abort_unless($dsPipeline, 404);
+
+        $query = $this->contactQuery($adminId, $dsPipeline->stages()->pluck('id')->all());
+        if ($request->input('scope') !== 'board') {
+            $this->applyListFilters($query, $request);
+        }
+
+        $contacts = $query->with($with)->latest()->get();
+
+        return $this->streamContactsCsv($contacts, 'datasource_contacts');
     }
 
     public function index(Request $request)
@@ -59,17 +83,32 @@ class DataSourceController extends Controller
              return redirect()->route('admin.sources.index');
         }
 
+        $activeDsPipeline->load('stages.targetPipeline', 'stages.targetStage');
         $dsStages = $activeDsPipeline->stages;
         $dsStageIds = $dsStages->pluck('id')->toArray();
-        
-        // Fetch contacts that are NOT leads yet and belong to the active pipeline's stages
-        $unconvertedContacts = Contact::where('admin_id', $adminId)
-            ->whereIn('datasource_stage_id', $dsStageIds)
-            ->whereDoesntHave('leads')
-            ->with('source', 'brandings')
-            ->latest()
-            ->get()
-            ->groupBy('datasource_stage_id');
+
+        // The board shows only the first page of each column; the rest loads
+        // on demand (boardColumn). Column totals come from one grouped COUNT.
+        // The list view is not rendered here at all — it pages server-side
+        // (listContacts) the first time it is opened.
+        $stageCounts = $this->contactQuery($adminId, $dsStageIds)
+            ->selectRaw('datasource_stage_id, COUNT(*) AS aggregate')
+            ->groupBy('datasource_stage_id')
+            ->pluck('aggregate', 'datasource_stage_id')
+            ->map(fn ($n) => (int) $n)
+            ->all();
+
+        $stageContacts = [];
+        foreach ($dsStageIds as $stageId) {
+            $stageContacts[$stageId] = empty($stageCounts[$stageId])
+                ? collect()
+                : $this->contactQuery($adminId, [$stageId])
+                    ->with('source', 'phones')
+                    ->latest()
+                    ->limit(self::BOARD_PAGE_SIZE)
+                    ->get();
+        }
+        $boardPageSize = self::BOARD_PAGE_SIZE;
 
         $sources = Source::where('admin_id', $adminId)->latest()->get();
         $pipelines = Pipeline::where('admin_id', $adminId)->latest()->get();
@@ -93,13 +132,204 @@ class DataSourceController extends Controller
             'dsPipelines',
             'activeDsPipeline',
             'dsStages',
-            'unconvertedContacts',
+            'stageCounts',
+            'stageContacts',
+            'boardPageSize',
             'contactTypes',
             'transports',
             'brandings',
             'tags',
             'lastImport'
         ));
+    }
+
+    /**
+     * GET /datasource/board?ds_pipeline_id=&stage_id=&page= — one more page of
+     * cards for a board column ("Load more").
+     */
+    public function boardColumn(Request $request)
+    {
+        if (!auth()->user()->can('datasource.view')) {
+            return response()->json(['success' => false, 'message' => 'Unauthorized'], 403);
+        }
+        $adminId = (int) (auth()->user()->admin_id ?? auth()->id());   // the company, for its admin and every employee
+
+        $dsPipeline = $this->resolvePipeline($request, $adminId);
+        $stageId    = (int) $request->input('stage_id');
+        if (!$dsPipeline || !$dsPipeline->stages()->whereKey($stageId)->exists()) {
+            return response()->json(['success' => false, 'message' => 'Stage not found'], 404);
+        }
+
+        $page  = max(1, (int) $request->input('page', 1));
+        $query = $this->contactQuery($adminId, [$stageId]);
+        $total = (clone $query)->count();
+
+        $contacts = $query->with('source', 'phones')
+            ->latest()
+            ->skip(($page - 1) * self::BOARD_PAGE_SIZE)
+            ->take(self::BOARD_PAGE_SIZE)
+            ->get();
+
+        $html = '';
+        foreach ($contacts as $contact) {
+            $html .= view('admin.sources.partials.contact_card', compact('contact'))->render();
+        }
+
+        return response()->json([
+            'success'  => true,
+            'html'     => $html,
+            'total'    => $total,
+            'has_more' => $total > $page * self::BOARD_PAGE_SIZE,
+        ]);
+    }
+
+    /**
+     * GET /datasource/list — server-side backing for the list view's DataTable:
+     * one page of rows plus the totals its pager needs.
+     */
+    public function listContacts(Request $request)
+    {
+        if (!auth()->user()->can('datasource.view')) {
+            return response()->json(['success' => false, 'message' => 'Unauthorized'], 403);
+        }
+        $adminId = (int) (auth()->user()->admin_id ?? auth()->id());   // the company, for its admin and every employee
+
+        $dsPipeline = $this->resolvePipeline($request, $adminId);
+        abort_unless($dsPipeline, 404);
+
+        $stageIds     = $dsPipeline->stages()->pluck('id')->all();
+        $recordsTotal = $this->contactQuery($adminId, $stageIds)->count();
+
+        $query = $this->contactQuery($adminId, $stageIds);
+        $this->applyListFilters($query, $request);
+        $recordsFiltered = (clone $query)->count();
+
+        $this->applyListOrder($query, $request);
+
+        $start  = max(0, (int) $request->input('start', 0));
+        $length = (int) $request->input('length', 20);
+        $length = $length < 1 ? 20 : min($length, self::LIST_MAX_PAGE);
+
+        $contacts = $query->with('source', 'datasourceStage')
+            ->skip($start)
+            ->take($length)
+            ->get();
+
+        $data = [];
+        foreach ($contacts->values() as $i => $contact) {
+            $data[] = [
+                'DT_RowId'    => 'src-row-' . $contact->id,
+                'DT_RowClass' => 'src-row',
+                'DT_RowAttr'  => ['data-id' => $contact->id],
+                'check'   => '<input type="checkbox" class="src-checkbox src-row-check" value="' . $contact->id . '">',
+                'index'   => $start + $i + 1,
+                'name'    => '<span class="src-name-cell">' . e($contact->name) . '</span>',
+                'source'  => $contact->source
+                    ? '<span class="badge bg-light text-dark border">' . e($contact->source->name) . '</span>'
+                    : '-',
+                'stage'   => e($contact->datasourceStage->name ?? '-'),
+                'created' => '<span class="src-date-cell">' . ($contact->created_at ? $contact->created_at->format('d M Y, h:i A') : '-') . '</span>',
+                'actions' => view('admin.sources.partials.list_actions', compact('contact'))->render(),
+            ];
+        }
+
+        return response()->json([
+            'draw'            => (int) $request->input('draw', 1),
+            'recordsTotal'    => $recordsTotal,
+            'recordsFiltered' => $recordsFiltered,
+            'data'            => $data,
+        ]);
+    }
+
+    /**
+     * Unconverted contacts (not a lead yet) of the given Data Source stages.
+     * Shared by the board, the list and the export so they always agree.
+     */
+    private function contactQuery(int $adminId, array $stageIds)
+    {
+        return Contact::where('contacts.admin_id', $adminId)
+            ->whereIn('contacts.datasource_stage_id', $stageIds ?: [0])
+            ->whereDoesntHave('leads');
+    }
+
+    /** The Data Source pipeline named by ds_pipeline_id (or the company's first one). */
+    private function resolvePipeline(Request $request, int $adminId): ?DataSourcePipeline
+    {
+        $query = DataSourcePipeline::where('admin_id', $adminId);
+        if ($request->filled('ds_pipeline_id')) {
+            $query->whereKey((int) $request->input('ds_pipeline_id'));
+        }
+
+        return $query->orderBy('id')->first();
+    }
+
+    /**
+     * The list view's search box (`q`) and "Refine Audience" filters. Country /
+     * State / City are exact (case-insensitive) matches; Taluka, District, Zip
+     * and Destination match by substring — same rules the old in-browser
+     * filter used.
+     */
+    private function applyListFilters($query, Request $request): void
+    {
+        $like = fn (string $v) => '%' . addcslashes($v, '%_\\') . '%';
+
+        $q = trim((string) $request->input('q', ''));
+        if ($q !== '') {
+            $query->where(function ($w) use ($q, $like) {
+                $w->where('contacts.name', 'like', $like($q))
+                    ->orWhereHas('phones', fn ($p) => $p->where('phone', 'like', $like($q)))
+                    ->orWhereHas('source', fn ($s) => $s->where('name', 'like', $like($q)));
+            });
+        }
+
+        $exactId = ['source' => 'source_id', 'contacttype' => 'contact_type_id', 'transport' => 'transport_id'];
+        foreach ($exactId as $key => $column) {
+            if ($request->filled($key)) {
+                $query->where('contacts.' . $column, (int) $request->input($key));
+            }
+        }
+
+        foreach (['country' => 'country', 'state' => 'state', 'city' => 'city'] as $key => $column) {
+            $v = trim((string) $request->input($key, ''));
+            if ($v !== '') {
+                $query->whereRaw('LOWER(TRIM(contacts.' . $column . ')) = ?', [mb_strtolower($v)]);
+            }
+        }
+
+        foreach (['taluka' => 'taluka', 'district' => 'district', 'zip' => 'zip_code', 'destination' => 'destination'] as $key => $column) {
+            $v = trim((string) $request->input($key, ''));
+            if ($v !== '') {
+                $query->where('contacts.' . $column, 'like', $like($v));
+            }
+        }
+
+        if ($request->filled('branding')) {
+            $brandingId = (int) $request->input('branding');
+            $query->whereHas('brandings', fn ($b) => $b->where('brandings.id', $brandingId));
+        }
+    }
+
+    /** DataTables column order: 2 name, 3 source, 4 stage, 5 created (default, newest first). */
+    private function applyListOrder($query, Request $request): void
+    {
+        $column    = (int) $request->input('order.0.column', 5);
+        $direction = strtolower((string) $request->input('order.0.dir', 'desc')) === 'asc' ? 'asc' : 'desc';
+
+        switch ($column) {
+            case 2:
+                $query->orderBy('contacts.name', $direction);
+                break;
+            case 3:
+                $query->orderBy(Source::select('name')->whereColumn('sources.id', 'contacts.source_id'), $direction);
+                break;
+            case 4:
+                $query->orderBy(DataSourceStage::select('name')->whereColumn('data_source_stages.id', 'contacts.datasource_stage_id'), $direction);
+                break;
+            default:
+                $query->orderBy('contacts.created_at', $direction);
+                break;
+        }
+        $query->orderBy('contacts.id', $direction);
     }
 
     public function moveContact(Request $request, Contact $contact)
