@@ -65,8 +65,8 @@ class SmsAutoReplyTest extends MessengerTestCase
 
     public function test_it_sends_the_template_the_ai_picked_filled_in_for_the_lead_from_the_phone_that_got_the_text(): void
     {
-        $price = $this->template('Price', 'Hi ##contact_name##, our price is Rs 100/kg.', SetuSms::PROVIDER, 'The customer asks about price');
-        $this->template('Delivery', 'We deliver in 3 days.', SetuSms::PROVIDER, 'The customer asks about delivery');
+        $price = $this->template('Price', 'Hi ##contact_name##, our price is Rs 100/kg.', 'The customer asks about price');
+        $this->template('Delivery', 'We deliver in 3 days.', 'The customer asks about delivery');
         $this->fake('{"id": "t'.$price->id.'"}');
 
         $e = $this->answer();
@@ -90,8 +90,8 @@ class SmsAutoReplyTest extends MessengerTestCase
 
     public function test_the_ai_is_shown_the_conversation_the_hints_and_the_businesss_instructions_but_only_approved_templates(): void
     {
-        $price = $this->template('Price', 'Price is Rs 100.', SetuSms::PROVIDER, 'asks about price');
-        $this->template('Gateway promo', 'MSG91 PROMO TEXT', 'MSG91');   // another provider: never offered
+        $price = $this->template('Price', 'Price is Rs 100.', 'asks about price');
+        $this->msg91Template('Gateway promo', 'MSG91 PROMO TEXT');   // MSG91's own table: never offered
         $this->fake('{"id": "t'.$price->id.'"}');
         $this->answer();
 
@@ -111,7 +111,7 @@ class SmsAutoReplyTest extends MessengerTestCase
     public function test_a_model_that_says_fallback_or_names_a_template_that_was_not_offered_sends_nothing(): void
     {
         $this->template('Price', 'Price is Rs 100.');
-        $other = $this->template('Other company', 'Not yours', SetuSms::PROVIDER, null, \App\Models\User::factory()->create(['name' => 'Another co'])->id);
+        $other = $this->template('Other company', 'Not yours', null, \App\Models\User::factory()->create(['name' => 'Another co'])->id);
 
         $this->fake('{"id": "fallback"}');
         $this->assertSame('skipped:no_match', $this->answer()->ai_outcome);
@@ -200,7 +200,7 @@ class SmsAutoReplyTest extends MessengerTestCase
 
     public function test_without_a_template_the_ai_may_send_nothing_is_asked_and_nothing_is_sent(): void
     {
-        $this->template('Gateway only', 'MSG91 text', 'MSG91');
+        $this->msg91Template('Gateway only', 'MSG91 text');   // the company has an MSG91 template and no Setu-SMS one
         $this->fake('{"id": "t1"}');
         $e = $this->answer();
         $this->assertSame('skipped:no_templates', $e->ai_outcome);

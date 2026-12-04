@@ -246,12 +246,6 @@ class EvaluateStageChangeRules
                                     break;
                                 }
 
-                                // Setu-SMS (docs/setu-sms.md): sent from the lead's employee's own phone, not through MSG91
-                                if (\App\SetuSms\SetuSms::isProvider($smsTemplate->provider)) {
-                                    $logs[] = \App\SetuSms\SetuSms::fromRule($lead, $smsTemplate, (int) $rule->id, (int) $step->id, (int) $cumulativeDelayMinutes);
-                                    break;
-                                }
-
                                 $smsProvider = \App\Models\SmsProvider::where('admin_id', $adminId)
                                     ->where('name', $smsTemplate->provider)
                                     ->where('is_active', true)

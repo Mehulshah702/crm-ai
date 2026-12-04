@@ -10,7 +10,7 @@ use App\Models\Pipeline;
 use App\Models\PipelineResponsible;
 use App\Models\PiplelineStages;
 use App\Models\Role;
-use App\Models\SmsTemplate;
+use App\SetuSms\SetuSmsTemplate;
 use App\Models\User;
 use Illuminate\Support\Facades\Event;
 use Illuminate\Support\ServiceProvider;
@@ -44,7 +44,7 @@ class SetuSmsSyncServiceProvider extends ServiceProvider
         $this->watch(Pipeline::class, new DirectoryObserver('pipeline'), ['created', 'updated', 'deleted']);
         $this->watch(PiplelineStages::class, new DirectoryObserver('stage'), ['created', 'updated', 'deleted']);
         $this->watch(PipelineResponsible::class, new DirectoryObserver('responsible'), ['created', 'updated', 'deleted']);
-        $this->watch(SmsTemplate::class, new DirectoryObserver('template'), ['created', 'updated', 'deleted']);
+        $this->watch(SetuSmsTemplate::class, new DirectoryObserver('template'), ['created', 'updated', 'deleted']);   // MSG91's SmsTemplate is NOT watched: it never leaves SetuCRM
         foreach ([RoleAttached::class, RoleDetached::class, PermissionAttached::class, PermissionDetached::class] as $event) {
             Event::listen($event, fn ($e) => DirectoryObserver::spatie($e));
         }

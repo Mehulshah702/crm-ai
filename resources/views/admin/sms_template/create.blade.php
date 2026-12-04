@@ -122,27 +122,6 @@
                             </div>
                         </div>
 
-                        @if (\App\SetuSms\SetuSms::enabled())
-                            {{-- Only for templates sent through Setu-SMS: tells the AI auto-reply when this one fits (it picks, it never writes) --}}
-                            <div class="mb-3" id="aiHintBox" style="display:none;">
-                                <label class="form-label text-muted small fw-bold"><i class="fi fi-rr-magic-wand me-1"></i>When should the AI use this? <span class="fw-normal">(optional)</span></label>
-                                <input type="text" class="form-control @error('ai_hint') is-invalid @enderror" name="ai_hint" maxlength="300"
-                                    value="{{ old('ai_hint', $editing ? $template->ai_hint : '') }}"
-                                    placeholder="e.g. The customer asks for the price or a discount">
-                                @error('ai_hint')
-                                    <div class="invalid-feedback">{{ $message }}</div>
-                                @enderror
-                                <small class="text-muted d-block mt-1">If AI auto-reply is on (SMS Templates list → AI replies by SMS), the AI may send this template to a customer whose text matches. It only picks a template, it never writes its own text.</small>
-                            </div>
-                            <script>
-                                (function () {
-                                    var sel = document.querySelector('select[name="provider"]'), box = document.getElementById('aiHintBox');
-                                    function sync() { if (sel && box) box.style.display = sel.value === @json(\App\SetuSms\SetuSms::PROVIDER) ? '' : 'none'; }
-                                    if (sel) { sel.addEventListener('change', sync); } sync();
-                                })();
-                            </script>
-                        @endif
-
                         <div class="text-end mt-4 pt-3 border-top">
                             <a href="{{ route('admin.sms-template.index') }}" class="btn btn-light me-2">Cancel</a>
                             <button type="submit" class="btn btn-primary">{{ $editing ? 'Update' : 'Save' }} Template</button>

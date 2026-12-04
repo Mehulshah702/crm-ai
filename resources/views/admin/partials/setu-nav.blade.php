@@ -280,6 +280,7 @@
                         @endcan
                         @if ($setuSmsUrl && $pc('sms_chat.view'))
                         <li class="menu-item" data-menu-item="automation.setusms"><a class="menu-link" href="{{ $setuSmsUrl }}" target="_blank" rel="noopener"><i class="fi fi-rr-comment-sms"></i><span class="menu-label">Setu-SMS</span></a></li>
+                        <li class="menu-item" data-menu-item="automation.setusmssettings"><a class="menu-link {{ $is('admin.setusms.settings*') ? 'active' : '' }}" href="{{ route('admin.setusms.settings') }}"><i class="fi fi-rr-settings"></i><span class="menu-label">Setu-SMS settings</span></a></li>
                         @endif
                         @can('sms.view')
                         <li class="menu-item" data-menu-item="automation.smstemplates"><a class="menu-link {{ $is('admin.sms-template.*') ? 'active' : '' }}" href="{{ route('admin.sms-template.index') }}"><i class="fi fi-rr-document"></i><span class="menu-label">SMS templates</span></a></li>

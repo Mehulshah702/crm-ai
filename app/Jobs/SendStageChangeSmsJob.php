@@ -92,7 +92,7 @@ class SendStageChangeSmsJob implements ShouldQueue
      * Build the CRM data map keyed by the variable keys used in SMS templates
      * (see SmsTemplateController::leadVariables() / contactVariables()).
      */
-    public static function buildCrmData(Lead $lead): array
+    private function buildCrmData(Lead $lead): array
     {
         $contact = $lead->contact;
         $email   = $contact?->emails()->whereNull('company_id')->value('email') ?? '';

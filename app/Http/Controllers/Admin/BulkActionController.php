@@ -66,9 +66,7 @@ class BulkActionController extends Controller
             ->where('admin_id', $adminId)
             ->get();
 
-        // Templates for Setu-SMS (employee phones) are used by stage rules and Setu-SMS campaigns, not by this MSG91 screen
         $smsTemplates = SmsTemplate::where('admin_id', $adminId)
-            ->where(fn ($q) => $q->whereNull('provider')->orWhere('provider', '!=', \App\SetuSms\SetuSms::PROVIDER))
             ->orderBy('name')
             ->get();
 
@@ -155,9 +153,6 @@ class BulkActionController extends Controller
         $template = SmsTemplate::where('admin_id', $adminId)->find($data['sms_template_id']);
         if (!$template) {
             return response()->json(['message' => 'Selected SMS template was not found.'], 422);
-        }
-        if (\App\SetuSms\SetuSms::isProvider($template->provider)) {
-            return response()->json(['message' => 'That template sends through Setu-SMS (employee phones). Use a Setu-SMS campaign for it, or pick an MSG91 template here.'], 422);
         }
 
         $filters    = $this->sanitizeContactFilters($data['filters'] ?? []);

@@ -333,6 +333,11 @@ class SetuSmsSyncRecordingTest extends SyncTestCase
         $this->assertSame($dir, $this->nudged(function () use (&$tpl) { $tpl = $this->template('Hello', 'Hi ##contact_name##'); }));
         $this->assertSame($dir, $this->nudged(fn () => $tpl->update(['message' => 'Hi there'])));
         $this->assertSame([], $this->nudged(fn () => $tpl->update(['ai_hint' => 'Use for greetings'])), 'the AI hint is not copied');
+        // MSG91's own templates never leave SetuCRM: no nudge for them, whatever happens to them
+        $gw = null;
+        $this->assertSame([], $this->nudged(function () use (&$gw) { $gw = $this->msg91Template('Gateway', 'Hello'); }));
+        $this->assertSame([], $this->nudged(fn () => $gw->update(['message' => 'Hello again'])));
+        $this->assertSame([], $this->nudged(fn () => $gw->delete()));
         $this->assertSame($dir, $this->nudged(fn () => $tpl->delete()));
 
         // another company's role nudges THAT company
@@ -358,10 +363,10 @@ class SetuSmsSyncRecordingTest extends SyncTestCase
 
     public function test_the_link_card_shows_the_calls_and_how_far_behind_setu_sms_is(): void
     {
-        $this->owner->givePermissionTo('sms.view');
+        $this->owner->givePermissionTo('sms_chat.view');
         app(\Spatie\Permission\PermissionRegistrar::class)->forgetCachedPermissions();
 
-        $page = $this->actingAs($this->owner)->get('/sms-templates')->assertOk();
+        $page = $this->actingAs($this->owner)->get('/setusms/settings')->assertOk();
         $page->assertSee('Setu-SMS link')->assertSee('Waiting for Setu-SMS to connect')->assertSee('Changes waiting for it');
 
         $this->newLead('Earlier', '+919811100062');   // the log has history, as a running system's does (the newest row is never pruned)
@@ -376,14 +381,14 @@ class SetuSmsSyncRecordingTest extends SyncTestCase
         $this->assertGreaterThanOrEqual(3, $status['waiting']);
         $this->assertNotNull($status['calls']['directory']);
         $this->assertNull($status['calls']['timeline']);
-        $this->actingAs($this->owner)->get('/sms-templates')->assertOk()->assertSee('Behind by')->assertSee('People, roles, templates');
+        $this->actingAs($this->owner)->get('/setusms/settings')->assertOk()->assertSee('Behind by')->assertSee('People, roles, templates');
 
         $next = $this->sync('changes', ['admin_id' => $this->owner->id, 'cursor' => $cursor])->assertOk()->json('next_cursor');   // it reads what was waiting...
         $this->sync('changes', ['admin_id' => $this->owner->id, 'cursor' => $next])->assertOk();                                  // ...and asks again from the cursor it was given
         $this->assertSame(0, Status::forCompany($this->owner->id)['waiting']);
-        $this->actingAs($this->owner)->get('/sms-templates')->assertOk()->assertSee('In step');
+        $this->actingAs($this->owner)->get('/setusms/settings')->assertOk()->assertSee('In step');
 
         config(['services.setu_sms.url' => '', 'services.setu_sms.secret' => '']);
-        $this->actingAs($this->owner)->get('/sms-templates')->assertOk()->assertDontSee('Setu-SMS link');
+        $this->actingAs($this->owner)->get('/setusms/settings')->assertNotFound();   // no link, no page
     }
 }

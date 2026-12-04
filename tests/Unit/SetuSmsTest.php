@@ -7,16 +7,16 @@ use App\Models\ContactCompanyPhone;
 use App\Models\Lead;
 use App\Models\Pipeline;
 use App\Models\PiplelineStages;
-use App\Models\SmsTemplate;
 use App\Models\User;
 use App\SetuSms\SetuSms;
+use App\SetuSms\SetuSmsTemplate;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Http\Client\Request;
 use Illuminate\Support\Facades\Http;
 use Tests\TestCase;
 
 /**
- * The link from SetuCRM's stage rules to Setu-SMS (app/SetuSms, docs/setu-sms.md).
+ * The link from SetuCRM to Setu-SMS (app/SetuSms, docs/setu-sms.md): the signed calls and the template renderer.
  * Needs MySQL: DB_CONNECTION=mysql DB_DATABASE=setucrm_test php vendor/phpunit/phpunit/phpunit tests/Unit/SetuSmsTest.php
  */
 class SetuSmsTest extends TestCase
@@ -39,9 +39,9 @@ class SetuSmsTest extends TestCase
             'assigned_to' => $ravi->id, 'status' => 'open', 'priority' => 'medium']);
     }
 
-    private function template(string $message = 'Hi ##contact_name## from ##contact_city##, thanks for ##lead_title##. ##assigned_to## will call you.', string $provider = SetuSms::PROVIDER): SmsTemplate
+    private function template(string $message = 'Hi ##contact_name## from ##contact_city##, thanks for ##lead_title##. ##assigned_to## will call you.'): SetuSmsTemplate
     {
-        return SmsTemplate::create(['admin_id' => $this->admin->id, 'name' => 'Thanks', 'provider' => $provider, 'message' => $message]);
+        return SetuSmsTemplate::create(['admin_id' => $this->admin->id, 'name' => 'Thanks', 'message' => $message]);
     }
 
     private function link(): void
@@ -56,9 +56,6 @@ class SetuSmsTest extends TestCase
         $this->assertFalse(SetuSms::enabled());
         config(['services.setu_sms.secret' => 'x']);
         $this->assertTrue(SetuSms::enabled());
-        $this->assertTrue(SetuSms::isProvider(SetuSms::PROVIDER));
-        $this->assertFalse(SetuSms::isProvider('MSG91'));
-        $this->assertFalse(SetuSms::isProvider(null));
     }
 
     public function test_the_signature_is_the_hmac_of_timestamp_dot_body(): void
@@ -73,90 +70,59 @@ class SetuSmsTest extends TestCase
         $this->assertSame('Hi , ok', SetuSms::renderTemplate($this->lead, $this->template('Hi ##nonsense##,   ok')));
     }
 
-    public function test_a_rule_step_asks_setu_sms_with_a_signed_request(): void
+    public function test_a_number_send_is_a_signed_request_that_says_whose_phone_sends_it(): void
     {
         $this->link();
-        Http::fake(['sms.example.com/*' => Http::response(['queued' => true, 'duplicate' => false, 'scheduled_at' => null], 201)]);
+        Http::fake(['sms.example.com/*' => Http::response(['queued' => true, 'duplicate' => false, 'message_id' => 5, 'status' => 'queued'], 201)]);
+        $from = User::where('admin_id', $this->admin->id)->first();
 
-        $line = SetuSms::fromRule($this->lead, $this->template(), 7, 2, 0);
-        $this->assertStringContainsString('Queued in Setu-SMS', $line);
-
-        Http::assertSentCount(1);
-        Http::assertSent(function (Request $r) {
+        [$ok, $r] = SetuSms::numberSend($from, '+919000000009', 'Hello', 'ref-1', 'Meena', 7);
+        $this->assertTrue($ok);
+        $this->assertSame(5, $r['message_id']);
+        Http::assertSent(function (Request $r) use ($from) {
             $body = $r->body();
             $ts = $r->header('X-SetuCRM-Timestamp')[0] ?? '';
             $d = json_decode($body, true);
 
-            return $r->url() === 'https://sms.example.com/api/crm/v1/send'
+            return $r->url() === 'https://sms.example.com/api/crm/v1/number/send'
                 && hash_equals(hash_hmac('sha256', $ts.'.'.$body, 's3cret'), $r->header('X-SetuCRM-Signature')[0] ?? '')
-                && abs(now()->timestamp - (int) $ts) < 60
-                && $d['admin_id'] === $this->admin->id && $d['lead_id'] === $this->lead->id
-                && $d['message'] === 'Hi Asha Patel from Surat, thanks for Seed order. Ravi will call you.'
-                && str_starts_with($d['ref'], 'rule:7:step:2:lead:'.$this->lead->id.':') && ! array_key_exists('not_before', $d);
+                && $d === ['admin_id' => $this->admin->id, 'user_id' => $from->id, 'phone' => '+919000000009', 'text' => 'Hello', 'ref' => 'ref-1', 'name' => 'Meena', 'template_id' => 7];
         });
     }
 
-    public function test_a_delayed_step_carries_the_time_it_must_wait_for(): void
+    public function test_a_campaign_call_names_the_company_and_the_person_and_keeps_its_filters(): void
     {
         $this->link();
-        Http::fake(['*' => Http::response(['queued' => true, 'scheduled_at' => '2026-12-01T10:00:00+05:30'], 201)]);
+        Http::fake(['sms.example.com/*' => Http::response(['count' => 3, 'too_many' => false, 'sample' => []], 200)]);
 
-        $line = SetuSms::fromRule($this->lead, $this->template(), 7, 2, 90);
-        $this->assertStringContainsString('after 90 total minutes', $line);
-        Http::assertSent(function (Request $r) {
-            $when = json_decode($r->body(), true)['not_before'] ?? null;
-
-            return $when && abs(\Carbon\Carbon::parse($when)->diffInMinutes(now()->addMinutes(90), false)) < 2;
-        });
+        [$ok] = SetuSms::campaign('preview', $this->admin, ['filters' => ['stage_ids' => [4, 5]], 'exclude_lead_ids' => [9]]);
+        $this->assertTrue($ok);
+        Http::assertSent(fn (Request $r) => $r->url() === 'https://sms.example.com/api/crm/v1/campaign/preview'
+            && json_decode($r->body(), true) === ['admin_id' => $this->admin->id, 'user_id' => $this->admin->id, 'filters' => ['stage_ids' => [4, 5]], 'exclude_lead_ids' => [9]]);
     }
 
-    public function test_nothing_is_sent_when_the_link_is_off_and_the_rule_goes_on(): void
-    {
-        Http::fake();
-        $line = SetuSms::fromRule($this->lead, $this->template(), 7, 2, 0);
-        $this->assertStringStartsWith('Skipped SMS', $line);
-        $this->assertStringContainsString('SETU_SMS_URL', $line);
-        Http::assertNothingSent();
-    }
-
-    public function test_a_refusal_is_reported_in_the_log_with_its_reason_without_breaking_the_rule(): void
+    public function test_a_refusal_or_an_outage_comes_back_as_an_error_never_an_exception(): void
     {
         $this->link();
-        Http::fake(['*' => Http::response(['message' => 'The lead has no phone number to text.', 'code' => 'no_number'], 422)]);
-        $this->assertSame('SMS through Setu-SMS FAILED: Setu-SMS refused: The lead has no phone number to text.', SetuSms::fromRule($this->lead, $this->template(), 7, 2, 0));
-    }
+        Http::fake(['*' => Http::response(['message' => 'No lead with a saved phone number matches these filters.', 'code' => 'invalid'], 422)]);
+        [$ok, $r] = SetuSms::campaign('start', $this->admin, ['name' => 'x']);
+        $this->assertFalse($ok);
+        $this->assertSame('No lead with a saved phone number matches these filters.', $r['message']);
+        $this->assertSame(422, $r['status']);
 
-    public function test_an_outage_is_reported_in_the_log_without_breaking_the_rule(): void
-    {
-        $this->link();
         Http::fake(['*' => fn () => throw new \Illuminate\Http\Client\ConnectionException('cURL error 7: connection refused')]);
-        $this->assertStringStartsWith('SMS through Setu-SMS FAILED: Setu-SMS could not be reached', SetuSms::fromRule($this->lead, $this->template(), 7, 2, 0));
+        [$ok, $r] = SetuSms::numberSend($this->admin, '+919000000009', 'Hi', 'r');
+        $this->assertFalse($ok);
+        $this->assertSame('unreachable', $r['code']);
+        $this->assertSame(502, $r['status']);
     }
 
-    public function test_an_error_page_is_reported_with_its_status(): void
+    public function test_with_the_link_off_nothing_is_sent_and_the_answer_says_why(): void
     {
-        $this->link();
-        Http::fake(['*' => Http::response('boom', 500)]);
-        $this->assertStringContainsString('HTTP 500', SetuSms::fromRule($this->lead, $this->template(), 7, 2, 0));
-    }
-
-    public function test_an_empty_filled_in_text_is_not_sent(): void
-    {
-        $this->link();
         Http::fake();
-        $this->assertStringContainsString('is empty for lead', SetuSms::fromRule($this->lead, $this->template('##nonsense##'), 7, 2, 0));
+        [$ok, $r] = SetuSms::numberSend($this->admin, '+919000000009', 'Hi', 'r');
+        $this->assertFalse($ok);
+        $this->assertSame('disabled', $r['code']);
         Http::assertNothingSent();
-    }
-
-    public function test_the_same_stage_change_is_the_same_sms(): void
-    {
-        $this->link();
-        Http::fake(['*' => Http::response(['queued' => true], 201)]);
-        SetuSms::fromRule($this->lead, $this->template(), 7, 2, 0);
-        SetuSms::fromRule($this->lead, $this->template(), 7, 2, 0);   // a retry in the same minute
-        $refs = [];
-        Http::assertSent(function (Request $r) use (&$refs) { $refs[] = json_decode($r->body(), true)['ref']; return true; });
-        $this->assertCount(2, $refs);
-        $this->assertSame($refs[0], $refs[1]);   // Setu-SMS texts the customer once for a repeated ref
     }
 }

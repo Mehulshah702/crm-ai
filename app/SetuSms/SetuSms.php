@@ -2,37 +2,36 @@
 
 namespace App\SetuSms;
 
-use App\Jobs\SendStageChangeSmsJob;
 use App\Models\Lead;
-use App\Models\SmsTemplate;
 use App\Models\User;
-use Carbon\Carbon;
 use Illuminate\Support\Facades\Http;
 use Illuminate\Support\Facades\Log;
 
 /**
- * The link to Setu-SMS, the separate SMS website and app that share this database (docs/setu-sms.md).
+ * The link to Setu-SMS, the separate SMS website and app with its own database (docs/setu-sms.md).
  *
- * A stage rule can send its SMS step through the employees' own phones instead of MSG91: give the SMS template the provider "Setu-SMS
- * (employee phones)". The rule fills the template in for the lead and asks Setu-SMS to send it from the phone of the lead's employee.
- * Setu-SMS owns everything after that (which phone, spacing, daily limit, quiet hours, opt-outs, delivery, the lead's timeline row).
+ * Setu-SMS and MSG91 are completely separate: Setu-SMS texts come from the employees' own phones, use only the templates in `setusms_templates`
+ * (SetuSmsTemplate, written through MCP) and share no template, screen or job with MSG91's `sms_templates`. This class fills a Setu-SMS template in
+ * for a lead and asks Setu-SMS to send it; Setu-SMS owns everything after that (which phone, spacing, daily limit, quiet hours, opt-outs, delivery,
+ * the lead's timeline row).
  *
  * Server to server, signed: headers X-SetuCRM-Timestamp (unix seconds) and X-SetuCRM-Signature (hex hmac-sha256 of "{timestamp}.{body}"
- * with SETU_SMS_SECRET). With SETU_SMS_URL or SETU_SMS_SECRET empty the whole link is off and nothing changes for existing rules.
+ * with SETU_SMS_SECRET). With SETU_SMS_URL or SETU_SMS_SECRET empty the whole link is off.
  */
 class SetuSms
 {
-    /** The name a template's "provider" carries when its SMS must go out through Setu-SMS. */
-    public const PROVIDER = 'Setu-SMS (employee phones)';
+    /** Placeholder key => label: what a Setu-SMS template may contain as ##key##. This list is Setu-SMS's own (the MSG91 editor has its own). */
+    public const VARIABLES = [
+        'lead_title' => 'Lead title', 'lead_value' => 'Lead value', 'lead_status' => 'Lead status', 'lead_priority' => 'Lead priority', 'lead_source' => 'Lead source',
+        'pipeline_name' => 'Pipeline', 'stage_name' => 'Stage', 'assigned_to' => 'Assigned user', 'created_at' => 'Created date',
+        'contact_name' => 'Contact name', 'contact_phone' => 'Contact phone', 'contact_email' => 'Contact email', 'contact_address' => 'Address', 'contact_city' => 'City',
+        'contact_taluka' => 'Taluka', 'contact_district' => 'District', 'contact_state' => 'State', 'contact_country' => 'Country', 'contact_zip' => 'Zip code',
+        'contact_pan' => 'PAN no', 'contact_source' => 'Contact source',
+    ];
 
     public static function enabled(): bool
     {
         return filled(config('services.setu_sms.url')) && filled(config('services.setu_sms.secret'));
-    }
-
-    public static function isProvider(?string $name): bool
-    {
-        return $name === self::PROVIDER;
     }
 
     public static function sign(string $timestamp, string $body, string $secret): string
@@ -47,13 +46,13 @@ class SetuSms
     }
 
     /**
-     * ##placeholders## of an SMS template filled with the lead's and contact's data (the keys of SmsTemplateController::leadVariables()/contactVariables()).
+     * ##placeholders## of a Setu-SMS template filled with the lead's and contact's data (the keys of self::VARIABLES).
      * $phone = the number the SMS goes to: it is what ##contact_phone## becomes (else the contact's saved number).
      *
-     * This and Setu-SMS's own renderer (its website and phone app: SmsTemplates::data/render) must give the same text for the same lead: both repos
-     * render tests/fixtures/sms_template_contract.json (SetuSmsRenderContractTest). Change the wording rules in both, or neither.
+     * The single renderer: Setu-SMS's website and phone app ask this (the `render` call) instead of filling templates themselves.
+     * tests/fixtures/sms_template_contract.json pins the wording rules (SetuSmsRenderContractTest).
      */
-    public static function renderTemplate(Lead $lead, SmsTemplate $template, ?string $phone = null): string
+    public static function renderTemplate(Lead $lead, SetuSmsTemplate $template, ?string $phone = null): string
     {
         return self::fill((string) $template->message, self::data($lead, $phone));
     }
@@ -70,16 +69,39 @@ class SetuSms
         return $out;
     }
 
-    /** What every ##placeholder## stands for, for this lead. The stage rule's own map (MSG91 uses it too, untouched) with the two differences of an SMS from a SIM. */
+    /**
+     * What every ##placeholder## stands for, for this lead. Built here, on purpose not borrowed from an MSG91 job: the two never share code.
+     * 1500.00 reads "1500", 99.90 reads "99.9" (a customer should not read "Rs 1500.00").
+     */
     public static function data(Lead $lead, ?string $phone = null): array
     {
         $lead = Lead::with(['contact', 'assignee', 'source', 'stage', 'pipeline'])->find($lead->id) ?? $lead;
-        $data = SendStageChangeSmsJob::buildCrmData($lead);
-        // 1500.00 reads "1500", 99.90 reads "99.9" (Setu-SMS formats it so, and a customer should not read "Rs 1500.00")
-        $data['lead_value'] = ($lead->value === null || $lead->value === '') ? '' : rtrim(rtrim(number_format((float) $lead->value, 2, '.', ''), '0'), '.');
-        if ($phone) {
-            $data['contact_phone'] = $phone;
-        }
+        $contact = $lead->contact;
+        $data = [
+            // Lead
+            'lead_title'      => $lead->title ?? '',
+            'lead_value'      => ($lead->value === null || $lead->value === '') ? '' : rtrim(rtrim(number_format((float) $lead->value, 2, '.', ''), '0'), '.'),
+            'lead_status'     => $lead->status ?? '',
+            'lead_priority'   => $lead->priority ?? '',
+            'lead_source'     => $lead->source?->name ?? '',
+            'pipeline_name'   => $lead->pipeline?->name ?? '',
+            'stage_name'      => $lead->stage?->name ?? '',
+            'assigned_to'     => $lead->assignee?->name ?? '',
+            'created_at'      => optional($lead->created_at)->format('d M Y') ?? '',
+            // Contact
+            'contact_name'    => $contact?->name ?? '',
+            'contact_phone'   => $phone ?: ($contact?->phones()->whereNull('company_id')->value('phone') ?? ''),
+            'contact_email'   => $contact?->emails()->whereNull('company_id')->value('email') ?? '',
+            'contact_address' => $contact?->address ?? '',
+            'contact_city'    => $contact?->city ?? '',
+            'contact_taluka'  => $contact?->taluka ?? '',
+            'contact_district' => $contact?->district ?? '',
+            'contact_state'   => $contact?->state ?? '',
+            'contact_country' => $contact?->country ?? '',
+            'contact_zip'     => $contact?->zip_code ?? '',
+            'contact_pan'     => $contact?->pan_no ?? '',
+            'contact_source'  => $contact?->source?->name ?? '',
+        ];
 
         return $data;
     }
@@ -174,42 +196,6 @@ class SetuSms
     }
 
     /**
-     * Ask Setu-SMS to send $text to the lead from its employee's phone. $ref names this SMS: asking twice with the same ref texts the customer once.
-     *
-     * @return array{0: bool, 1: string} [ok, a line for the log]
-     */
-    public static function send(int $adminId, int $leadId, string $text, string $ref, ?Carbon $notBefore = null): array
-    {
-        if (! self::enabled()) {
-            return [false, 'Setu-SMS is not set up here (SETU_SMS_URL and SETU_SMS_SECRET are empty)'];
-        }
-        $body = json_encode(array_filter(['admin_id' => $adminId, 'lead_id' => $leadId, 'message' => $text, 'ref' => $ref, 'not_before' => $notBefore?->toIso8601String()], fn ($v) => $v !== null));
-        $ts = (string) now()->timestamp;
-        try {
-            $res = Http::connectTimeout(4)->timeout(10)->acceptJson()->withHeaders(['X-SetuCRM-Timestamp' => $ts, 'X-SetuCRM-Signature' => self::sign($ts, $body, (string) config('services.setu_sms.secret'))])
-                ->withBody($body, 'application/json')->post(rtrim((string) config('services.setu_sms.url'), '/').'/api/crm/v1/send');
-        } catch (\Throwable $e) {
-            Log::warning('SetuSms: Setu-SMS not reachable: '.$e->getMessage());
-
-            return [false, 'Setu-SMS could not be reached: '.$e->getMessage()];
-        }
-        if ($res->successful()) {
-            if (! $res->json('duplicate')) {
-                SmsWebhooks::fire('sms.sent', $adminId, $leadId, [
-                    'id' => $res->json('message_id'), 'ref' => $ref, 'body' => $text, 'status' => 'queued',
-                    'scheduled_at' => $res->json('scheduled_at'), 'queued_at' => now()->toIso8601String(),
-                ]);
-            }
-
-            return [true, ($res->json('duplicate') ? 'Setu-SMS already had this SMS' : 'Queued in Setu-SMS').($res->json('scheduled_at') ? ' for '.$res->json('scheduled_at') : '')];
-        }
-        $why = $res->json('message') ?: 'HTTP '.$res->status();
-        Log::warning("SetuSms: Setu-SMS refused lead #{$leadId}: {$why}");
-
-        return [false, 'Setu-SMS refused: '.$why];
-    }
-
-    /**
      * One signed call to Setu-SMS. Never throws.
      *
      * @return array{0: bool, 1: array} [ok, the JSON answer] or [false, ['message' => why, 'code' => …, 'status' => the HTTP status to pass on]]
@@ -234,7 +220,8 @@ class SetuSms
             return [true, $json];
         }
 
-        return [false, ['message' => $json['message'] ?? ('Setu-SMS answered HTTP '.$res->status()), 'code' => $json['code'] ?? null, 'status' => $res->status() >= 500 ? 502 : $res->status()]];
+        // the refusal's own fields too (an "is_lead" answer says which lead), after the three every refusal has
+        return [false, ['message' => $json['message'] ?? ('Setu-SMS answered HTTP '.$res->status()), 'code' => $json['code'] ?? null, 'status' => $res->status() >= 500 ? 502 : $res->status()] + $json];
     }
 
     /** The SMS tab of a lead: its conversation with the customer (every number saved on the contact, every phone) and who may text it from where. */
@@ -255,6 +242,26 @@ class SetuSms
     }
 
     /**
+     * Send an SMS to a phone number that is not (or need not be) a lead, from $from's own phone: MCP `send_sms_to_number`. $ref names this send (same ref = once).
+     * Setu-SMS refuses a number that belongs to a lead (code "is_lead": use leadSend, which keeps the lead's AI switch and timeline) and a customer who texted
+     * STOP until $confirmOptedOut. @return array [ok, answer or the error]
+     */
+    public static function numberSend(User $from, string $phone, string $text, string $ref, ?string $name = null, ?int $templateId = null, bool $confirmOptedOut = false): array
+    {
+        return self::call('number/send', array_filter(['admin_id' => (int) ($from->admin_id ?? $from->id), 'user_id' => (int) $from->id, 'phone' => $phone, 'text' => $text,
+            'ref' => $ref, 'name' => $name, 'template_id' => $templateId, 'confirm_opted_out' => $confirmOptedOut ?: null], fn ($v) => $v !== null));
+    }
+
+    /**
+     * Campaigns (one text to many leads, sent from the employees' phones): $action preview | start | list | show | cancel. The payload carries admin_id and user_id (the
+     * admin acting) plus what the action needs (docs/setu-sms-sync.md "Calls from SetuCRM"). @return array [ok, answer or the error]
+     */
+    public static function campaign(string $action, User $by, array $payload = []): array
+    {
+        return self::call('campaign/'.$action, array_filter(['admin_id' => (int) ($by->admin_id ?? $by->id), 'user_id' => (int) $by->id] + $payload, fn ($v) => $v !== null));
+    }
+
+    /**
      * The recent SMS with a lead's customer, and what an AI must check before it answers (STOP, a person's own recent SMS, a newer text).
      * Server to server, for SetuCRM's own AI: no person at a screen, so no user. @return array [ok, answer: messages, opted_out, last_human_out_at, newest_inbound_id, numbers]
      */
@@ -264,7 +271,7 @@ class SetuSms
     }
 
     /**
-     * An SMS SetuCRM sends on its own account (not a person's click): source "ai" (the auto-reply) or "stage_rule". It is automatic, so Setu-SMS applies the
+     * An SMS SetuCRM sends on its own account (not a person's click): source "ai" (the auto-reply). It is automatic, so Setu-SMS applies the
      * phone's daily limit, gap and quiet hours, and refuses a customer who texted STOP. $replyToMessageId = the customer's SMS it answers: the answer leaves from
      * the phone that received it, to the number that texted. The same $ref sends once. @return array [ok, answer or the error]
      */
@@ -272,31 +279,5 @@ class SetuSms
     {
         return self::call('send', array_filter(['admin_id' => $adminId, 'lead_id' => $leadId, 'message' => $text, 'ref' => $ref, 'source' => $source,
             'reply_to_message_id' => $replyToMessageId, 'template_id' => $templateId], fn ($v) => $v !== null));
-    }
-
-    /**
-     * The SMS step of a stage rule. Fills the template in for the lead and queues it in Setu-SMS (after $delayMinutes when the step is delayed).
-     * Never throws: the rule goes on; the answer is the line written to the rule's log.
-     */
-    public static function fromRule(Lead $lead, SmsTemplate $template, int $ruleId, int $stepId, int $delayMinutes = 0): string
-    {
-        try {
-            if (! self::enabled()) {
-                return "Skipped SMS - provider \"{$template->provider}\" is not set up (SETU_SMS_URL / SETU_SMS_SECRET)";
-            }
-            $text = self::renderTemplate($lead, $template);
-            if ($text === '') {
-                return "Skipped SMS - template #{$template->id} is empty for lead #{$lead->id}";
-            }
-            // one name per stage change: a retry of the same rule run is the same SMS, the lead entering the stage again later is a new one
-            $ref = "rule:{$ruleId}:step:{$stepId}:lead:{$lead->id}:".now()->format('YmdHi');
-            [$ok, $line] = self::send((int) $lead->admin_id, (int) $lead->id, $text, $ref, $delayMinutes > 0 ? now()->addMinutes($delayMinutes) : null);
-
-            return ($ok ? 'SMS through Setu-SMS: ' : 'SMS through Setu-SMS FAILED: ').$line.($delayMinutes > 0 ? " (after {$delayMinutes} total minutes)" : '');
-        } catch (\Throwable $e) {
-            Log::error('SetuSms::fromRule failed: '.$e->getMessage());
-
-            return 'SMS through Setu-SMS FAILED: '.$e->getMessage();
-        }
     }
 }

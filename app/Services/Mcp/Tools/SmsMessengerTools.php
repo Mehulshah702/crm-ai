@@ -9,6 +9,7 @@ use App\Models\User;
 use App\Services\Mcp\ToolModule;
 use App\Services\Mcp\Tools\Concerns\ActsAsAdmin;
 use App\SetuSms\SetuSms;
+use App\SetuSms\SetuSmsTemplate;
 
 /**
  * The lead panel's Messenger tab (SMS through Setu-SMS) for AI agents: read the conversation, send an SMS from the lead's employee's phone.
@@ -38,13 +39,14 @@ class SmsMessengerTools implements ToolModule
                 'handler'     => fn (User $admin, array $args) => $this->messages($admin, $args),
             ],
             'send_lead_sms' => [
-                'description' => "Send an SMS to a lead's customer from the lead's employee's phone (as the Messenger tab does). Goes out from a real SIM and costs the employee's airtime, so send only what is useful and keep it short (plain text, up to 1600 characters). The same text sent twice in one minute is sent once. Use list_lead_sms_messages first: a customer who texted STOP is not texted unless a person explicitly confirms (confirm_opted_out).",
+                'description' => "Send an SMS to a lead's customer from the lead's employee's phone (as the Messenger tab does). Give the text, or a Setu-SMS template (template_id from list_setusms_templates): SetuCRM fills its ##placeholders## in for this lead and number. Goes out from a real SIM and costs the employee's airtime, so send only what is useful and keep it short (plain text, up to 1600 characters). The same text sent twice in one minute is sent once. Use list_lead_sms_messages first: a customer who texted STOP is not texted unless a person explicitly confirms (confirm_opted_out). To text a number that is not on a lead use send_sms_to_number.",
                 'schema'      => $obj([
                     'lead_id' => $lead,
-                    'text'    => $str('The SMS text.'),
+                    'text'    => $str('The SMS text. Give this or template_id.'),
+                    'template_id' => $id('A Setu-SMS template (list_setusms_templates), filled in for this lead. Give this or text.'),
                     'phone'   => $str('Optional: one of the numbers saved on the lead. Default: the number the customer last used, else the first.'),
                     'confirm_opted_out' => ['type' => 'boolean', 'description' => 'Only after a person has explicitly said to text a customer who sent STOP anyway. Without it an SMS to such a customer is refused.'],
-                ], ['lead_id', 'text']),
+                ], ['lead_id']),
                 'handler'     => fn (User $admin, array $args) => $this->send($admin, $args),
             ],
         ];
@@ -77,12 +79,27 @@ class SmsMessengerTools implements ToolModule
     public function send(User $admin, array $args): array
     {
         $lead = $this->lead($admin, $args);
+        $phone = ! empty($args['phone']) ? (string) $args['phone'] : null;
         $text = trim((string) ($args['text'] ?? ''));
+        $templateId = null;
+        if ($text !== '' && ! empty($args['template_id'])) {
+            throw new McpToolException('Give text or template_id, not both.');
+        }
+        if (! empty($args['template_id'])) {
+            // a Setu-SMS template (never an MSG91 one), filled in for this lead and the number being texted
+            $template = SetuSmsTemplate::where('admin_id', $this->adminIdOf($admin))->find((int) $args['template_id'])
+                ?? throw new McpToolException('template_id '.$args['template_id'].' is not a Setu-SMS template of this tenant. Use list_setusms_templates.');
+            $templateId = (int) $template->id;
+            $text = SetuSms::renderTemplate($lead, $template, $phone);
+            if ($text === '') {
+                throw new McpToolException("Template \"{$template->name}\" comes out empty for this lead (every placeholder in it has no value). Pick another or send text.");
+            }
+        }
         if ($text === '' || mb_strlen($text) > 1600) {
-            throw new McpToolException('text is required and may be at most 1600 characters.');
+            throw new McpToolException('text is required (or give a template_id) and the SMS may be at most 1600 characters.');
         }
         $ref = 'mcp:'.$lead->id.':'.sha1($text).':'.now()->format('YmdHi');
-        [$ok, $r] = SetuSms::leadSend($admin, $lead, $text, $ref, ! empty($args['phone']) ? (string) $args['phone'] : null, null, ! empty($args['confirm_opted_out']));
+        [$ok, $r] = SetuSms::leadSend($admin, $lead, $text, $ref, $phone, $templateId, ! empty($args['confirm_opted_out']));
         if (! $ok) {
             if (($r['code'] ?? null) === 'opted_out_confirm') {
                 throw new McpToolException('This customer texted STOP earlier, so the SMS was NOT sent. Ask the person whether to text them anyway; only if they clearly say yes, call send_lead_sms again with confirm_opted_out true.');

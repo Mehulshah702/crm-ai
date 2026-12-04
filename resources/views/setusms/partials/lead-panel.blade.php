@@ -197,8 +197,8 @@ window.SetuSmsLead = window.SetuSmsLead || (function () {
         const box = st.el.querySelector('[data-pop-list]'); if (!box) return;
         q = (q || '').trim().toLowerCase();
         const rows = (list || []).filter((t) => !q || t.name.toLowerCase().includes(q) || t.text.toLowerCase().includes(q) || (t.hint || '').toLowerCase().includes(q));
-        box.innerHTML = rows.length ? rows.map((t) => `<button type="button" class="ss-pop-item" data-tpl="${t.id}"><b>${esc(t.name)}</b>${t.setu_sms ? '<span class="ss-tag ss-tag-ai" title="Also usable by the AI auto-reply">Setu-SMS</span>' : ''}<small>${esc(t.text)}</small></button>`).join('')
-            : `<div class="ss-pop-empty">${list && list.length ? 'No template matches.' : 'No SMS templates yet. Add one under SMS Templates.'}</div>`;
+        box.innerHTML = rows.length ? rows.map((t) => `<button type="button" class="ss-pop-item" data-tpl="${t.id}"><b>${esc(t.name)}</b><small>${esc(t.text)}</small></button>`).join('')
+            : `<div class="ss-pop-empty">${list && list.length ? 'No template matches.' : 'No Setu-SMS templates yet. They are created through MCP (create_setusms_template).'}</div>`;
     }
     async function openPicker() {
         if (st.el.querySelector('[data-pop]')) { closePicker(); return; }

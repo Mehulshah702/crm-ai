@@ -1,6 +1,6 @@
 {{--
     "Setu-SMS link": is Setu-SMS in step with this account? Setu-SMS keeps its OWN copy of people, leads and contacts (docs/setu-sms-sync.md) and asks for changes.
-    $link = App\SetuSms\Sync\Status::forCompany($adminId). Shown on the SMS Template list when the Setu-SMS link is set up.
+    $link = App\SetuSms\Sync\Status::forCompany($adminId). Shown on the Setu-SMS settings page.
 --}}
 @php
     $ago = function ($iso) {

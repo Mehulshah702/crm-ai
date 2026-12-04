@@ -8,7 +8,7 @@ use Illuminate\Support\Facades\DB;
 
 /**
  * Tells Setu-SMS (a nudge, scope "directory") when something it copies from the small tables changes: people, roles, pipelines and their stages and
- * responsible people, SMS templates. One instance per kind. Best effort: the directory hash that Setu-SMS compares every minute is what guarantees it.
+ * responsible people, Setu-SMS templates. One instance per kind. Best effort: the directory hash that Setu-SMS compares every minute is what guarantees it.
  */
 class DirectoryObserver
 {
@@ -19,7 +19,7 @@ class DirectoryObserver
         'pipeline' => ['name', 'is_master', 'datasource_pipeline_id', 'is_paused', 'admin_id'],
         'stage' => ['pipeline_id', 'master_stage_id', 'datasource_stage_id', 'name', 'position', 'is_locked'],
         'responsible' => ['pipeline_id', 'responsible_id', 'assigned_by'],
-        'template' => ['name', 'provider', 'template_id', 'message', 'admin_id'],
+        'template' => ['name', 'message', 'admin_id'],   // a Setu-SMS template (SetuSmsTemplate); the AI hint is not copied
     ];
 
     public function __construct(private string $kind)

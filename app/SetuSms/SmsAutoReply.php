@@ -3,7 +3,6 @@
 namespace App\SetuSms;
 
 use App\Models\Lead;
-use App\Models\SmsTemplate;
 use App\Services\AiReplyResolver;
 use App\Services\LeadAi;
 use Carbon\Carbon;
@@ -11,7 +10,7 @@ use Carbon\Carbon;
 /**
  * The AI's automatic answer to a customer's text (run by SmsAutoReplyJob a short while after Setu-SMS announced the SMS).
  *
- * It sends at most one of the company's approved templates (provider "Setu-SMS (employee phones)"), picked by the AI (SmsAiChooser: it never writes text
+ * It sends at most one of the company's Setu-SMS templates (SetuSmsTemplate, made through MCP), picked by the AI (SmsAiChooser: it never writes text
  * of its own), and only when EVERY guard below passes. Each refusal is recorded on the event (setusms_inbound_events.ai_outcome = skipped:<why>), so
  * "why did it not answer?" always has an answer:
  *   auto_off · ai_not_configured · link_off · lead_gone · ai_off (the lead's own AI switch, written to its timeline) · opted_out (STOP)
@@ -27,10 +26,10 @@ class SmsAutoReply
         $e->update(['ai_outcome' => 'skipped:'.$why, 'ai_detail' => $detail ? mb_substr($detail, 0, 250) : null]);
     }
 
-    /** The templates the AI may send: the ones whose provider is Setu-SMS. */
+    /** The templates the AI may send: the company's Setu-SMS templates (MSG91's are a different table and never in reach). */
     public static function library(int $adminId)
     {
-        return SmsTemplate::where('admin_id', $adminId)->where('provider', SetuSms::PROVIDER)->whereNotNull('message')->where('message', '!=', '')->orderBy('name')->limit(60)->get();
+        return SetuSmsTemplate::where('admin_id', $adminId)->whereNotNull('message')->where('message', '!=', '')->orderBy('name')->limit(60)->get();
     }
 
     /** @throws \RuntimeException for a temporary trouble, so the job is tried again */
@@ -94,7 +93,7 @@ class SmsAutoReply
 
         $templates = self::library((int) $e->admin_id);
         if ($templates->isEmpty()) {
-            self::skip($e, 'no_templates', 'no SMS template uses the provider "'.SetuSms::PROVIDER.'"');
+            self::skip($e, 'no_templates', 'the company has no Setu-SMS template (create one with the MCP tool create_setusms_template)');
 
             return;
         }

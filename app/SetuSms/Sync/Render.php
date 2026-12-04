@@ -3,8 +3,8 @@
 namespace App\SetuSms\Sync;
 
 use App\Models\Lead;
-use App\Models\SmsTemplate;
 use App\SetuSms\SetuSms;
+use App\SetuSms\SetuSmsTemplate;
 
 /**
  * `render`: a text filled in for a lead and the number being texted, by SetuCRM's own renderer (SetuSms::data + SetuSms::fill, the single one:
@@ -21,7 +21,7 @@ class Render
     public static function make(int $adminId, ?int $templateId, ?string $message, ?int $leadId, ?string $phone, ?string $name): array
     {
         if ($templateId) {
-            $template = SmsTemplate::where('admin_id', $adminId)->whereKey($templateId)->first();
+            $template = SetuSmsTemplate::where('admin_id', $adminId)->whereKey($templateId)->first();   // only Setu-SMS templates: an MSG91 template id is "no_template" here
             if (! $template) {
                 return [404, ['message' => 'That template does not exist in this company.', 'code' => 'no_template']];
             }

@@ -16,7 +16,10 @@ class Tables
 
     /** The directory tables, in the order of the answer (and of the hash). */
     public const DIRECTORY = ['users', 'roles', 'permissions', 'role_has_permissions', 'model_has_roles', 'model_has_permissions', 'pipelines', 'pipleline_stages',
-        'pipeline_responsibles', 'setu_lead_shares', 'sms_templates', 'setu_settings'];
+        'pipeline_responsibles', 'setu_lead_shares', 'setusms_templates', 'setu_settings'];
+
+    /** Hand-over only: sent after DIRECTORY for the old website (Directory::legacy), never read by the new one. Remove with it. */
+    public const LEGACY = ['sms_templates'];
 
     /** The setu_settings keys Setu-SMS may read. */
     public const SETTING_KEYS = ['shares.enabled'];
@@ -32,7 +35,8 @@ class Tables
         'pipleline_stages' => ['id' => 'int', 'pipeline_id' => 'int', 'master_stage_id' => 'int', 'datasource_stage_id' => 'int', 'name' => 'str', 'position' => 'int', 'is_locked' => 'bool', 'created_at' => 'dt', 'updated_at' => 'dt'],
         'pipeline_responsibles' => ['id' => 'int', 'pipeline_id' => 'int', 'responsible_id' => 'int', 'assigned_by' => 'int', 'created_at' => 'dt', 'updated_at' => 'dt'],
         'setu_lead_shares' => ['id' => 'int', 'admin_id' => 'int', 'lead_id' => 'int', 'user_id' => 'int', 'created_at' => 'dt', 'updated_at' => 'dt'],
-        'sms_templates' => ['id' => 'int', 'admin_id' => 'int', 'name' => 'str', 'provider' => 'str', 'template_id' => 'str', 'message' => 'str', 'created_at' => 'dt', 'updated_at' => 'dt'],
+        'setusms_templates' => ['id' => 'int', 'admin_id' => 'int', 'name' => 'str', 'message' => 'str', 'created_at' => 'dt', 'updated_at' => 'dt'],
+        'sms_templates' => ['id' => 'int', 'admin_id' => 'int', 'name' => 'str', 'provider' => 'str', 'template_id' => 'str', 'message' => 'str', 'created_at' => 'dt', 'updated_at' => 'dt'],   // hand-over only (LEGACY)
         'setu_settings' => ['id' => 'int', 'admin_id' => 'int', 'key' => 'str', 'value' => 'str', 'updated_at' => 'dt'],
         'leads' => ['id' => 'int', 'contact_id' => 'int', 'source_id' => 'int', 'title' => 'str', 'assigned_to' => 'int', 'pipeline_id' => 'int', 'stage_id' => 'int', 'status' => 'str', 'value' => 'dec',
             'priority' => 'str', 'created_at' => 'dt', 'updated_at' => 'dt', 'admin_id' => 'int', 'deleted_at' => 'dt'],
