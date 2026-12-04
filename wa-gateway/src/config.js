@@ -28,7 +28,6 @@ export const config = {
   mediaTimeoutMs: int('MEDIA_TIMEOUT_SECONDS', 60) * 1000,
   // A session whose incoming-event handler has been busy this long is stuck: the watchdog reconnects it.
   stuckHandlerMs: int('STUCK_HANDLER_SECONDS', 180) * 1000,
-  mediaRetentionDays: int('MEDIA_RETENTION_DAYS', 7),
   restoreStaggerMs: int('RESTORE_STAGGER_SECONDS', 3) * 1000,
   maxRssMb: int('MAX_RSS_MB', 900),
   logLevel: process.env.LOG_LEVEL || 'info',

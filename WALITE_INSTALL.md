@@ -53,7 +53,7 @@ nano .env          # fill in the values below
 | `WEBHOOK_SECRET` | A different long random string. The **same** value goes in SetuCRM as `WALITE_WEBHOOK_SECRET`. |
 | `CRM_WEBHOOK_URL` | `https://setucrm.com/walite/webhook` |
 | `HOST` / `PORT` | Keep `127.0.0.1` / `3100` if SetuCRM is on the same server. If they are on different servers, see step 2b. |
-| `DATA_DIR` | Where logins and media are stored. **Back this folder up.** Losing it means everyone re-scans the QR. |
+| `DATA_DIR` | Where logins and media are stored. **Back this folder up.** Losing it means everyone re-scans the QR, **and** every photo, voice note and document received or sent in chats is gone: the CRM keeps no copy of them, it reads them from `DATA_DIR/media`. Nothing in that folder is deleted automatically. |
 
 Start it and keep it running:
 
@@ -191,7 +191,7 @@ Employees only see accounts assigned to them. Admins (from `WALITE_ADMIN_USER_ID
 | Photo/video shows "(open on phone)" | Media in imported history isn't downloaded (WhatsApp expires it). Live media is downloaded up to `MAX_MEDIA_MB`. |
 | Group chats missing | By design: only one-to-one chats are synced. |
 
-**Data and privacy.** Messages are stored in `walite_messages` and media in `storage/app/walite/...` (private, served only to logged-in users). Deleting an account in the admin page also deletes its chat history and media from SetuCRM.
+**Data and privacy.** Messages are stored in `walite_messages`. A file a customer sends (photo, voice note, document) is stored **only on the gateway**, in `DATA_DIR/media/<number>/`; `walite_messages.media_path` holds a reference (`gateway:/media/...`) and the CRM streams the file from the gateway when someone opens it (private, only for logged-in users of that company). If the gateway is stopped, chats and text still work, but files cannot be opened until it is back. A file you send from the chat is kept the same way (only on the gateway, named after its content, so the same file sent to many customers is one file). Template, broadcast and Salesbot attachments are files the CRM owns: they stay in `storage/app/walite/...` as the only copy, and sent messages point at them. Files received or sent before this change also stay in `storage/app/walite/...`. Removing a number keeps its chat history and files; **Delete number and its chat history** (purge) also deletes its files from the gateway and from `storage/app/walite`.
 
 **Updating the gateway.** WhatsApp changes its protocol from time to time. If connections start failing for everyone: `cd wa-gateway && npm update baileys && pm2 restart setucrm-wa-gateway`.
 

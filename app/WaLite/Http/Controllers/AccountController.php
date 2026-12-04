@@ -7,6 +7,7 @@ use App\WaLite\Models\WaLiteMessage;
 use App\WaLite\Services\Access;
 use App\WaLite\Services\CrmBridge;
 use App\WaLite\Services\GatewayClient;
+use App\WaLite\Services\GatewayMedia;
 use App\WaLite\Services\LeadSettings;
 use Illuminate\Http\Request;
 use Illuminate\Routing\Controller;
@@ -145,8 +146,16 @@ class AccountController extends Controller
         }
 
         $disk = Storage::disk(config('walite.media_disk', 'local'));
+        // Files on the CRM disk (older messages, files we sent). Received files are references to the gateway.
         WaLiteMessage::where('account_id', $account->id)->whereNotNull('media_path')->pluck('media_path')
+            ->reject(fn ($p) => GatewayMedia::isRef($p))
             ->each(function ($p) use ($disk) { $disk->delete($p); });
+        // Received files exist only on the gateway: delete that number's folder there too.
+        try {
+            $gateway->deleteMedia($account);
+        } catch (\Throwable $e) {
+            \Illuminate\Support\Facades\Log::warning('[WaLite] could not delete the gateway media of account '.$account->id.': '.$e->getMessage());
+        }
         WaLiteMessage::where('account_id', $account->id)->delete();
         $account->chats()->delete();
         $account->forceDelete();
