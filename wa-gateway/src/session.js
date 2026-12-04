@@ -1,6 +1,6 @@
 import path from 'node:path';
 import QRCode from 'qrcode';
-import makeWASocket, { Browsers, DisconnectReason, makeCacheableSignalKeyStore } from 'baileys';
+import makeWASocket, { Browsers, DisconnectReason, isJidStatusBroadcast, makeCacheableSignalKeyStore } from 'baileys';
 import { useSafeAuthState, wipeAuth, hasSavedLogin } from './auth-state.js';
 import { TtlCache } from './cache.js';
 import { config, sessionsDir } from './config.js';
@@ -134,7 +134,11 @@ export class Session {
         defaultQueryTimeoutMs: 60_000,
         generateHighQualityLinkPreview: false,
         msgRetryCounterCache: this.retryCache,
-        shouldIgnoreJid: (jid) => !isSupportedChat(jid),
+        // Status posts (status@broadcast) must NOT be ignored here: an ignored message is answered with a NACK, and
+        // WhatsApp rejects a NACK for a Status with "stream errored out (ack)". The number then disconnects (code 500)
+        // and the same Status comes back after the reconnect, in a loop (about every 50 min per number). Accepting it
+        // sends a normal delivery ack; normalize() then drops it, so Status posts still never reach the CRM.
+        shouldIgnoreJid: (jid) => !isSupportedChat(jid) && !isJidStatusBroadcast(jid),
         getMessage: async (key) => this.sentCache.get(key.id),
       });
       this.sock = sock;
