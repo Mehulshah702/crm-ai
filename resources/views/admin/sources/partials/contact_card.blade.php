@@ -13,6 +13,6 @@
     @endif
     <div class="contact-meta">
         <i class="fi fi-rr-calendar"></i>
-        {{ $contact->created_at->format('d M, h:i A') }}
+        {{ ($contact->datasource_received_at ?? $contact->created_at)->format('d M, h:i A') }}
     </div>
 </div>

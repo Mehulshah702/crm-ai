@@ -87,6 +87,8 @@ class DataSourceController extends Controller
         $dsStages = $activeDsPipeline->stages;
         $dsStageIds = $dsStages->pluck('id')->toArray();
 
+        // Columns are newest arrival first: a repeat webhook / sheet row for a
+        // waiting contact bumps datasource_received_at (DataSourceIntake).
         // The board shows only the first page of each column; the rest loads
         // on demand (boardColumn). Column totals come from one grouped COUNT.
         // The list view is not rendered here at all — it pages server-side
@@ -104,7 +106,7 @@ class DataSourceController extends Controller
                 ? collect()
                 : $this->contactQuery($adminId, [$stageId])
                     ->with('source', 'phones')
-                    ->latest()
+                    ->orderByDesc('contacts.datasource_received_at')->orderByDesc('contacts.id')
                     ->limit(self::BOARD_PAGE_SIZE)
                     ->get();
         }
@@ -165,7 +167,7 @@ class DataSourceController extends Controller
         $total = (clone $query)->count();
 
         $contacts = $query->with('source', 'phones')
-            ->latest()
+            ->orderByDesc('contacts.datasource_received_at')->orderByDesc('contacts.id')
             ->skip(($page - 1) * self::BOARD_PAGE_SIZE)
             ->take(self::BOARD_PAGE_SIZE)
             ->get();

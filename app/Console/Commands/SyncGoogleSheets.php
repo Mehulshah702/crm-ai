@@ -178,6 +178,7 @@ class SyncGoogleSheets extends Command
 
         $adminId = $stage->pipeline->admin_id ?? \App\Models\User::role('Admin')->first()?->id;
         $importedCount = 0;
+        $refreshedCount = 0;
 
         foreach ($rows as $index => $row) {
             // Progress is saved row by row, so stopping here loses nothing.
@@ -223,6 +224,18 @@ class SyncGoogleSheets extends Command
             if (filter_var($name, FILTER_VALIDATE_EMAIL) && empty($email)) {
                 $email = $name;
                 $name = explode('@', $name)[0];
+            }
+
+            // Already waiting in this stage (same mobile number / email, not a
+            // lead yet)? Bring that card back to the top instead of creating a
+            // second "… duplicate" contact.
+            if ($adminId && ($waiting = \App\Services\DataSourceIntake::findWaitingInStage($stage, (int) $adminId, $email, $phone))) {
+                DB::transaction(function () use ($waiting, $mappedData, $email, $phone, $stage, $startRow, $index) {
+                    \App\Services\DataSourceIntake::refresh($waiting, $mappedData, $email, $phone);
+                    $stage->update(['last_processed_row' => $startRow + $index]);
+                });
+                $refreshedCount++;
+                continue;
             }
 
             // Duplicate Detection
@@ -290,6 +303,6 @@ class SyncGoogleSheets extends Command
             $importedCount++;
         }
 
-        $this->info("Imported {$importedCount} new contacts for {$stage->name}.");
+        $this->info("Imported {$importedCount} new contacts for {$stage->name}; moved {$refreshedCount} already waiting there to the top.");
     }
 }
