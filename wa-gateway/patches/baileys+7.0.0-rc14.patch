@@ -1,0 +1,19 @@
+diff --git a/node_modules/baileys/lib/Socket/messages-recv.js b/node_modules/baileys/lib/Socket/messages-recv.js
+index f2003ac..9b18615 100644
+--- a/node_modules/baileys/lib/Socket/messages-recv.js
++++ b/node_modules/baileys/lib/Socket/messages-recv.js
+@@ -359,6 +359,14 @@ export const makeMessagesRecvSocket = (config) => {
+         }
+     };
+     const sendMessageAck = async (node, errorCode) => {
++        // SetuCRM patch: never NACK a WhatsApp Status (status@broadcast) message.
++        // An error ack makes WhatsApp redeliver the same Status and, after ~50 min,
++        // close the socket with "Stream Errored (ack)". A plain ack = "received",
++        // never "read". See wa-gateway/patches/README.md.
++        if (errorCode !== undefined && node.tag === 'message' && node.attrs?.from === 'status@broadcast') {
++            logger.debug({ id: node.attrs.id, errorCode }, 'setucrm: status message acked without error code');
++            errorCode = undefined;
++        }
+         const stanza = buildAckStanza(node, errorCode, authState.creds.me.id);
+         logger.debug({ recv: { tag: node.tag, attrs: node.attrs }, sent: stanza.attrs }, 'sent ack');
+         await sendNode(stanza);
