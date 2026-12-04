@@ -104,6 +104,50 @@ class WebhookController extends Controller
                 $name = explode('@', $name)[0];
             }
 
+            // Handle meta_detail: extract a JSON field from the payload if configured
+            $metaDetail = null;
+            if (!empty($stage->meta_detail_key)) {
+                $rawMeta = $request->input($stage->meta_detail_key);
+                if ($rawMeta !== null) {
+                    if (is_array($rawMeta)) {
+                        $metaDetail = $rawMeta;
+                    } elseif (is_string($rawMeta)) {
+                        $decoded = json_decode($rawMeta, true);
+                        $metaDetail = (json_last_error() === JSON_ERROR_NONE && is_array($decoded))
+                            ? $decoded
+                            : ['value' => $rawMeta];
+                    }
+                }
+            }
+
+            // Already waiting in this stage (same mobile number / email, not a
+            // lead yet)? Bring that card back to the top instead of creating a
+            // second "… duplicate" contact.
+            if ($waiting = \App\Services\DataSourceIntake::findWaitingInStage($stage, (int) $adminId, $email, $phone)) {
+                \App\Services\DataSourceIntake::refresh($waiting, $mappedData, $email, $phone, $metaDetail);
+
+                return response()->json([
+                    'success'    => true,
+                    'message'    => 'Contact already in this stage; moved to the top',
+                    'contact_id' => $waiting->id,
+                    'existing'   => true,
+                    'lead_id'    => null,
+                ], 200);
+            }
+
+            // Already a lead in a sales pipeline? The submission goes on that
+            // lead's timeline instead of a "… duplicate" Data Source card.
+            if ($existingLead = \App\Services\DataSourceIntake::findPipelineLead((int) $adminId, $email, $phone)) {
+                \App\Services\DataSourceIntake::logOnLead($existingLead, $stage, 'Webhook', $name, $email, $phone, $mappedData, $metaDetail);
+
+                return response()->json([
+                    'success'       => true,
+                    'message'       => 'Already a lead; added to its timeline',
+                    'lead_id'       => $existingLead->id,
+                    'existing_lead' => true,
+                ], 200);
+            }
+
             // Duplicate Detection
             $isDuplicate = false;
             if ($email) {
@@ -131,20 +175,8 @@ class WebhookController extends Controller
 
             $data['name'] = $name;
             $data = array_merge($data, $mappedData);
-
-            // Handle meta_detail: extract a JSON field from the payload if configured
-            if (!empty($stage->meta_detail_key)) {
-                $rawMeta = $request->input($stage->meta_detail_key);
-                if ($rawMeta !== null) {
-                    if (is_array($rawMeta)) {
-                        $data['meta_detail'] = $rawMeta;
-                    } elseif (is_string($rawMeta)) {
-                        $decoded = json_decode($rawMeta, true);
-                        $data['meta_detail'] = (json_last_error() === JSON_ERROR_NONE && is_array($decoded))
-                            ? $decoded
-                            : ['value' => $rawMeta];
-                    }
-                }
+            if ($metaDetail !== null) {
+                $data['meta_detail'] = $metaDetail;
             }
 
             $contact = Contact::create($data);

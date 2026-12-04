@@ -82,9 +82,41 @@ class DataSourceConnectedStageTest extends TestCase
         $this->dsStage->update(['target_pipeline_id' => $this->pipeline->id, 'target_stage_id' => $this->stage->id]);
 
         $this->hook(['full_name' => 'Meena', 'phone' => '9000000001'])->assertCreated();
-        $this->hook(['full_name' => 'Meena again', 'phone' => '9000000001'])->assertCreated();
+        $this->hook(['full_name' => 'Meena again', 'phone' => '9000000001'])->assertOk()->assertJson(['existing_lead' => true]);
 
         $this->assertSame(1, Lead::where('admin_id', $this->admin->id)->count());
+        $this->assertSame(0, Contact::where('name', 'like', '%duplicate%')->count());
+    }
+
+    public function test_a_number_already_a_pipeline_lead_goes_on_its_timeline_not_a_duplicate_card(): void
+    {
+        $this->dsStage->update(['target_pipeline_id' => $this->pipeline->id, 'target_stage_id' => $this->stage->id]);
+        $this->hook(['full_name' => 'Asha', 'phone' => '9876543210'])->assertCreated();
+        $lead = Lead::firstOrFail();
+
+        // Stage no longer connected; the number comes in again in another format.
+        $this->dsStage->update(['target_pipeline_id' => null, 'target_stage_id' => null]);
+        $this->hook(['full_name' => 'Asha', 'phone' => '+91 98765 43210'])
+            ->assertOk()->assertJson(['existing_lead' => true, 'lead_id' => $lead->id]);
+
+        $this->assertSame(1, Contact::count());
+        $this->assertTrue(\App\Models\LeadHistory::where('lead_id', $lead->id)->where('action', 'datasource_submission')->exists());
+        $this->assertNotNull($lead->fresh()->last_activity_at);
+    }
+
+    public function test_a_contact_waiting_in_the_stage_moves_to_the_top_instead_of_a_duplicate(): void
+    {
+        $this->hook(['full_name' => 'Ravi', 'phone' => '9123456780'])->assertCreated();
+        $first = Contact::firstOrFail();
+        $first->forceFill(['datasource_received_at' => now()->subDay()])->save();
+        $this->hook(['full_name' => 'Other', 'phone' => '9000000009'])->assertCreated();
+
+        $this->hook(['full_name' => 'Ravi', 'phone' => '9123456780', 'city' => 'Pune'])
+            ->assertOk()->assertJson(['existing' => true, 'contact_id' => $first->id]);
+
+        $this->assertSame(2, Contact::count());
+        $this->assertTrue($first->fresh()->datasource_received_at->gt(Contact::where('name', 'Other')->first()->datasource_received_at));
+        $this->assertSame('Pune', $first->fresh()->city);
     }
 
     public function test_a_deleted_target_stage_is_ignored(): void

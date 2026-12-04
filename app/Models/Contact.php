@@ -29,6 +29,7 @@ class Contact extends Model
         'destination',
         'meta_detail',
         'datasource_stage_id',
+        'datasource_received_at',
         'admin_id',
         'import_batch_id',
         'created_by',
@@ -36,7 +37,19 @@ class Contact extends Model
 
     protected $casts = [
         'meta_detail' => 'array',
+        'datasource_received_at' => 'datetime',
     ];
+
+    protected static function booted(): void
+    {
+        // Every new contact starts with its Data Source arrival time; a repeat
+        // webhook / sheet submission bumps it (DataSourceIntake).
+        static::creating(function (Contact $contact) {
+            if (empty($contact->datasource_received_at)) {
+                $contact->datasource_received_at = $contact->created_at ?? now();
+            }
+        });
+    }
 
     public function datasourceStage()
     {

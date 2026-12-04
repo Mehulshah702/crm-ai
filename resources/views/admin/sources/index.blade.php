@@ -214,6 +214,36 @@
         font-size: 0.7rem;
     }
 
+    /* "Load more" at the foot of a board column. */
+    .kanban-col-more {
+        flex: 0 0 auto;
+        padding: 0.1rem 0 0.2rem;
+        text-align: center;
+    }
+
+    .kanban-load-more-btn {
+        width: 100%;
+        font-size: 0.72rem;
+        font-weight: 600;
+        color: var(--bs-primary);
+        background: rgba(var(--bs-primary-rgb), 0.08);
+        border: 1px solid rgba(var(--bs-primary-rgb), 0.3);
+        border-radius: 8px;
+        padding: 5px 10px;
+        cursor: pointer;
+        transition: background 0.12s, border-color 0.12s;
+    }
+
+    .kanban-load-more-btn:hover:not(:disabled) {
+        background: rgba(var(--bs-primary-rgb), 0.16);
+        border-color: var(--bs-primary);
+    }
+
+    .kanban-load-more-btn:disabled {
+        opacity: 0.55;
+        cursor: default;
+    }
+
     .kanban-col-body {
         flex: 1;
         padding: 0.4rem;
@@ -825,34 +855,21 @@
                                         data-stage-name="{{ $stage->name }}">
                                     <i class="fi fi-rr-link"></i>
                                 </button>
-                                <span class="badge rounded-pill bg-light text-dark border" style="font-size: 0.65rem;">
-                                    {{ isset($unconvertedContacts[$stage->id]) ? $unconvertedContacts[$stage->id]->count() : 0 }}
+                                <span class="badge rounded-pill bg-light text-dark border ds-count-badge" data-stage-id="{{ $stage->id }}" style="font-size: 0.65rem;">
+                                    {{ $stageCounts[$stage->id] ?? 0 }}
                                 </span>
                             </div>
                         </div>
                         <div class="kanban-col-body" data-stage-id="{{ $stage->id }}">
-                            @if(isset($unconvertedContacts[$stage->id]))
-                                @foreach($unconvertedContacts[$stage->id] as $contact)
-                                    <div class="contact-card shadow-sm" data-contact-id="{{ $contact->id }}">
-                                        <div class="d-flex justify-content-between align-items-start">
-                                            <span class="contact-name">{{ $contact->name == "Unknown" ? ($contact->phones->first()?->phone ?? 'Unknown') : $contact->name }}</span>
-                                            <button class="btn btn-xs btn-light border-0 p-0 convert-to-lead-btn"
-                                                    title="Convert to Lead"
-                                                    data-id="{{ $contact->id }}"
-                                                    data-name="{{ $contact->name }}">
-                                                <i class="fi fi-rr-plus-small text-primary fs-5"></i>
-                                            </button>
-                                        </div>
-                                        @if($contact->source)
-                                            <span class="contact-source-badge">{{ $contact->source->name }}</span>
-                                        @endif
-                                        <div class="contact-meta">
-                                            <i class="fi fi-rr-calendar"></i>
-                                            {{ $contact->created_at->format('d M, h:i A') }}
-                                        </div>
-                                    </div>
-                                @endforeach
-                            @endif
+                            @foreach($stageContacts[$stage->id] ?? [] as $contact)
+                                @include('admin.sources.partials.contact_card', ['contact' => $contact])
+                            @endforeach
+                            {{-- Last child of the column, so it is reached by scrolling past
+                                 the loaded cards. Sortable drags only .contact-card. --}}
+                            <div class="kanban-col-more" data-stage-id="{{ $stage->id }}"
+                                @if(($stageCounts[$stage->id] ?? 0) <= $boardPageSize) style="display:none;" @endif>
+                                <button type="button" class="kanban-load-more-btn" data-stage-id="{{ $stage->id }}">Load more</button>
+                            </div>
                         </div>
                     </div>
                 </div>
@@ -960,7 +977,7 @@
                             <option value="20">20</option>
                             <option value="50">50</option>
                             <option value="100">100</option>
-                            <option value="-1">All</option>
+                            <option value="200">200</option>
                         </select>
                     </div>
                     <span class="pl-filter-count" id="dsFilterResultCount"></span>
@@ -986,58 +1003,7 @@
                         <th style="text-align:right; padding-right:1.2rem;">Action</th>
                     </tr>
                 </thead>
-                <tbody id="srcTableBody">
-                    @php
-                        $allUnconverted = collect($unconvertedContacts)->flatten();
-                    @endphp
-                    @foreach ($allUnconverted as $index => $contact)
-                        <tr class="src-row" data-name="{{ strtolower($contact->name) }}" data-id="{{ $contact->id }}"
-                            data-f-source="{{ $contact->source_id }}"
-                            data-f-contacttype="{{ $contact->contact_type_id }}"
-                            data-f-country="{{ strtolower(trim((string) $contact->country)) }}"
-                            data-f-state="{{ strtolower(trim((string) $contact->state)) }}"
-                            data-f-city="{{ strtolower(trim((string) $contact->city)) }}"
-                            data-f-taluka="{{ strtolower(trim((string) $contact->taluka)) }}"
-                            data-f-district="{{ strtolower(trim((string) $contact->district)) }}"
-                            data-f-zip="{{ strtolower(trim((string) $contact->zip_code)) }}"
-                            data-f-transport="{{ $contact->transport_id }}"
-                            data-f-destination="{{ strtolower(trim((string) $contact->destination)) }}"
-                            data-f-branding="{{ $contact->brandings->pluck('id')->implode(',') }}">
-                            <td style="padding-left:1rem;">
-                                <input type="checkbox" class="src-checkbox src-row-check" value="{{ $contact->id }}">
-                            </td>
-                            <td>{{ $index + 1 }}</td>
-                            <td><span class="src-name-cell">{{ $contact->name }}</span></td>
-                            <td>
-                                @if($contact->source)
-                                    <span class="badge bg-light text-dark border">{{ $contact->source->name }}</span>
-                                @else
-                                    -
-                                @endif
-                            </td>
-                            <td>{{ $contact->datasourceStage->name ?? '-' }}</td>
-                            <td class="src-date-cell">{{ $contact->created_at ? $contact->created_at->format('d M Y, h:i A') : '-' }}</td>
-                            <td>
-                                <div class="d-flex align-items-center justify-content-end gap-2" style="padding-right:0.3rem;">
-                                    <a href="{{ route('admin.contact.edit', $contact->id) }}"
-                                        class="btn btn-white btn-sm btn-shadow btn-icon waves-effect"
-                                        title="Edit Contact">
-                                        <i class="fi fi-rr-pencil"></i>
-                                    </a>
-                                    <form action="{{ route('admin.contact.destroy', $contact->id) }}" method="POST" class="d-inline delete-form">
-                                        @csrf
-                                        @method('DELETE')
-                                        <button type="submit"
-                                            class="btn btn-white btn-sm btn-shadow btn-icon waves-effect text-danger"
-                                            title="Delete Contact">
-                                            <i class="fi fi-rr-trash"></i>
-                                        </button>
-                                    </form>
-                                </div>
-                            </td>
-                        </tr>
-                    @endforeach
-                </tbody>
+                <tbody id="srcTableBody"></tbody>
             </table>
         </div>
     </div>
@@ -1766,22 +1732,52 @@ meta_detail: {"zip_code": "400001", "campaign": "summer_sale"}</pre>
         $btnL.addClass('active');
         $btnB.removeClass('active');
         localStorage.setItem('srcView', 'list');
+        if (!listLoaded) reloadList();
         // Init the location select2 now that the panel is visible (select2 renders
         // broken when initialised on a hidden element).
         if (window.__dsInitLocationCascade) window.__dsInitLocationCascade();
     }
 
+    /* ── List view: server-side DataTable ─────────────────────────────
+       Only one page of rows is ever in the browser; search, filters, sort and
+       paging all run on the server (admin.datasource.list). Nothing is fetched
+       until the list view is first shown. ------------------------------- */
+    var DS_PIPELINE_ID = {{ (int) $activeDsPipeline->id }};
+    var listLoaded = false;
+    var dsActiveFilters = {};
+
+    function dsQueryParams() {
+        return $.extend({
+            ds_pipeline_id: DS_PIPELINE_ID,
+            q: ($('#srcSearchInput').val() || '').trim()
+        }, dsActiveFilters);
+    }
+
     var srcTable = $('#srcDataTable').DataTable({
         dom: 'rtip',
+        serverSide: true,
+        processing: true,
+        searching: false,          // the page's own search box drives ajax.data
+        deferLoading: 0,           // loaded the first time the list is shown
         pageLength: 20,
         lengthChange: true,
-        lengthMenu: [[20, 50, 100, -1], [20, 50, 100, 'All']],
         order: [[5, 'desc']],
-        columnDefs: [
-            { orderable: false, targets: [0, 6] },
-            { searchable: false, targets: [0, 1, 6] }
+        ajax: {
+            url: '{{ route('admin.datasource.list') }}',
+            data: function (d) { return $.extend(d, dsQueryParams()); }
+        },
+        columns: [
+            { data: 'check', orderable: false, createdCell: function (td) { td.style.paddingLeft = '1rem'; } },
+            { data: 'index', orderable: false },
+            { data: 'name' },
+            { data: 'source' },
+            { data: 'stage' },
+            { data: 'created' },
+            { data: 'actions', orderable: false }
         ],
         language: {
+            processing: '<span class="spinner-border spinner-border-sm text-primary"></span> Loading…',
+            emptyTable: 'No contacts found',
             paginate: {
                 previous: '<i class="fi fi-rr-arrow-small-left"></i>',
                 next: '<i class="fi fi-rr-arrow-small-right"></i>'
@@ -1789,18 +1785,23 @@ meta_detail: {"zip_code": "400001", "campaign": "summer_sale"}</pre>
         }
     });
 
+    function reloadList() {
+        listLoaded = true;
+        srcTable.ajax.reload(null, true);
+    }
+
+    var dsSearchTimer;
     $('#srcSearchInput').on('input', function () {
-        // Drop the selection: the header checkbox selects the whole filtered set,
-        // so a stale selection could act on rows the user can no longer see.
         clearSrcSelection();
-        srcTable.search($(this).val()).draw();
+        clearTimeout(dsSearchTimer);
+        dsSearchTimer = setTimeout(reloadList, 350);
     });
 
-    // Custom "Show X entries" control (dom: 'rtip' hides DataTables' own length
-    // menu, so this select drives srcTable.page.len() directly).
+    // Custom "Show X entries" control (dom: 'rtip' hides DataTables' own length menu).
     $('#srcPageLength').on('change', function () {
         clearSrcSelection();
-        srcTable.page.len(parseInt(this.value, 10)).draw();
+        srcTable.page.len(parseInt(this.value, 10));
+        reloadList();
     });
 
     /* ── List View: "Refine Audience" filters ───────────────────────
@@ -1809,19 +1810,15 @@ meta_detail: {"zip_code": "400001", "campaign": "summer_sale"}</pre>
        active filter. Library-backed City/State/Country are exact matches; the
        free-text Taluka/District/Zip/Destination inputs match by substring. ----- */
     (function initDsRefineFilters() {
-        if (!$('#dsFilterPanel').length || typeof srcTable === 'undefined' || !srcTable) return;
-
-        var TEXT_KEYS     = { country: 1, state: 1, city: 1 };
-        var CONTAINS_KEYS = { taluka: 1, district: 1, zip: 1, destination: 1 };
-        var activeFilters = {};
+        if (!$('#dsFilterPanel').length) return;
 
         function rebuildActive() {
-            activeFilters = {};
+            dsActiveFilters = {};
             var n = 0;
             $('.pl-filter').each(function () {
                 var key = $(this).attr('data-filter-key');
                 var val = ($(this).val() || '').toString().trim();
-                if (val !== '') { activeFilters[key] = val; n++; }
+                if (key && val !== '') { dsActiveFilters[key] = val; n++; }
             });
             var $badge = $('#dsFilterBadge');
             if (n > 0) { $badge.text(n).show(); } else { $badge.hide(); }
@@ -1829,40 +1826,18 @@ meta_detail: {"zip_code": "400001", "campaign": "summer_sale"}</pre>
 
         function updateResultCount() {
             var $c = $('#dsFilterResultCount');
-            if ($.isEmptyObject(activeFilters)) { $c.text(''); return; }
-            var shown = srcTable.rows({ search: 'applied' }).count();
-            var total = srcTable.rows().count();
-            $c.text(shown + ' of ' + total + ' contacts');
+            if ($.isEmptyObject(dsActiveFilters)) { $c.text(''); return; }
+            var info = srcTable.page.info();
+            $c.text(info.recordsDisplay + ' of ' + info.recordsTotal + ' contacts');
         }
+        srcTable.on('xhr.dt', function () { setTimeout(updateResultCount, 0); });
 
-        $.fn.dataTable.ext.search.push(function (settings, data, dataIndex) {
-            if (settings.nTable.id !== 'srcDataTable') return true;
-            if ($.isEmptyObject(activeFilters)) return true;
-            var node = srcTable.row(dataIndex).node();
-            if (!node) return true;
-            var $r = $(node);
-            for (var key in activeFilters) {
-                var want = activeFilters[key];
-                var have = ($r.attr('data-f-' + key) || '').toString();
-                if (key === 'branding') {
-                    if (have.split(',').indexOf(want) === -1) return false;
-                } else if (CONTAINS_KEYS[key]) {
-                    if (have.toLowerCase().indexOf(want.toLowerCase()) === -1) return false;
-                } else if (TEXT_KEYS[key]) {
-                    if (have.toLowerCase() !== want.toLowerCase()) return false;
-                } else {
-                    if (have !== want) return false;
-                }
-            }
-            return true;
-        });
-
-        // Any filter change resets the selection — the header checkbox selects the
-        // whole filtered set, so keeping ticks across a filter change would let a
-        // bulk action hit rows that are no longer on screen.
+        // Any filter change resets the selection, so a bulk action can't hit
+        // rows that are no longer on screen.
         function applyFilters() {
             clearSrcSelection();
-            rebuildActive(); srcTable.draw(); updateResultCount();
+            rebuildActive();
+            reloadList();
         }
 
         $('.pl-filter').on('change', applyFilters);
@@ -1870,7 +1845,7 @@ meta_detail: {"zip_code": "400001", "campaign": "summer_sale"}</pre>
         var dsInputTimer;
         $('input.pl-filter').on('input', function () {
             clearTimeout(dsInputTimer);
-            dsInputTimer = setTimeout(applyFilters, 250);
+            dsInputTimer = setTimeout(applyFilters, 350);
         });
 
         $('#dsClearFilters').on('click', function () {
@@ -1882,21 +1857,19 @@ meta_detail: {"zip_code": "400001", "campaign": "summer_sale"}</pre>
             $('#dsFilterPanel').toggleClass('is-collapsed');
         });
 
-        /* Export to Excel (CSV) what is on screen: the list view's filtered and
-           searched rows, or — on the board, which ignores those filters — every
-           contact in the pipeline. Used by the filter panel's button and the
-           header menu's Export. */
+        /* Export to Excel (CSV) what is on screen: the list view's searched and
+           filtered result set (every page, rebuilt on the server), or — on the
+           board, which ignores those filters — every contact in the pipeline. */
         function exportDsContacts() {
             var listActive = $('#srcListView').hasClass('is-active');
-            var ids = [];
-            srcTable.rows(listActive ? { search: 'applied' } : {}).nodes().to$().each(function () {
-                var id = $(this).attr('data-id');
-                if (id) ids.push(id);
-            });
-            if (!ids.length) { alert('No contacts to export.'); return; }
+            var params = listActive ? dsQueryParams() : { ds_pipeline_id: DS_PIPELINE_ID, scope: 'board' };
             var $form = $('<form>', { method: 'POST', action: '{{ route('admin.datasource.export') }}' });
             $form.append($('<input>', { type: 'hidden', name: '_token', value: '{{ csrf_token() }}' }));
-            $form.append($('<input>', { type: 'hidden', name: 'ids', value: ids.join(',') }));
+            $.each(params, function (k, v) {
+                if (v !== '' && v !== null && v !== undefined) {
+                    $form.append($('<input>', { type: 'hidden', name: k, value: v }));
+                }
+            });
             $('body').append($form);
             $form.trigger('submit');
             $form.remove();
@@ -2169,12 +2142,57 @@ meta_detail: {"zip_code": "400001", "campaign": "summer_sale"}</pre>
     $btnB.on('click', showBoard);
     $btnL.on('click', showList);
 
+    /* ── Kanban paging ───────────────────────────────────────────────
+       Each column renders its first page server-side; "Load more" appends the
+       next page from admin.datasource.board. Column counts are the server's
+       totals, kept in step locally as cards are dragged or deleted. ---- */
+    var dsBoardPages = {};
+
+    function bumpStageCount(stageId, delta) {
+        var $b = $('.ds-count-badge[data-stage-id="' + stageId + '"]');
+        if (!$b.length) return;
+        var n = Math.max(0, (parseInt($b.text(), 10) || 0) + delta);
+        $b.text(n);
+    }
+
+    function keepLoadMoreLast() {
+        $('.kanban-col-body').each(function () {
+            var $more = $(this).children('.kanban-col-more');
+            if ($more.length && !$more.is(':last-child')) $(this).append($more);
+        });
+    }
+
+    $(document).on('click', '.kanban-load-more-btn', function () {
+        var $btn = $(this);
+        var stageId = $btn.data('stage-id');
+        var page = (dsBoardPages[stageId] || 1) + 1;
+        var $body = $('.kanban-col-body[data-stage-id="' + stageId + '"]');
+        $btn.prop('disabled', true).text('Loading…');
+
+        $.get('{{ route('admin.datasource.board') }}', { ds_pipeline_id: DS_PIPELINE_ID, stage_id: stageId, page: page })
+            .done(function (res) {
+                if (!res || !res.success) return;
+                // A card dragged in from another column may already be shown.
+                var $cards = $('<div>').html(res.html).children('.contact-card').filter(function () {
+                    return !$('.contact-card[data-contact-id="' + $(this).data('contact-id') + '"]').length;
+                });
+                $body.children('.kanban-col-more').before($cards);
+                dsBoardPages[stageId] = page;
+                $('.ds-count-badge[data-stage-id="' + stageId + '"]').text(res.total);
+                $body.children('.kanban-col-more').toggle(!!res.has_more);
+            })
+            .always(function () {
+                $btn.prop('disabled', false).text('Load more');
+            });
+    });
+
     /* ── Kanban Drag & Drop ── */
     var $deleteZone = $('#kanbanDeleteZone');
 
     $('.kanban-col-body').each(function () {
         new Sortable(this, {
             group: 'contacts',
+            draggable: '.contact-card',
             animation: 150,
             ghostClass: 'bg-light',
             onStart: function() {
@@ -2192,11 +2210,17 @@ meta_detail: {"zip_code": "400001", "campaign": "summer_sale"}</pre>
 
                 var contactId = $(evt.item).data('contact-id');
                 var stageId   = $(evt.to).data('stage-id');
+                var fromStage = $(evt.from).data('stage-id');
 
+                keepLoadMoreLast();
                 if ($(evt.to).attr('id') === 'kanbanDeleteZone') {
                     return;
                 }
                 if (!contactId || !stageId) return;
+                if (evt.from === evt.to) return;   // reordered within a column: nothing to save
+
+                bumpStageCount(fromStage, -1);
+                bumpStageCount(stageId, 1);
 
                 $.ajax({
                     url: '{{ url("datasource/contacts") }}/' + contactId + '/move',
@@ -2218,6 +2242,7 @@ meta_detail: {"zip_code": "400001", "campaign": "summer_sale"}</pre>
             group: 'contacts',
             onAdd: function (evt) {
                 var contactId = $(evt.item).data('contact-id');
+                var fromStage = $(evt.from).data('stage-id');
                 if (!contactId) return;
 
                 Swal.fire({
@@ -2247,6 +2272,7 @@ meta_detail: {"zip_code": "400001", "campaign": "summer_sale"}</pre>
                             success: function(res) {
                                 if (res.success) {
                                     $(evt.item).remove();
+                                    bumpStageCount(fromStage, -1);
 
                                     Swal.fire({
                                         title: 'Deleted!',
