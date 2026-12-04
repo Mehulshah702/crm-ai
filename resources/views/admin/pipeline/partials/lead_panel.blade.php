@@ -5515,6 +5515,9 @@
             /* Something the shopper did on the website that did not move the
                lead — a further product, a second cart add. */
             'website_activity': 'badge-chat',
+            /* The same person came in again through a Data Source webhook /
+               Google Sheet; logged here instead of a duplicate card. */
+            'datasource_submission': 'badge-chat',
         };
 
         function formatLogTime(fullDate) {
@@ -5798,6 +5801,9 @@
                     '<span class="activity-badge ' + badgeClass + '">' + escapeHtml(log.description) + '</span>';
             } else if (log.action === 'reassigned' || log.action === 'reassigned_bulk') {
                 html += '<span class="activity-text">Reassigned:</span>' +
+                    '<span class="activity-badge ' + badgeClass + '">' + escapeHtml(log.description) + '</span>';
+            } else if (log.action === 'datasource_submission') {
+                html += '<span class="activity-text"><i class="fi fi-rr-database" style="margin-right:3px;"></i>Data Source:</span>' +
                     '<span class="activity-badge ' + badgeClass + '">' + escapeHtml(log.description) + '</span>';
             } else if (log.action === 'website_activity') {
                 html += '<span class="activity-text"><i class="fi fi-rr-globe" style="margin-right:3px;"></i>Website:</span>' +

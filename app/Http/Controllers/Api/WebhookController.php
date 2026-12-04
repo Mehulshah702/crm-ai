@@ -135,6 +135,19 @@ class WebhookController extends Controller
                 ], 200);
             }
 
+            // Already a lead in a sales pipeline? The submission goes on that
+            // lead's timeline instead of a "… duplicate" Data Source card.
+            if ($existingLead = \App\Services\DataSourceIntake::findPipelineLead((int) $adminId, $email, $phone)) {
+                \App\Services\DataSourceIntake::logOnLead($existingLead, $stage, 'Webhook', $name, $email, $phone, $mappedData, $metaDetail);
+
+                return response()->json([
+                    'success'       => true,
+                    'message'       => 'Already a lead; added to its timeline',
+                    'lead_id'       => $existingLead->id,
+                    'existing_lead' => true,
+                ], 200);
+            }
+
             // Duplicate Detection
             $isDuplicate = false;
             if ($email) {

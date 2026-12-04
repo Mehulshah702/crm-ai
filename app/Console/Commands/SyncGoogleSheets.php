@@ -179,6 +179,7 @@ class SyncGoogleSheets extends Command
         $adminId = $stage->pipeline->admin_id ?? \App\Models\User::role('Admin')->first()?->id;
         $importedCount = 0;
         $refreshedCount = 0;
+        $loggedCount = 0;
 
         foreach ($rows as $index => $row) {
             // Progress is saved row by row, so stopping here loses nothing.
@@ -235,6 +236,17 @@ class SyncGoogleSheets extends Command
                     $stage->update(['last_processed_row' => $startRow + $index]);
                 });
                 $refreshedCount++;
+                continue;
+            }
+
+            // Already a lead in a sales pipeline? The row goes on that lead's
+            // timeline instead of a "… duplicate" Data Source card.
+            if ($adminId && ($existingLead = \App\Services\DataSourceIntake::findPipelineLead((int) $adminId, $email, $phone))) {
+                DB::transaction(function () use ($existingLead, $stage, $name, $email, $phone, $mappedData, $startRow, $index) {
+                    \App\Services\DataSourceIntake::logOnLead($existingLead, $stage, 'Google Sheet', $name, $email, $phone, $mappedData);
+                    $stage->update(['last_processed_row' => $startRow + $index]);
+                });
+                $loggedCount++;
                 continue;
             }
 
@@ -303,6 +315,6 @@ class SyncGoogleSheets extends Command
             $importedCount++;
         }
 
-        $this->info("Imported {$importedCount} new contacts for {$stage->name}; moved {$refreshedCount} already waiting there to the top.");
+        $this->info("Imported {$importedCount} new contacts for {$stage->name}; moved {$refreshedCount} already waiting there to the top; added {$loggedCount} to existing leads' timelines.");
     }
 }
