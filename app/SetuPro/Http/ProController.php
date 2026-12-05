@@ -98,10 +98,11 @@ class ProController extends Controller
         $ids = Lead::visibleTo(auth()->user())->whereIn('id', $ids)->pluck('id')->all();
         $others = Duplicates::othersFor($ids);
         $days = Pro::staleDays(Pro::adminId());
+        $last = \App\SetuPro\Services\LastAction::for($ids);
         $flags = [];
         foreach (DB::table('leads')->whereIn('id', $ids)->get(['id', 'last_activity_at', 'created_at', 'status']) as $l) {
             $quiet = (int) \Illuminate\Support\Carbon::parse($l->last_activity_at ?: $l->created_at)->diffInDays(now());
-            $flags[$l->id] = ['others' => $others[$l->id] ?? [], 'quiet' => $l->status === 'open' && $quiet >= $days ? $quiet : 0];
+            $flags[$l->id] = ['others' => $others[$l->id] ?? [], 'quiet' => $l->status === 'open' && $quiet >= $days ? $quiet : 0, 'last' => $last[$l->id] ?? null];
         }
 
         return response()->json(['flags' => (object) $flags, 'stale_days' => $days]);

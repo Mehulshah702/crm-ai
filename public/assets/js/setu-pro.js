@@ -351,6 +351,10 @@
             const parts = [];
             if (f.quiet) parts.push(`<span class="pro-quiet" title="No calls, messages or notes for ${f.quiet} days">${f.quiet}d quiet</span>`);
             if (f.others.length) parts.push(`<span class="pro-also" title="Also in contact with ${esc(f.others.join(', '))} (duplicate control)">Also: ${esc(f.others.join(', '))}</span>`);
+            if (f.last) {
+                const who = f.last.who ? ` · ${esc(f.last.who)}` : '';
+                parts.push(`<span class="pro-last" title="Last action${who ? ' by ' + esc(f.last.who) : ''}, ${esc(new Date(f.last.at).toLocaleString())}:\n${esc(f.last.text)}"><i class="fi fi-rr-time-past"></i><b>${esc(f.last.text)}</b><em>${esc(f.last.ago)}</em></span>`);
+            }
             if (parts.length) {
                 const foot = c.querySelector('.lmc-footer');
                 const el = document.createElement('div');

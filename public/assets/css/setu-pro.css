@@ -97,6 +97,10 @@ body.pro-overlay-open { overflow: hidden; }
 .pro-badges span { font-size: 10.5px; font-weight: 700; border-radius: 4px; padding: 0 6px; line-height: 17px; }
 .pro-quiet { background: rgba(229, 72, 77, .12); color: var(--pro-red); }
 .pro-also { background: rgba(232, 145, 45, .14); color: #B86A10; }
+.pro-badges .pro-last { flex: 1 1 0; min-width: 0; display: inline-flex; align-items: center; gap: 4px; font-weight: 500; color: var(--bs-secondary-color, #6c757d); background: rgba(108, 117, 125, .08); overflow: hidden; white-space: nowrap; }
+.pro-last > i { font-size: 10px; line-height: 1; flex: none; }
+.pro-last em { font-style: normal; opacity: .75; margin-left: auto; padding-left: 4px; flex: none; }
+.pro-last > b { font-weight: 500; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 html[data-bs-theme="dark"] .pro-also { color: #F3B060; }
 
 /* calls in the timeline */
