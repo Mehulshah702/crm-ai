@@ -70,8 +70,9 @@ class LeadActioned
     public const ORANGE_HOURS = 12;
 
     /**
-     * Board colour of a lead: 'fresh' (yellow, nobody has worked it), 'actioned'
-     * (orange, a person did something in the last 12 hours) or '' (plain).
+     * Board colour of a lead: 'actioned' (orange) while a person did something
+     * on it in the last 12 hours, otherwise 'fresh' (yellow): never worked, or
+     * its latest action is more than 12 hours old.
      */
     public static function colour($lead): string
     {
@@ -80,7 +81,7 @@ class LeadActioned
         }
         $last = $lead->last_actioned_at ?? $lead->actioned_at;
 
-        return $last && \Illuminate\Support\Carbon::parse($last)->gt(now()->subHours(self::ORANGE_HOURS)) ? 'actioned' : '';
+        return $last && \Illuminate\Support\Carbon::parse($last)->gt(now()->subHours(self::ORANGE_HOURS)) ? 'actioned' : 'fresh';
     }
 
     /** Until when (unix seconds) the lead stays orange; null when it is not orange. */
