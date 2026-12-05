@@ -43,8 +43,10 @@
     $initial = mb_strtoupper(mb_substr(trim($who) !== '' && $who !== '…' ? ltrim($who, '+') : $lead->title, 0, 1));
 @endphp
 @php($setuShare = $lead->relationLoaded('setuShare') ? $lead->getRelation('setuShare') : null)
-<div class="lead-mini-card {{ $lead->actioned_at ? 'is-actioned' : 'is-fresh' }} {{ isset($unreadWaLeadIds[$lead->id]) ? 'has-unread-wa' : '' }} {{ \App\SetuSms\SmsUnread::has($lead->id) ? 'has-unread-sms' : '' }} {{ $setuShare ? 'is-shared-copy' : '' }}"
+@php($leadColour = \App\Services\LeadActioned::colour($lead))
+<div class="lead-mini-card {{ $leadColour ? 'is-'.$leadColour : '' }} {{ isset($unreadWaLeadIds[$lead->id]) ? 'has-unread-wa' : '' }} {{ \App\SetuSms\SmsUnread::has($lead->id) ? 'has-unread-sms' : '' }} {{ $setuShare ? 'is-shared-copy' : '' }}"
     @if ($setuShare) data-share-id="{{ $setuShare->id }}" @endif
+    data-colour="{{ $leadColour }}" @if ($leadColour === 'actioned') data-orange-until="{{ \App\Services\LeadActioned::orangeUntil($lead) }}" @endif
     data-stage-id="{{ $stage->id }}" data-stage-name="{{ $stage->name }}" data-lead-id="{{ $lead->id }}"
     data-lead-title="{{ $lead->title }}" data-initial="{{ $initial }}">
     {{-- Kommo-style top line (shown in the Kommo UI style only): contact · date --}}

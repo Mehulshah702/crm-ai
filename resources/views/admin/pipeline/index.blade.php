@@ -2790,6 +2790,48 @@
 @endsection
 
 @push('scripts')
+    <script>
+        /* Card colour: yellow = nobody has worked the lead, orange = a person acted on
+           it in the last 12 hours (data-orange-until), otherwise plain. A lead opened
+           in this browser shows no colour for 15 minutes (localStorage, set by
+           openLeadPanel). Re-applied when cards are redrawn and every 30 s. */
+        (function () {
+            var SEEN_MS = 15 * 60 * 1000;
+            function seenMap() {
+                var m = {};
+                try { m = JSON.parse(localStorage.getItem('setu.leadSeen') || '{}') || {}; } catch (e) {}
+                var now = Date.now(), changed = false;
+                Object.keys(m).forEach(function (k) { if (now - m[k] > SEEN_MS) { delete m[k]; changed = true; } });
+                if (changed) { try { localStorage.setItem('setu.leadSeen', JSON.stringify(m)); } catch (e) {} }
+                return m;
+            }
+            function paint() {
+                var seen = seenMap(), nowS = Date.now() / 1000;
+                document.querySelectorAll('.lead-mini-card[data-lead-id]').forEach(function (c) {
+                    var colour = c.dataset.colour || '';
+                    if (colour === 'actioned' && c.dataset.orangeUntil && +c.dataset.orangeUntil <= nowS) colour = '';
+                    var isSeen = !!seen[c.dataset.leadId];
+                    if (isSeen) colour = '';
+                    c.classList.toggle('is-fresh', colour === 'fresh');
+                    c.classList.toggle('is-actioned', colour === 'actioned');
+                    c.classList.toggle('is-seen', isSeen);
+                });
+            }
+            window.setuPaintLeadColours = paint;
+            var t = null;
+            function boot() {
+                paint();
+                var board = document.querySelector('.kanban-board-scroll, .kanban-board');
+                if (board) new MutationObserver(function (list) {
+                    // only when cards were added / replaced, not on our own class changes
+                    if (list.some(function (r) { return r.type === 'childList'; })) { clearTimeout(t); t = setTimeout(paint, 50); }
+                }).observe(board, { childList: true, subtree: true });
+                setInterval(paint, 30000);
+                window.addEventListener('storage', function (e) { if (e.key === 'setu.leadSeen') paint(); });
+            }
+            if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', boot); else boot();
+        })();
+    </script>
     <script src="{{ asset('assets/libs/sortable/Sortable.min.js') }}"></script>
     <script src="{{ asset('assets/js/plugins/task.js') }}"></script>
     <script src="https://cdn.jsdelivr.net/npm/sweetalert2@11"></script>
