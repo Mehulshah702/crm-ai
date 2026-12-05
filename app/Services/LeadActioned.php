@@ -66,7 +66,34 @@ class LeadActioned
         }
     }
 
-    /** Record the first action on a lead, if a person is doing it. */
+    /** Hours a worked lead stays orange on the board after its latest action. */
+    public const ORANGE_HOURS = 12;
+
+    /**
+     * Board colour of a lead: 'fresh' (yellow, nobody has worked it), 'actioned'
+     * (orange, a person did something in the last 12 hours) or '' (plain).
+     */
+    public static function colour($lead): string
+    {
+        if (empty($lead->actioned_at)) {
+            return 'fresh';
+        }
+        $last = $lead->last_actioned_at ?? $lead->actioned_at;
+
+        return $last && \Illuminate\Support\Carbon::parse($last)->gt(now()->subHours(self::ORANGE_HOURS)) ? 'actioned' : '';
+    }
+
+    /** Until when (unix seconds) the lead stays orange; null when it is not orange. */
+    public static function orangeUntil($lead): ?int
+    {
+        if (self::colour($lead) !== 'actioned') {
+            return null;
+        }
+
+        return \Illuminate\Support\Carbon::parse($lead->last_actioned_at ?? $lead->actioned_at)->addHours(self::ORANGE_HOURS)->getTimestamp();
+    }
+
+    /** Record an action on a lead (the first one, and the latest), if a person is doing it. */
     public static function mark($leadId): void
     {
         $leadId = (int) $leadId;
@@ -79,6 +106,13 @@ class LeadActioned
                 ->update(['actioned_at' => now(), 'last_activity_at' => now()]);
         } catch (\Throwable $e) {
             // column added by migration 2026_12_08_100000; nothing to do before it runs
+        }
+
+        try {
+            // Every action: the board keeps the lead orange for 12 hours after the latest one.
+            DB::table('leads')->where('id', $leadId)->update(['last_actioned_at' => now()]);
+        } catch (\Throwable $e) {
+            // column added by migration 2026_12_09_100000
         }
     }
 }

@@ -4825,6 +4825,15 @@
             switchRightTab('timeline');
 
             window._currentLeadId = leadId || null;
+            // Opened: the board drops this lead's yellow / orange colour for 15 minutes.
+            if (leadId) {
+                try {
+                    var seen = JSON.parse(localStorage.getItem('setu.leadSeen') || '{}');
+                    seen[leadId] = Date.now();
+                    localStorage.setItem('setu.leadSeen', JSON.stringify(seen));
+                } catch (e) {}
+                if (typeof window.setuPaintLeadColours === 'function') window.setuPaintLeadColours();
+            }
             window._currentPipelineId = '{{ isset($pipeline) ? $pipeline->id : '' }}';
 
             // Hidden until this lead's data (and its link) has loaded.
