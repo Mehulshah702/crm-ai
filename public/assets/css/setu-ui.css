@@ -253,8 +253,7 @@ html:not([data-ui-style="kommo"]) .sui-stage-total { display: none; }
 html[data-ui-style="kommo"] .kanban-col-body { gap: 4px; padding: 0 2px; }
 
 /* Lead cards: white, flat, compact */
-html[data-ui-style="kommo"] .kanban-col .lead-mini-card,
-html[data-ui-style="kommo"] .kanban-col .lead-mini-card:nth-child(even of .lead-mini-card) {
+html[data-ui-style="kommo"] .kanban-col .lead-mini-card {
   background: var(--bs-body-bg); border: 0; border-radius: 3px; padding: 7px 9px 6px;
   box-shadow: 0 1px 1px rgba(15, 42, 67, .10), 0 0 0 1px rgba(15, 42, 67, .04);
 }
@@ -276,8 +275,7 @@ html[data-ui-style="kommo"] .kanban-col .lead-mini-card.is-actioned,
 html[data-ui-style="kommo"] .kanban-col .lead-mini-card.is-actioned:hover { background: color-mix(in srgb, #f97316 11%, var(--bs-body-bg)); box-shadow: inset 3px 0 0 #f97316, 0 1px 1px rgba(15, 42, 67, .10); }
 /* keep SetuCRM's own markers visible on top of the Kommo card */
 html[data-ui-style="kommo"] .kanban-col .lead-mini-card.has-unread-wa { box-shadow: inset 3px 0 0 #25d366, 0 1px 1px rgba(15, 42, 67, .10); }
-html[data-ui-style="kommo"] .kanban-col .lead-mini-card.wl-wa-origin,
-html[data-ui-style="kommo"] .kanban-col .lead-mini-card.wl-wa-origin:nth-child(even of .lead-mini-card) { background: color-mix(in srgb, #25d366 13%, var(--bs-body-bg)); }
+html[data-ui-style="kommo"] .kanban-col .lead-mini-card.wl-wa-origin { background: color-mix(in srgb, #25d366 13%, var(--bs-body-bg)); }
 html[data-ui-style="kommo"] .kanban-col .lead-mini-card.is-selected,
 html[data-ui-style="kommo"] .kanban-col .lead-mini-card.active { box-shadow: 0 0 0 2px var(--bs-primary); }
 
