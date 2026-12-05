@@ -21,6 +21,9 @@ class AppServiceProvider extends ServiceProvider
      */
     public function boot(): void
     {
+        // Fresh (yellow) vs worked (orange) leads on the board.
+        \App\Services\LeadActioned::register();
+
         // Automatically assign new permissions to Admin and Super Admin roles
         Permission::created(function ($permission) {
             $roles = Role::whereIn('name', ['Super Admin', 'Admin'])->get();

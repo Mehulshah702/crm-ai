@@ -269,6 +269,11 @@ html[data-ui-style="kommo"] .lead-mini-card .lmc-lead-title > span:first-child {
 html[data-ui-style="kommo"] .lead-mini-card .lmc-contact { font-size: .78rem; color: var(--bs-body-color); }
 html[data-ui-style="kommo"] .lead-mini-card .lmc-footer { font-size: .7rem; color: var(--bs-secondary-color); border-top: 0; }
 html[data-ui-style="kommo"] .lead-mini-card .badge-sm-priority { border-radius: 3px; }
+/* Fresh (nobody has worked it yet) = yellow, worked = orange; unread WhatsApp below still wins. */
+html[data-ui-style="kommo"] .kanban-col .lead-mini-card.is-fresh,
+html[data-ui-style="kommo"] .kanban-col .lead-mini-card.is-fresh:hover { background: color-mix(in srgb, #facc15 14%, var(--bs-body-bg)); box-shadow: inset 3px 0 0 #eab308, 0 1px 1px rgba(15, 42, 67, .10); }
+html[data-ui-style="kommo"] .kanban-col .lead-mini-card.is-actioned,
+html[data-ui-style="kommo"] .kanban-col .lead-mini-card.is-actioned:hover { background: color-mix(in srgb, #f97316 11%, var(--bs-body-bg)); box-shadow: inset 3px 0 0 #f97316, 0 1px 1px rgba(15, 42, 67, .10); }
 /* keep SetuCRM's own markers visible on top of the Kommo card */
 html[data-ui-style="kommo"] .kanban-col .lead-mini-card.has-unread-wa { box-shadow: inset 3px 0 0 #25d366, 0 1px 1px rgba(15, 42, 67, .10); }
 html[data-ui-style="kommo"] .kanban-col .lead-mini-card.wl-wa-origin,
