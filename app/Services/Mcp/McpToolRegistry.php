@@ -55,6 +55,8 @@ class McpToolRegistry
         AutomationTools::class,
         AccountTools::class,
         MessagingTools::class,
+        // Settings → Webhooks: outgoing webhook URLs, events, signing secrets, test / resend
+        \App\Services\Mcp\Tools\WebhookTools::class,
         BulkBatchTools::class,
         // WhatsApp Lite (QR-linked numbers): chats and groups, the numbers themselves,
         // leads from new chats, templates / Salesbots / broadcasts, and group sharing
