@@ -2791,8 +2791,8 @@
 
 @push('scripts')
     <script>
-        /* Card colour: yellow = nobody has worked the lead, orange = a person acted on
-           it in the last 12 hours (data-orange-until), otherwise plain. A lead opened
+        /* Card colour: orange = a person acted on the lead in the last 12 hours
+           (data-orange-until), otherwise yellow (never worked, or last action older). A lead opened
            in this browser shows no colour for 15 minutes (localStorage, set by
            openLeadPanel). Re-applied when cards are redrawn and every 30 s. */
         (function () {
@@ -2809,7 +2809,7 @@
                 var seen = seenMap(), nowS = Date.now() / 1000;
                 document.querySelectorAll('.lead-mini-card[data-lead-id]').forEach(function (c) {
                     var colour = c.dataset.colour || '';
-                    if (colour === 'actioned' && c.dataset.orangeUntil && +c.dataset.orangeUntil <= nowS) colour = '';
+                    if (colour === 'actioned' && c.dataset.orangeUntil && +c.dataset.orangeUntil <= nowS) colour = 'fresh';
                     var isSeen = !!seen[c.dataset.leadId];
                     if (isSeen) colour = '';
                     c.classList.toggle('is-fresh', colour === 'fresh');
