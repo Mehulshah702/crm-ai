@@ -21,7 +21,7 @@
 <link rel="stylesheet" href="{{ asset('assets/libs/datatables/datatables.min.css') }}">
 <link rel="stylesheet" href="{{ asset('assets/css/styles.css') }}">
 <link href="https://fonts.googleapis.com/css2?family=PT+Sans:ital,wght@0,400;0,700;1,400&family=PT+Sans+Caption:wght@400;700&display=swap" rel="stylesheet">
-<link rel="stylesheet" href="{{ asset('assets/css/setu-ui.css') }}?v=17">
+<link rel="stylesheet" href="{{ asset('assets/css/setu-ui.css') }}?v=18">
 <link rel="stylesheet" href="{{ asset('assets/css/setu-pipeline.css') }}?v=16">
 <link rel="stylesheet" href="{{ asset('assets/css/setu-kommo.css') }}?v=16">
 <link rel="stylesheet" href="{{ asset('assets/css/setu-v3.css') }}?v=16">

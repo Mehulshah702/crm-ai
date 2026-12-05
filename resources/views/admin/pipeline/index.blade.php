@@ -277,19 +277,6 @@
             transition: background 0.2s, border-color 0.2s, transform 0.15s;
         }
 
-        /* Every second card in a column gets a light sky-blue tint so
-           neighbouring cards are easy to tell apart — blue, so it never reads
-           as the purple hover, the green unread-WhatsApp accent or the
-           orange/red priority badges. Mixed into the theme's body colour, so
-           it works in dark mode too. :where() keeps this at the base card's
-           specificity, so hover, the unread-WhatsApp accent and the drag styles
-           still win; "of .lead-mini-card" counts cards only, never the
-           "Load more" button. */
-        .lead-mini-card:where(:nth-child(even of .lead-mini-card)) {
-            background: color-mix(in srgb, #0ea5e9 9%, var(--bs-body-bg));
-            border-color: color-mix(in srgb, #0ea5e9 30%, var(--bs-border-color));
-        }
-
         .lead-mini-card:hover {
             background: rgba(140, 110, 255, 0.06);
             border-color: rgba(140, 110, 255, 0.3);
