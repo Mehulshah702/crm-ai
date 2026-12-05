@@ -296,6 +296,33 @@
             transform: translateY(-1px);
         }
 
+        /* Fresh lead nobody has worked yet: yellow. Once a team member takes
+           any action on it (note, call, follow-up, message, stage move…):
+           orange, and the activity moves it to the top of its stage
+           (App\Services\LeadActioned). An unread WhatsApp / SMS reply
+           (below) still wins, so a reply is never hidden. */
+        .lead-mini-card.is-fresh {
+            border-color: rgba(234, 179, 8, 0.55);
+            border-left: 3px solid #eab308;
+            background: rgba(250, 204, 21, 0.10);
+        }
+
+        .lead-mini-card.is-fresh:hover {
+            background: rgba(250, 204, 21, 0.16);
+            border-color: rgba(234, 179, 8, 0.75);
+        }
+
+        .lead-mini-card.is-actioned {
+            border-color: rgba(249, 115, 22, 0.55);
+            border-left: 3px solid #f97316;
+            background: rgba(249, 115, 22, 0.08);
+        }
+
+        .lead-mini-card.is-actioned:hover {
+            background: rgba(249, 115, 22, 0.14);
+            border-color: rgba(249, 115, 22, 0.75);
+        }
+
         /* Lead has an unread WhatsApp reply: green accent so it stands out on the
            board. Cleared once the user opens that lead's WhatsApp tab. */
         .lead-mini-card.has-unread-wa {

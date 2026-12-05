@@ -246,6 +246,15 @@ class MessagingTools implements ToolModule
                 ], ['integration_id', 'mapping']),
                 'handler'     => fn (User $admin, array $args) => $this->saveMapping($admin, $args),
             ],
+            'rotate_website_integration_secret' => [
+                'description' => 'Give a website integration a new signing secret (X-Webhook-Secret, returned in full) and, with regenerate_url, a new webhook URL too. The old secret / URL stop working at once: update the website straight away.',
+                'schema'      => $object([
+                    'integration_id' => $integrationId,
+                    'regenerate_url' => ['type' => 'boolean', 'description' => 'Also issue a new webhook URL (the old one starts returning 404). Default false.'],
+                    'confirm'        => ['type' => 'boolean', 'description' => 'Must be true.'],
+                ], ['integration_id', 'confirm']),
+                'handler'     => fn (User $admin, array $args) => $this->rotateIntegrationSecret($admin, $args),
+            ],
             'clear_website_integration_logs' => [
                 'description' => 'Delete every event log entry of an integration (Activity → Clear). Leads and stage moves are untouched.',
                 'schema'      => $object(['integration_id' => $integrationId], ['integration_id']),
@@ -843,6 +852,30 @@ class MessagingTools implements ToolModule
         $this->web($admin, fn () => app(WebsiteIntegrationController::class)->saveMapping($this->request(['stages' => $posted]), $integration->id));
 
         return $this->integrationDetail($integration->fresh());
+    }
+
+    public function rotateIntegrationSecret(User $admin, array $args): array
+    {
+        if (($args['confirm'] ?? false) !== true) {
+            throw new McpToolException('Pass confirm: true. The old secret stops working at once.');
+        }
+        $integration = $this->ownedIntegration($this->adminIdOf($admin), $args);
+        if (!$this->actingAs($admin, fn () => auth()->user()->can('website_integration.edit'))) {
+            throw new McpToolException('The tenant admin account does not have permission for this action.');
+        }
+
+        $changes = ['webhook_secret' => WebsiteIntegration::generateSecret()];
+        if (($args['regenerate_url'] ?? false) === true) {
+            $changes['webhook_token'] = WebsiteIntegration::generateToken();
+        }
+        $integration->forceFill($changes)->save();
+
+        return $this->integrationDetail($integration->fresh()) + [
+            'webhook_secret' => $integration->webhook_secret,
+            'url_changed'    => isset($changes['webhook_token']),
+            'secret_notice'  => 'The website must send this new secret in the X-Webhook-Secret header'
+                . (isset($changes['webhook_token']) ? ' and post to the new webhook_url' : '') . ' from now on.',
+        ];
     }
 
     public function clearLogs(User $admin, array $args): array

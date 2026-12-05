@@ -397,6 +397,8 @@ class DataSourceTools implements ToolModule
             ] : null,
             'webhook'         => $stage->connection_type === 'webhook' ? [
                 'webhook_url'     => $stage->webhook_url,
+                // Already part of the URL; senders may also put it in the X-Webhook-Secret header.
+                'webhook_secret'  => $stage->webhook_secret,
                 'column_mapping'  => (object) ($stage->webhook_column_mapping ?? []),
                 'meta_detail_key' => $stage->meta_detail_key,
             ] : null,
