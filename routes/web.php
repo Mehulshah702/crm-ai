@@ -66,6 +66,8 @@ Route::middleware('guest')->group(function () {
 Route::middleware('auth')->group(function () {
     Route::post('logout', [LoginController::class, 'logout'])->name('logout');
     Route::get('return-to-superadmin', [LoginController::class, 'returnToSuperAdmin'])->name('return-to-superadmin');
+    // SetuCRM Helper as this employee (header button), through a short-lived signed link.
+    Route::get('helper/open', \App\Http\Controllers\Admin\HelperLinkController::class)->name('helper.open');
 });
 
 Route::middleware(['auth', 'superadmin'])->prefix('superadmin')->name('superadmin.')->group(function () {
