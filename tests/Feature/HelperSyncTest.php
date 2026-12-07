@@ -262,7 +262,7 @@ class HelperSyncTest extends TestCase
         $this->actingAs($company)->get('/superadmin/helper-sync')->assertForbidden();
     }
 
-    public function test_employee_password_is_sent_on_create_and_on_change_but_never_by_sync_all(): void
+    public function test_employee_password_is_sent_on_create_and_on_change_and_sync_all_sends_the_hash(): void
     {
         $this->fakeHelper();
         $company = $this->company();
@@ -286,9 +286,14 @@ class HelperSyncTest extends TestCase
         $this->assertSame([['akshay@acme.com', 'new-pass-2']], array_map(fn ($r) => [$r['email'], $r['password']], $last['employees']));
         $this->assertArrayNotHasKey('password', $last['company']);
 
-        // "Sync all" has no plain passwords: the Helper keeps the ones it has.
+        $this->assertArrayNotHasKey('password_hash', $last['employees'][0]);   // the typed password wins
+
+        // "Sync all" has no plain passwords: it sends the stored bcrypt hash, so the same password works in the Helper.
         HelperSync::syncAll();
-        $this->assertArrayNotHasKey('password', Http::recorded()->last()[0]['employees'][0]);
+        $row = Http::recorded()->last()[0]['employees'][0];
+        $this->assertArrayNotHasKey('password', $row);
+        $this->assertSame($akshay->fresh()->getRawOriginal('password'), $row['password_hash']);
+        $this->assertTrue(password_verify('hashed-elsewhere', $row['password_hash']));
     }
 
     public function test_short_password_or_no_email_is_left_out(): void
@@ -303,6 +308,9 @@ class HelperSyncTest extends TestCase
 
         foreach (Http::recorded()->last()[0]['employees'] as $row) {
             $this->assertArrayNotHasKey('password', $row);
+            if (! isset($row['email'])) {
+                $this->assertArrayNotHasKey('password_hash', $row);   // no login without an email
+            }
         }
     }
 
