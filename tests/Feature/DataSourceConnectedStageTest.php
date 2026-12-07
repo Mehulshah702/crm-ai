@@ -127,4 +127,48 @@ class DataSourceConnectedStageTest extends TestCase
 
         $this->assertSame(0, Lead::where('admin_id', $this->admin->id)->count());
     }
+
+    public function test_same_person_in_another_stage_of_the_data_source_moves_there_instead_of_a_duplicate(): void
+    {
+        $cart = DataSourceStage::create([
+            'datasource_pipeline_id' => $this->dsStage->datasource_pipeline_id,
+            'name' => 'Abandoned Cart',
+            'position' => 2,
+            'connection_type' => 'webhook',
+            'webhook_url' => url('api/v1/webhooks/receive/cart456'),
+            'webhook_secret' => 'cart456',
+        ]);
+
+        $this->hook(['full_name' => '+919827372157', 'phone' => '+919827372157'])->assertCreated();
+        $res = $this->postJson('/api/v1/webhooks/receive/cart456', ['full_name' => '+919827372157', 'phone' => '9827372157'])->assertOk();
+
+        $this->assertSame(1, Contact::where('admin_id', $this->admin->id)->count());
+        $contact = Contact::firstOrFail();
+        $this->assertSame('+919827372157', $contact->name);
+        $this->assertSame($cart->id, (int) $contact->datasource_stage_id);
+        $this->assertSame($contact->id, $res->json('contact_id'));
+        $this->assertSame(1, $contact->phones()->count());
+    }
+
+    public function test_a_card_moved_into_a_connected_stage_becomes_a_lead(): void
+    {
+        $cart = DataSourceStage::create([
+            'datasource_pipeline_id' => $this->dsStage->datasource_pipeline_id,
+            'name' => 'Abandoned Cart',
+            'position' => 2,
+            'connection_type' => 'webhook',
+            'webhook_url' => url('api/v1/webhooks/receive/cart456'),
+            'webhook_secret' => 'cart456',
+            'target_pipeline_id' => $this->pipeline->id,
+            'target_stage_id' => $this->stage->id,
+        ]);
+
+        $this->hook(['full_name' => 'Meena', 'email' => 'Meena@Example.com'])->assertCreated();
+        $res = $this->postJson('/api/v1/webhooks/receive/cart456', ['full_name' => 'Meena', 'email' => 'meena@example.com'])->assertOk();
+
+        $contact = Contact::where('name', 'Meena')->sole();
+        $lead = Lead::where('contact_id', $contact->id)->firstOrFail();
+        $this->assertSame($this->stage->id, (int) $lead->stage_id);
+        $this->assertSame($lead->id, $res->json('lead_id'));
+    }
 }

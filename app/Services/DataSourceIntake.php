@@ -2,6 +2,7 @@
 
 namespace App\Services;
 
+use App\Events\ContactDatasourceStageChanged;
 use App\Models\Contact;
 use App\Models\DataSourceStage;
 use App\Models\Lead;
@@ -14,42 +15,56 @@ use Illuminate\Support\Facades\DB;
  * - Already a lead in a sales pipeline (same mobile number or email)? The
  *   submission goes on that lead's timeline and the lead moves to the top of
  *   its column; no Data Source card is created.
- * - Still waiting in that same stage (on the board, not yet a lead)? The
- *   existing card is brought back to the top of the column.
+ * - Still waiting anywhere in that Data Source (on the board, not yet a
+ *   lead)? The existing card moves to the stage the submission came in on,
+ *   at the top of the column, instead of a second "… duplicate" card.
  * - Otherwise the caller creates the contact as before.
  */
 class DataSourceIntake
 {
-    /** The unconverted contact of this stage with that phone or email, newest first. */
+    /**
+     * The unconverted contact with that phone or email that is waiting in any
+     * stage of this stage's Data Source pipeline (one card per person per
+     * Data Source). A card already in this stage wins; then the newest.
+     *
+     * Numbers match on their last 10 digits ("+91 98273 72157" is
+     * "9827372157") and emails case-insensitively.
+     */
     public static function findWaitingInStage(DataSourceStage $stage, int $adminId, $email, $phone): ?Contact
     {
-        $email = self::clean($email);
-        $phone = self::clean($phone);
-        if ($email === '' && $phone === '') {
+        $phoneKey = LeadDuplicateGuard::phoneKey(self::clean($phone));
+        $email    = strtolower(self::clean($email));
+        if (!$phoneKey && $email === '') {
             return null;
         }
 
+        $stageIds = DataSourceStage::where('datasource_pipeline_id', $stage->datasource_pipeline_id)->pluck('id')->all() ?: [$stage->id];
+
         return Contact::where('admin_id', $adminId)
-            ->where('datasource_stage_id', $stage->id)
-            ->whereDoesntHave('leads')
-            ->where(function ($q) use ($email, $phone) {
-                if ($phone !== '') {
-                    $q->orWhereHas('phones', fn ($p) => $p->where('phone', $phone));
+            ->whereIn('datasource_stage_id', $stageIds)
+            ->whereDoesntHave('leads')   // the global scope ignores the hidden Data Source leads
+            ->where(function ($q) use ($phoneKey, $email) {
+                if ($phoneKey) {
+                    $q->orWhereHas('phones', fn ($p) => $p->whereRaw(LeadDuplicateGuard::phoneKeySql('phone') . ' = ?', [$phoneKey]));
                 }
                 if ($email !== '') {
-                    $q->orWhereHas('emails', fn ($e) => $e->where('email', $email));
+                    $q->orWhereHas('emails', fn ($e) => $e->whereRaw('LOWER(TRIM(email)) = ?', [$email]));
                 }
             })
+            ->orderByRaw('CASE WHEN datasource_stage_id = ? THEN 0 ELSE 1 END', [$stage->id])
             ->latest('datasource_received_at')
+            ->latest('id')
             ->first();
     }
 
     /**
-     * Bring the waiting contact to the top of its column. Details it does not
-     * have yet are filled in from the new submission (nothing it already has
-     * is overwritten), and the latest meta detail replaces the old one.
+     * Bring the waiting contact to the top of the stage the submission came
+     * in on: moved there if it was waiting in another stage of the same Data
+     * Source (e.g. Login Form → Abandoned Cart). Details it does not have yet
+     * are filled in from the new submission (nothing it already has is
+     * overwritten), and the latest meta detail replaces the old one.
      */
-    public static function refresh(Contact $contact, array $mappedData, $email, $phone, ?array $metaDetail = null): Contact
+    public static function refresh(Contact $contact, array $mappedData, $email, $phone, ?array $metaDetail = null, ?DataSourceStage $stage = null): Contact
     {
         foreach ($mappedData as $field => $value) {
             if (($contact->{$field} === null || $contact->{$field} === '') && $value !== null && $value !== '') {
@@ -59,17 +74,32 @@ class DataSourceIntake
         if ($metaDetail !== null) {
             $contact->meta_detail = $metaDetail;
         }
+        $moved = $stage && (int) $contact->datasource_stage_id !== (int) $stage->id;
+        if ($moved) {
+            $contact->datasource_stage_id = $stage->id;
+        }
         $contact->datasource_received_at = now();
         $contact->save();
 
         // A new email / number in the submission is added alongside the old ones.
         $email = self::clean($email);
         $phone = self::clean($phone);
-        if ($email !== '' && !$contact->emails()->where('email', $email)->exists()) {
+        $phoneKey = LeadDuplicateGuard::phoneKey($phone);
+        if ($email !== '' && !$contact->emails()->whereRaw('LOWER(TRIM(email)) = ?', [strtolower($email)])->exists()) {
             $contact->emails()->create(['email' => $email, 'type' => 'Other']);
         }
-        if ($phone !== '' && !$contact->phones()->where('phone', $phone)->exists()) {
+        if ($phone !== '' && !($phoneKey && $contact->phones()->whereRaw(LeadDuplicateGuard::phoneKeySql('phone') . ' = ?', [$phoneKey])->exists())
+            && !$contact->phones()->where('phone', $phone)->exists()) {
             $contact->phones()->create(['phone' => $phone, 'type' => 'Other']);
+        }
+
+        if ($moved) {
+            // Its hidden Data Source lead (if it was opened) follows it, and the
+            // new stage's automations run as for a card moved on the board.
+            if ($dsLead = DataSourceLeads::existingLead($contact)) {
+                DataSourceLeads::placeAtContactStage($dsLead, $contact);
+            }
+            event(new ContactDatasourceStageChanged($contact));
         }
 
         return $contact;

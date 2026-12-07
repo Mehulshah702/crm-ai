@@ -227,14 +227,22 @@ class SyncGoogleSheets extends Command
                 $name = explode('@', $name)[0];
             }
 
-            // Already waiting in this stage (same mobile number / email, not a
-            // lead yet)? Bring that card back to the top instead of creating a
-            // second "… duplicate" contact.
+            // Already waiting in this Data Source (same mobile number / email,
+            // not a lead yet), in this stage or another one? That card moves
+            // here, to the top, instead of a second "… duplicate" contact.
             if ($adminId && ($waiting = \App\Services\DataSourceIntake::findWaitingInStage($stage, (int) $adminId, $email, $phone))) {
+                $fromStageId = (int) $waiting->datasource_stage_id;
                 DB::transaction(function () use ($waiting, $mappedData, $email, $phone, $stage, $startRow, $index) {
-                    \App\Services\DataSourceIntake::refresh($waiting, $mappedData, $email, $phone);
+                    \App\Services\DataSourceIntake::refresh($waiting, $mappedData, $email, $phone, null, $stage);
                     $stage->update(['last_processed_row' => $startRow + $index]);
                 });
+                if ($fromStageId !== (int) $stage->id) {
+                    try {
+                        \App\Services\DataSourceLeads::sendToConnectedStage($waiting->fresh(), $stage, 'Google Sheet');
+                    } catch (\Throwable $e) {
+                        Log::error('Google Sheet sync: could not send contact ' . $waiting->id . ' to its connected pipeline stage: ' . $e->getMessage());
+                    }
+                }
                 $refreshedCount++;
                 continue;
             }
