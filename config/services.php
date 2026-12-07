@@ -31,6 +31,13 @@ return [
         'region' => env('AWS_DEFAULT_REGION', 'us-east-1'),
     ],
 
+    // SetuCRM Helper (helper.setucrm.com): new companies and employees are pushed to its incoming webhook.
+    // The super admin screen (Helper sync) can override both; the token is an admin token (sk_admin_...).
+    'helper' => [
+        'url' => env('HELPER_URL', 'https://helper.setucrm.com'),
+        'token' => env('HELPER_ADMIN_TOKEN'),
+    ],
+
     'google' => [
         'client_id' => env('GOOGLE_CLIENT_ID'),
         'client_secret' => env('GOOGLE_CLIENT_SECRET'),

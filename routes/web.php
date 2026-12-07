@@ -88,6 +88,11 @@ Route::middleware(['auth', 'superadmin'])->prefix('superadmin')->name('superadmi
     Route::get('delivery-health', [\App\BulkGate\Http\DeliveryHealthController::class, 'index'])->name('delivery-health.index');
     Route::get('delivery-health/{company}', [\App\BulkGate\Http\DeliveryHealthController::class, 'edit'])->whereNumber('company')->name('delivery-health.company');
     Route::post('delivery-health/{company}', [\App\BulkGate\Http\DeliveryHealthController::class, 'update'])->whereNumber('company')->name('delivery-health.update');
+    // SetuCRM Helper: where new companies/employees are pushed, and "send all" (App\Services\Helper\HelperSync).
+    Route::get('helper-sync', [\App\Http\Controllers\SuperAdmin\HelperSyncController::class, 'index'])->name('helper-sync.index');
+    Route::post('helper-sync/settings', [\App\Http\Controllers\SuperAdmin\HelperSyncController::class, 'settings'])->name('helper-sync.settings');
+    Route::post('helper-sync/all', [\App\Http\Controllers\SuperAdmin\HelperSyncController::class, 'syncAll'])->name('helper-sync.all');
+    Route::post('helper-sync/company/{company}', [\App\Http\Controllers\SuperAdmin\HelperSyncController::class, 'syncCompany'])->whereNumber('company')->name('helper-sync.company');
     Route::get('/profile', [SuperAdminProfileController::class, 'index'])->name('profile.index');
     Route::post('/profile/update', [SuperAdminProfileController::class, 'update'])->name('profile.update');
     Route::delete('/profile/pic', [SuperAdminProfileController::class, 'deletePic'])->name('profile.pic.delete');
