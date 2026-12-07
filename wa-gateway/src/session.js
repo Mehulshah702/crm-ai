@@ -1,6 +1,6 @@
 import path from 'node:path';
 import QRCode from 'qrcode';
-import makeWASocket, { Browsers, DisconnectReason, isJidBroadcast, isJidStatusBroadcast, makeCacheableSignalKeyStore } from 'baileys';
+import makeWASocket, { Browsers, buildAckStanza, DisconnectReason, isJidBroadcast, isJidStatusBroadcast, makeCacheableSignalKeyStore } from 'baileys';
 import { useSafeAuthState, wipeAuth, hasSavedLogin } from './auth-state.js';
 import { TtlCache } from './cache.js';
 import { config, sessionsDir } from './config.js';
@@ -144,6 +144,16 @@ export class Session {
       });
       this.sock = sock;
       this.lastActivityAt = Date.now();
+
+      // 7 Dec 2026: WhatsApp now sends contacts' Status updates as a <status> stanza. Baileys rc14 has no handler
+      // for it, so it was never acked and WhatsApp closed the connection about every 50 min ("Stream Errored (ack)",
+      // ack class="status"). Ack it right away without decrypting it: the CRM never shows Status, and a plain ack
+      // means "received", never "read". Remove this when Baileys handles 'CB:status' itself (upstream already does).
+      sock.ws.on('CB:status', (node) => {
+        if (this.sock !== sock) return;
+        sock.sendNode(buildAckStanza(node, undefined, sock.authState?.creds?.me?.id))
+          .catch((err) => this.log.warn({ err: err.message, id: node.attrs?.id }, 'status ack failed'));
+      });
 
       this.handlerBusySince = null;
       sock.ev.process(async (events) => {
