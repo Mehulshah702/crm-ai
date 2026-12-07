@@ -2791,10 +2791,11 @@
 
 @push('scripts')
     <script>
-        /* Card colour: orange = a person acted on the lead in the last 12 hours
+        /* Card colour: orange = a person acted on the lead in the last 15 minutes
            (data-orange-until), otherwise yellow (never worked, or last action older). A lead opened
            in this browser shows no colour for 15 minutes (localStorage, set by
-           openLeadPanel). Re-applied when cards are redrawn and every 30 s. */
+           openLeadPanel); after that, a new action turns it orange again.
+           Re-applied when cards are redrawn and every 30 s. */
         (function () {
             var SEEN_MS = 15 * 60 * 1000;
             function seenMap() {

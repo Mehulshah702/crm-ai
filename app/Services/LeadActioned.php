@@ -66,13 +66,13 @@ class LeadActioned
         }
     }
 
-    /** Hours a worked lead stays orange on the board after its latest action. */
-    public const ORANGE_HOURS = 12;
+    /** Minutes a worked lead stays orange on the board after its latest action. */
+    public const ORANGE_MINUTES = 15;
 
     /**
      * Board colour of a lead: 'actioned' (orange) while a person did something
-     * on it in the last 12 hours, otherwise 'fresh' (yellow): never worked, or
-     * its latest action is more than 12 hours old.
+     * on it in the last 15 minutes, otherwise 'fresh' (yellow): never worked, or
+     * its latest action is more than 15 minutes old.
      */
     public static function colour($lead): string
     {
@@ -81,7 +81,7 @@ class LeadActioned
         }
         $last = $lead->last_actioned_at ?? $lead->actioned_at;
 
-        return $last && \Illuminate\Support\Carbon::parse($last)->gt(now()->subHours(self::ORANGE_HOURS)) ? 'actioned' : 'fresh';
+        return $last && \Illuminate\Support\Carbon::parse($last)->gt(now()->subMinutes(self::ORANGE_MINUTES)) ? 'actioned' : 'fresh';
     }
 
     /** Until when (unix seconds) the lead stays orange; null when it is not orange. */
@@ -91,7 +91,7 @@ class LeadActioned
             return null;
         }
 
-        return \Illuminate\Support\Carbon::parse($lead->last_actioned_at ?? $lead->actioned_at)->addHours(self::ORANGE_HOURS)->getTimestamp();
+        return \Illuminate\Support\Carbon::parse($lead->last_actioned_at ?? $lead->actioned_at)->addMinutes(self::ORANGE_MINUTES)->getTimestamp();
     }
 
     /** Record an action on a lead (the first one, and the latest), if a person is doing it. */
@@ -110,7 +110,7 @@ class LeadActioned
         }
 
         try {
-            // Every action: the board keeps the lead orange for 12 hours after the latest one.
+            // Every action: the board keeps the lead orange for 15 minutes after the latest one.
             DB::table('leads')->where('id', $leadId)->update(['last_actioned_at' => now()]);
         } catch (\Throwable $e) {
             // column added by migration 2026_12_09_100000
