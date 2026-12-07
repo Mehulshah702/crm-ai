@@ -45,6 +45,11 @@
                         employee by email, so sending again updates instead of duplicating. A company's Helper token is
                         filled in automatically from the Helper's answer when it is empty.
                     </p>
+                    <p class="small text-muted">
+                        Passwords: a password typed in SetuCRM (new company, new employee, or a changed employee
+                        password) is sent so the same login works in the Helper. SetuCRM keeps passwords encrypted, so
+                        “Sync all” cannot send them; the Helper then keeps the passwords it already has.
+                    </p>
                     <form method="POST" action="{{ route('superadmin.helper-sync.settings') }}">
                         @csrf
                         <div class="mb-3">

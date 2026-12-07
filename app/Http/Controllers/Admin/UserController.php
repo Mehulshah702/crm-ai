@@ -56,6 +56,7 @@ class UserController extends Controller
         }
 
         $data = $request->validated();
+        \App\Services\Helper\HelperSync::rememberPassword($request->email, $request->password);   // same login in SetuCRM Helper
         $data['password'] = Hash::make($request->password);
         
         $currentUser = auth()->user();
@@ -121,6 +122,7 @@ class UserController extends Controller
         $data = $request->only(['name', 'email', 'phone', 'note']);
         
         if ($request->filled('password')) {
+            \App\Services\Helper\HelperSync::rememberPassword($request->email ?? $user->email, $request->password);   // same login in SetuCRM Helper
             $data['password'] = Hash::make($request->password);
         }
 

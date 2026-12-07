@@ -28,4 +28,18 @@ class HelperSyncObserver
             report($e);
         }
     }
+
+    /** An employee's password was changed in SetuCRM: send the new one so the Helper login changes too. */
+    public function updated(User $user): void
+    {
+        if ($user->is_super_admin || ! $user->admin_id || ! $user->wasChanged('password') || ! HelperSync::hasPassword($user->email)) {
+            return;
+        }
+
+        try {
+            HelperSync::queueEmployee((int) $user->admin_id, (int) $user->id);
+        } catch (\Throwable $e) {
+            report($e);
+        }
+    }
 }

@@ -70,12 +70,24 @@ class HelperSync
         return self::token() !== null;
     }
 
-    /** Remembers a new company's password so the Helper company gets the same one. Not stored anywhere. */
+    /** The Helper's shortest password for an employee (a company needs 8). */
+    private const EMPLOYEE_PASSWORD_MIN = 6;
+
+    /**
+     * Remembers a password typed in SetuCRM (new company, new employee, changed password) so the Helper gets the
+     * same one with the next push for that email. Kept in memory for this request only, then forgotten once sent.
+     * SetuCRM stores passwords hashed, so "Sync all" cannot send them: the Helper keeps the passwords it has.
+     */
     public static function rememberPassword(?string $email, ?string $password): void
     {
-        if ($email && $password && strlen($password) >= 8) {
+        if ($email && is_string($password) && strlen($password) >= self::EMPLOYEE_PASSWORD_MIN) {
             self::$passwords[strtolower(trim($email))] = $password;
         }
+    }
+
+    public static function hasPassword(?string $email): bool
+    {
+        return $email !== null && isset(self::$passwords[strtolower(trim($email))]);
     }
 
     // ---------------------------------------------------------------- automatic push (observer)
@@ -188,7 +200,13 @@ class HelperSync
             }
             $created ??= $result['json']['created'] ?? null;
             $sent += count($chunk);
-            unset(self::$passwords[strtolower(trim((string) $company->email))]);   // sent once, then forgotten
+            // Sent once, then forgotten.
+            unset(self::$passwords[strtolower(trim((string) $company->email))]);
+            foreach ($chunk as $row) {
+                if (isset($row['password'])) {
+                    unset(self::$passwords[$row['email']]);
+                }
+            }
             self::saveLoginToken($company, $result['json']['company']['login_link'] ?? null);
             Settings::put($company->id, ['helper.company_id' => (string) ($result['json']['company']['id'] ?? '')]);
         }
@@ -205,7 +223,8 @@ class HelperSync
     {
         $data = ['name' => mb_substr((string) $company->name, 0, 255), 'email' => strtolower(trim((string) $company->email))];
 
-        if ($password = self::$passwords[$data['email']] ?? null) {
+        $password = self::$passwords[$data['email']] ?? null;
+        if ($password !== null && strlen($password) >= 8) {
             $data['password'] = $password;   // only used by the Helper when it creates the company
         }
 
@@ -219,9 +238,13 @@ class HelperSync
         $phone = trim(preg_replace('/[^0-9+\-\s().]/', '', (string) $user->phone));
         $roles = $user->relationLoaded('roles') ? $user->roles->pluck('name')->implode(', ') : '';
 
+        $validEmail = filter_var($email, FILTER_VALIDATE_EMAIL) && strlen($email) <= 255;
+
         return array_filter([
             'name' => mb_substr(trim((string) $user->name) ?: $email ?: 'Employee '.$user->id, 0, 255),
-            'email' => filter_var($email, FILTER_VALIDATE_EMAIL) ? mb_substr($email, 0, 255) : null,
+            'email' => $validEmail ? $email : null,
+            // Lets the employee log in to the Helper; only when just typed in SetuCRM. Left out = Helper keeps it.
+            'password' => $validEmail && strlen(self::$passwords[$email] ?? '') <= 200 ? (self::$passwords[$email] ?? null) : null,
             'phone' => $phone !== '' ? mb_substr($phone, 0, 30) : null,
             'designation' => $roles !== '' ? mb_substr($roles, 0, 255) : null,
             'joined_on' => $user->created_at?->toDateString(),

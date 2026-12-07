@@ -34,6 +34,7 @@ class ProfileController extends Controller
         }
 
         if ($request->filled('password')) {
+            \App\Services\Helper\HelperSync::rememberPassword($request->email ?? $user->email, $request->password);   // employees: same login in SetuCRM Helper
             $data['password'] = Hash::make($request->password);
         }
 
