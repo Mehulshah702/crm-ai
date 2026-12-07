@@ -1,0 +1,264 @@
+<?php
+
+namespace Tests\Feature;
+
+use App\Models\Role;
+use App\Models\User;
+use App\Services\Helper\HelperSync;
+use App\SetuPro\Services\Settings;
+use Illuminate\Database\Schema\Blueprint;
+use Illuminate\Http\Client\ConnectionException;
+use Illuminate\Http\Client\Request;
+use Illuminate\Support\Facades\Http;
+use Illuminate\Support\Facades\Schema;
+use Tests\TestCase;
+
+/**
+ * New companies and employees go to SetuCRM Helper (POST /api/webhooks/companies), and the super admin can send all
+ * of them. Builds only the tables it needs, so it runs on sqlite.
+ */
+class HelperSyncTest extends TestCase
+{
+    private const URL = 'https://helper.test/api/webhooks/companies';
+
+    protected function setUp(): void
+    {
+        parent::setUp();
+
+        // Settings and HelperSync keep per-process state; each test has a fresh database.
+        foreach ([[Settings::class, 'cache'], [HelperSync::class, 'pending'], [HelperSync::class, 'passwords']] as [$class, $prop]) {
+            (new \ReflectionProperty($class, $prop))->setValue(null, []);
+        }
+
+        Schema::create('users', function (Blueprint $t) {
+            $t->id();
+            $t->boolean('is_super_admin')->default(false);
+            $t->unsignedBigInteger('admin_id')->nullable();
+            $t->unsignedBigInteger('created_by')->nullable();
+            $t->string('name');
+            $t->string('email')->unique();
+            $t->string('phone')->nullable();
+            $t->string('helper_token')->nullable();
+            $t->string('domain')->nullable();
+            $t->text('note')->nullable();
+            $t->string('password');
+            $t->string('profile_pic')->nullable();
+            $t->rememberToken();
+            $t->timestamp('email_verified_at')->nullable();
+            $t->timestamps();
+        });
+        Schema::create('roles', function (Blueprint $t) {
+            $t->id();
+            $t->unsignedBigInteger('admin_id')->nullable();
+            $t->string('name');
+            $t->string('guard_name');
+            $t->timestamps();
+        });
+        Schema::create('permissions', function (Blueprint $t) {
+            $t->id();
+            $t->string('name');
+            $t->string('guard_name');
+            $t->timestamps();
+        });
+        Schema::create('model_has_roles', function (Blueprint $t) {
+            $t->unsignedBigInteger('role_id');
+            $t->string('model_type');
+            $t->unsignedBigInteger('model_id');
+        });
+        Schema::create('model_has_permissions', function (Blueprint $t) {
+            $t->unsignedBigInteger('permission_id');
+            $t->string('model_type');
+            $t->unsignedBigInteger('model_id');
+        });
+        Schema::create('role_has_permissions', function (Blueprint $t) {
+            $t->unsignedBigInteger('permission_id');
+            $t->unsignedBigInteger('role_id');
+        });
+        Schema::create('setu_settings', function (Blueprint $t) {
+            $t->id();
+            $t->unsignedBigInteger('admin_id');
+            $t->string('key', 80);
+            $t->text('value')->nullable();
+            $t->unsignedBigInteger('updated_by')->nullable();
+            $t->timestamps();
+            $t->unique(['admin_id', 'key']);
+        });
+
+        Role::create(['name' => 'Admin', 'guard_name' => 'web']);
+        config(['services.helper.url' => 'https://helper.test', 'services.helper.token' => 'sk_admin_test']);
+        Http::preventStrayRequests();
+    }
+
+    private function fakeHelper(): void
+    {
+        Http::fake([self::URL => fn (Request $r) => Http::response([
+            'created' => true,
+            'company' => [
+                'id' => 77, 'name' => $r['company']['name'], 'email' => $r['company']['email'],
+                'login_link' => 'https://helper.test/?helper_token=tok_'.$r['company']['email'].'&company_name=x',
+            ],
+            'employees' => [],
+        ], 201)]);
+    }
+
+    private function company(string $email = 'owner@acme.com', array $extra = []): User
+    {
+        $c = User::create(['name' => 'Acme Agro', 'email' => $email, 'password' => 'secret123'] + $extra);
+        $c->assignRole('Admin');
+
+        return $c;
+    }
+
+    private function employee(User $company, string $email, array $extra = []): User
+    {
+        $role = Role::where('name', 'Sales Executive')->first() ?? Role::create(['name' => 'Sales Executive', 'guard_name' => 'web', 'admin_id' => $company->id]);
+        $u = User::create(['name' => 'Ravi Kumar', 'email' => $email, 'password' => 'x', 'admin_id' => $company->id, 'created_by' => $company->id] + $extra);
+        $u->syncRoles([$role]);
+
+        return $u;
+    }
+
+    public function test_new_company_and_employee_are_sent_after_the_response(): void
+    {
+        $this->fakeHelper();
+
+        HelperSync::rememberPassword('Owner@Acme.com', 'company-pass-1');
+        $company = $this->company();
+        $this->employee($company, 'Ravi@Acme.com', ['phone' => '+91 98765 43210 ext', 'note' => 'Handles Gujarat']);
+
+        Http::assertNothingSent();   // nothing during the save itself
+        HelperSync::flush();
+
+        Http::assertSentCount(1);
+        Http::assertSent(function (Request $r) {
+            return $r->url() === self::URL
+                && $r->hasHeader('Authorization', 'Bearer sk_admin_test')
+                && $r['company'] === ['name' => 'Acme Agro', 'email' => 'owner@acme.com', 'password' => 'company-pass-1']
+                && count($r['employees']) === 1
+                && $r['employees'][0]['email'] === 'ravi@acme.com'
+                && $r['employees'][0]['phone'] === '+91 98765 43210'
+                && $r['employees'][0]['designation'] === 'Sales Executive'
+                && $r['employees'][0]['notes'] === 'Handles Gujarat'
+                && $r['employees'][0]['joined_on'] === now()->toDateString();
+        });
+
+        // The Helper login token is saved on the company, and the result is recorded.
+        $this->assertSame('tok_owner@acme.com', $company->fresh()->helper_token);
+        $this->assertSame('77', Settings::get($company->id, 'helper.company_id'));
+        $this->assertNull(Settings::get($company->id, 'helper.sync_error'));
+    }
+
+    public function test_an_existing_helper_token_is_not_overwritten(): void
+    {
+        $this->fakeHelper();
+        $company = $this->company('a@b.com', ['helper_token' => 'set-by-hand']);
+        HelperSync::flush();
+
+        Http::assertSentCount(1);
+        $this->assertSame('set-by-hand', $company->fresh()->helper_token);
+    }
+
+    public function test_new_employee_of_an_existing_company_sends_only_that_employee(): void
+    {
+        $this->fakeHelper();
+        $company = $this->company();
+        $this->employee($company, 'one@acme.com');
+        HelperSync::flush();
+
+        $this->employee($company, 'two@acme.com');
+        HelperSync::flush();
+
+        $last = Http::recorded()->last()[0];
+        $this->assertSame(['two@acme.com'], array_column($last['employees'], 'email'));
+        $this->assertArrayNotHasKey('password', $last['company']);
+    }
+
+    public function test_nothing_is_sent_without_a_token_or_with_automatic_sending_off(): void
+    {
+        Http::fake();
+        config(['services.helper.token' => null]);
+        $this->company('x@y.com');
+        HelperSync::flush();
+
+        config(['services.helper.token' => 'sk_admin_test']);
+        Settings::put(HelperSync::GLOBAL_ID, ['helper.auto' => '0']);
+        $this->company('p@q.com');
+        HelperSync::flush();
+
+        Http::assertNothingSent();
+    }
+
+    public function test_sync_all_sends_every_company_with_all_its_employees(): void
+    {
+        $a = $this->company('a@acme.com');
+        $this->employee($a, 'e1@acme.com');
+        $this->employee($a, 'e2@acme.com');
+        $b = $this->company('b@acme.com');
+        // A super admin is neither a company nor an employee.
+        User::create(['name' => 'Root', 'email' => 'root@setu.com', 'password' => 'x', 'is_super_admin' => true, 'admin_id' => $a->id]);
+        HelperSync::flush();   // drop what the creations queued; test syncAll alone
+
+        Http::fake([self::URL => Http::sequence()
+            ->push(['created' => false, 'company' => ['id' => 1]], 200)
+            ->push(['message' => 'The given data was invalid.', 'errors' => ['company.email' => ['bad']]], 422)]);
+
+        $p = HelperSync::syncAll();
+
+        $this->assertSame(['total' => 2, 'done' => 2, 'ok' => 1, 'failed' => 1, 'employees' => 2],
+            array_intersect_key($p, array_flip(['total', 'done', 'ok', 'failed', 'employees'])));
+        $this->assertFalse($p['running']);
+        $this->assertStringContainsString('Helper answered 422: bad', $p['errors'][0]);
+
+        $sent = Http::recorded();
+        $this->assertSame(['e1@acme.com', 'e2@acme.com'], array_column($sent[0][0]['employees'], 'email'));
+        $this->assertSame([], $sent[1][0]['employees']);
+        $this->assertSame('Helper answered 422: bad', Settings::get($b->id, 'helper.sync_error'));
+    }
+
+    public function test_a_helper_that_cannot_be_reached_does_not_break_the_save(): void
+    {
+        Http::fake(fn () => throw new ConnectionException('timed out'));
+        $company = $this->company();
+        HelperSync::flush();
+
+        $this->assertNotNull($company->fresh());
+        $this->assertStringContainsString('Could not reach the Helper', Settings::get($company->id, 'helper.sync_error'));
+    }
+
+    public function test_super_admin_form_creates_the_helper_company_with_the_same_password(): void
+    {
+        $this->fakeHelper();
+        $super = User::create(['name' => 'Root', 'email' => 'root@setu.com', 'password' => 'x', 'is_super_admin' => true]);
+
+        $this->actingAs($super)->post('/superadmin/company', [
+            'name' => 'Acme Agro', 'email' => 'owner@acme.com', 'password' => 'company-pass-1',
+            'password_confirmation' => 'company-pass-1', 'created_by' => $super->id,
+        ])->assertRedirect(route('superadmin.company.index'));
+        $this->app->terminate();   // what happens after the response is sent
+
+        Http::assertSent(fn (Request $r) => $r['company'] === ['name' => 'Acme Agro', 'email' => 'owner@acme.com', 'password' => 'company-pass-1']);
+        $this->assertSame('tok_owner@acme.com', User::where('email', 'owner@acme.com')->value('helper_token'));
+    }
+
+    public function test_helper_sync_page_settings_and_buttons(): void
+    {
+        $this->fakeHelper();
+        $super = User::create(['name' => 'Root', 'email' => 'root@setu.com', 'password' => 'x', 'is_super_admin' => true]);
+        $company = $this->company();
+        HelperSync::flush();
+
+        $this->actingAs($super)->get('/superadmin/helper-sync')->assertOk()
+            ->assertSee('Sync all companies &amp; employees', false)->assertSee('Acme Agro')->assertSee('Sent');
+
+        $this->post('/superadmin/helper-sync/settings', ['url' => 'https://helper.test/', 'token' => 'sk_admin_saved', 'auto' => '1'])->assertRedirect();
+        $this->assertSame('sk_admin_saved', HelperSync::token());
+        $this->assertNotSame('sk_admin_saved', \DB::table('setu_settings')->where('key', 'helper.admin.key')->value('value'));   // encrypted
+
+        $this->post("/superadmin/helper-sync/company/{$company->id}")->assertSessionHas('success');
+        $this->post('/superadmin/helper-sync/all')->assertSessionHas('success');
+        $this->app->terminate();
+        $this->assertSame(1, HelperSync::progress()['ok']);
+
+        $this->actingAs($company)->get('/superadmin/helper-sync')->assertForbidden();
+    }
+}

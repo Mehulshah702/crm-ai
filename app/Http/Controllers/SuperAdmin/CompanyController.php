@@ -40,6 +40,9 @@ class CompanyController extends Controller
      */
     public function store(StoreCompanyRequest $request)
     {
+        // The Helper company (created after the response) gets the same password.
+        \App\Services\Helper\HelperSync::rememberPassword($request->email, $request->password);
+
         $user = User::create([
             'name' => $request->name,
             'email' => $request->email,

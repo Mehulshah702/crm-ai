@@ -52,6 +52,8 @@ class EventServiceProvider extends ServiceProvider
         \App\Models\LeadOrder::class       => [\App\Observers\LeadOrderWebhookObserver::class],
         \App\Models\WhatsappMessage::class => [\App\Observers\WhatsappMessageWebhookObserver::class],
         \App\WaLite\Models\WaLiteMessage::class => [\App\Observers\WaLiteMessageWebhookObserver::class],
+        // Not a webhook: new companies and employees are pushed to SetuCRM Helper (HelperSync).
+        \App\Models\User::class          => [\App\Observers\HelperSyncObserver::class],
     ];
 
     /**

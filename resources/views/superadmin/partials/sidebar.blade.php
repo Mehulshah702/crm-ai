@@ -94,6 +94,12 @@
                       <span class="menu-label">Transaction logs</span>
                     </a>
                   </li>
+                  <li class="menu-item">
+                    <a class="menu-link" href="{{ route('superadmin.helper-sync.index') }}">
+                      <i class="fi fi-rr-refresh"></i>
+                      <span class="menu-label">Helper sync</span>
+                    </a>
+                  </li>
                 </ul>
               </nav>
             </div>
