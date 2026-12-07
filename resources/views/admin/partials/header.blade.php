@@ -50,6 +50,14 @@
                 title="Open SetuCRM Helper" aria-label="Open SetuCRM Helper">
                 <i class="fi fi-rr-headset" style="font-size:20px;line-height:1;"></i>
               </a>
+            @elseif (\App\Http\Controllers\Admin\HelperLinkController::companyFor(auth()->user()))
+              {{-- Employee: SetuCRM Helper logged in as this employee of the company (short-lived signed link, no token shown). --}}
+              <a href="{{ route('helper.open') }}"
+                target="_blank" rel="noopener noreferrer"
+                class="btn btn-icon btn-action-gray rounded-circle waves-effect waves-light"
+                title="Open SetuCRM Helper" aria-label="Open SetuCRM Helper">
+                <i class="fi fi-rr-headset" style="font-size:20px;line-height:1;"></i>
+              </a>
             @endif
             @include('admin.partials.notification_bell')
             {{-- <a href="email/inbox.html" class="btn btn-icon btn-action-gray rounded-circle waves-effect waves-light position-relative">

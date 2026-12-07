@@ -2,6 +2,7 @@
 
 namespace Tests\Feature;
 
+use App\Http\Controllers\Admin\HelperLinkController;
 use App\Models\Role;
 use App\Models\User;
 use App\Services\Helper\HelperSync;
@@ -325,5 +326,37 @@ class HelperSyncTest extends TestCase
         $this->app->terminate();
 
         Http::assertSent(fn (Request $r) => ($r['employees'][0]['password'] ?? null) === 'ravi-pass-1');
+    }
+
+    public function test_employee_helper_button_opens_a_signed_link_without_the_company_token(): void
+    {
+        Http::fake();
+        $company = $this->company('owner@acme.com', ['helper_token' => 'tok_company_123456']);
+        $employee = $this->employee($company, 'Ravi@Acme.com');
+        HelperSync::flush();
+
+        $now = 1_800_000_000;
+        $link = HelperLinkController::employeeLink($employee, $now);
+        parse_str((string) parse_url($link, PHP_URL_QUERY), $q);
+
+        $this->assertStringStartsWith('https://helper.test/?', $link);
+        $this->assertStringNotContainsString('tok_company_123456', $link);
+        $this->assertSame(['helper_employee', 'company_name', 'expires', 'signature'], array_keys($q));
+        $this->assertSame('ravi@acme.com', $q['helper_employee']);
+        $this->assertSame('Acme Agro', $q['company_name']);
+        $this->assertSame((string) ($now + 300), $q['expires']);
+        // Same text and key the Helper checks (Employee::signedLinkPayload / findBySignedLink).
+        $this->assertSame(hash_hmac('sha256', 'employee|acme agro|ravi@acme.com|'.($now + 300), 'tok_company_123456'), $q['signature']);
+
+        // The company login itself, and an employee of a company without a Helper token, get no employee link.
+        $this->assertNull(HelperLinkController::employeeLink($company));
+        $company->forceFill(['helper_token' => null])->saveQuietly();
+        $this->assertNull(HelperLinkController::employeeLink($employee->fresh()));
+
+        $this->actingAs($employee->fresh())->get('/helper/open')->assertNotFound();
+        $company->forceFill(['helper_token' => 'tok_company_123456'])->saveQuietly();
+        $this->actingAs($employee->fresh())->get('/helper/open')
+            ->assertRedirectContains('https://helper.test/?helper_employee=ravi%40acme.com')
+            ->assertHeader('Referrer-Policy', 'no-referrer');
     }
 }
