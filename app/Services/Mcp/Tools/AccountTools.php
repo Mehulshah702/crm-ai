@@ -240,6 +240,8 @@ class AccountTools implements ToolModule
             'roles'    => $role->name,
         ]))->validated();
 
+        \App\Services\Helper\HelperSync::rememberPassword($data['email'], $data['password']);   // same login in SetuCRM Helper
+
         // As UserController::store, but the role is the tenant's own model.
         $user = DB::transaction(function () use ($data, $admin, $tenantId, $role) {
             $user = User::create([
@@ -293,6 +295,7 @@ class AccountTools implements ToolModule
                 'note'  => $data['note'] ?? null,
             ];
             if (!empty($data['password'])) {
+                \App\Services\Helper\HelperSync::rememberPassword($data['email'], $data['password']);   // same login in SetuCRM Helper
                 $update['password'] = Hash::make($data['password']);
             }
             $user->update($update);

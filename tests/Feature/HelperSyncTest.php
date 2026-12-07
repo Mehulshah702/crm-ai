@@ -261,4 +261,61 @@ class HelperSyncTest extends TestCase
 
         $this->actingAs($company)->get('/superadmin/helper-sync')->assertForbidden();
     }
+
+    public function test_employee_password_is_sent_on_create_and_on_change_but_never_by_sync_all(): void
+    {
+        $this->fakeHelper();
+        $company = $this->company();
+        HelperSync::flush();
+
+        // New employee with a typed password: sent with it.
+        HelperSync::rememberPassword('akshay@acme.com', 'akshay-pass');
+        $akshay = $this->employee($company, 'Akshay@Acme.com');
+        HelperSync::flush();
+        $row = Http::recorded()->last()[0]['employees'][0];
+        $this->assertSame(['akshay@acme.com', 'akshay-pass'], [$row['email'], $row['password']]);
+        $this->assertFalse(HelperSync::hasPassword('akshay@acme.com'));   // forgotten once sent
+
+        // Other changes do not push; a new password pushes only that employee, with the new password.
+        $akshay->update(['phone' => '123']);
+        HelperSync::rememberPassword('akshay@acme.com', 'new-pass-2');
+        $akshay->update(['password' => 'hashed-elsewhere']);
+        HelperSync::flush();
+        Http::assertSentCount(3);
+        $last = Http::recorded()->last()[0];
+        $this->assertSame([['akshay@acme.com', 'new-pass-2']], array_map(fn ($r) => [$r['email'], $r['password']], $last['employees']));
+        $this->assertArrayNotHasKey('password', $last['company']);
+
+        // "Sync all" has no plain passwords: the Helper keeps the ones it has.
+        HelperSync::syncAll();
+        $this->assertArrayNotHasKey('password', Http::recorded()->last()[0]['employees'][0]);
+    }
+
+    public function test_short_password_or_no_email_is_left_out(): void
+    {
+        $this->fakeHelper();
+        $company = $this->company();
+        HelperSync::rememberPassword('tiny@acme.com', '12345');   // Helper needs 6+
+        $this->employee($company, 'tiny@acme.com');
+        HelperSync::rememberPassword('not-an-email', 'long-enough');
+        $this->employee($company, 'not-an-email');
+        HelperSync::flush();
+
+        foreach (Http::recorded()->last()[0]['employees'] as $row) {
+            $this->assertArrayNotHasKey('password', $row);
+        }
+    }
+
+    public function test_typed_employee_password_is_sent_after_the_response(): void
+    {
+        $this->fakeHelper();
+        $company = $this->company();
+        HelperSync::flush();
+
+        HelperSync::rememberPassword('ravi@acme.com', 'ravi-pass-1');   // what the Users screen and MCP create_user do
+        $this->employee($company, 'ravi@acme.com');
+        $this->app->terminate();
+
+        Http::assertSent(fn (Request $r) => ($r['employees'][0]['password'] ?? null) === 'ravi-pass-1');
+    }
 }
