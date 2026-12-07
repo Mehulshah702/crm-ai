@@ -120,18 +120,31 @@ class WebhookController extends Controller
                 }
             }
 
-            // Already waiting in this stage (same mobile number / email, not a
-            // lead yet)? Bring that card back to the top instead of creating a
-            // second "… duplicate" contact.
+            // Already waiting in this Data Source (same mobile number / email,
+            // not a lead yet), in this stage or another one (Login Form →
+            // Abandoned Cart …)? That card moves here, to the top, instead of
+            // a second "… duplicate" contact being created.
             if ($waiting = \App\Services\DataSourceIntake::findWaitingInStage($stage, (int) $adminId, $email, $phone)) {
-                \App\Services\DataSourceIntake::refresh($waiting, $mappedData, $email, $phone, $metaDetail);
+                $fromStageId = (int) $waiting->datasource_stage_id;
+                \App\Services\DataSourceIntake::refresh($waiting, $mappedData, $email, $phone, $metaDetail, $stage);
+
+                $lead = null;
+                if ($fromStageId !== (int) $stage->id) {
+                    try {
+                        $lead = \App\Services\DataSourceLeads::sendToConnectedStage($waiting->fresh(), $stage, 'Webhook');
+                    } catch (\Throwable $e) {
+                        Log::error('Webhook Import: could not send contact ' . $waiting->id . ' to its connected pipeline stage: ' . $e->getMessage());
+                    }
+                }
 
                 return response()->json([
                     'success'    => true,
-                    'message'    => 'Contact already in this stage; moved to the top',
+                    'message'    => $fromStageId === (int) $stage->id
+                        ? 'Contact already in this stage; moved to the top'
+                        : 'Contact already in this Data Source; moved to this stage',
                     'contact_id' => $waiting->id,
                     'existing'   => true,
-                    'lead_id'    => null,
+                    'lead_id'    => $lead?->id,
                 ], 200);
             }
 
