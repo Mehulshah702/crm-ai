@@ -76,7 +76,7 @@ class HelperSync
     /**
      * Remembers a password typed in SetuCRM (new company, new employee, changed password) so the Helper gets the
      * same one with the next push for that email. Kept in memory for this request only, then forgotten once sent.
-     * SetuCRM stores passwords hashed, so "Sync all" cannot send them: the Helper keeps the passwords it has.
+     * Otherwise the stored bcrypt hash is sent (employeeRow), so "Sync all" also gives every employee their login.
      */
     public static function rememberPassword(?string $email, ?string $password): void
     {
@@ -243,14 +243,24 @@ class HelperSync
         return array_filter([
             'name' => mb_substr(trim((string) $user->name) ?: $email ?: 'Employee '.$user->id, 0, 255),
             'email' => $validEmail ? $email : null,
-            // Lets the employee log in to the Helper; only when just typed in SetuCRM. Left out = Helper keeps it.
+            // Lets the employee log in to the Helper with the same password as in SetuCRM: the password just typed,
+            // or else the bcrypt hash SetuCRM stores (the Helper keeps it as it is), so "Sync all" sends it too.
             'password' => $validEmail && strlen(self::$passwords[$email] ?? '') <= 200 ? (self::$passwords[$email] ?? null) : null,
+            'password_hash' => $validEmail && ! isset(self::$passwords[$email]) ? self::bcryptHash($user) : null,
             'phone' => $phone !== '' ? mb_substr($phone, 0, 30) : null,
             'designation' => $roles !== '' ? mb_substr($roles, 0, 255) : null,
             'joined_on' => $user->created_at?->toDateString(),
             'is_active' => true,
             'notes' => $user->note ? mb_substr((string) $user->note, 0, 5000) : null,
         ], fn ($v) => $v !== null);
+    }
+
+    /** The user's stored password when it is a bcrypt hash the Helper accepts, else null. */
+    private static function bcryptHash(User $user): ?string
+    {
+        $hash = (string) $user->getRawOriginal('password');
+
+        return preg_match('/^\$2[aby]\$\d{2}\$[.\/A-Za-z0-9]{53}$/', $hash) ? $hash : null;
     }
 
     /** POST to the Helper, waiting out one 429. */
