@@ -20,15 +20,24 @@ const fixFileName = (file) => file?.replace(/\//g, '__')?.replace(/:/g, '-');
 
 export async function useSafeAuthState(folder) {
   await fsp.mkdir(folder, { recursive: true });
-  const chains = new Map(); // file -> promise chain
+  const chains = new Map(); // file -> promise chain, only while that file has a read/write in progress
   const pending = new Set();
 
   const serial = (file, fn) => {
     const prev = chains.get(file) || Promise.resolve();
     const next = prev.then(fn, fn);
-    chains.set(file, next.catch(() => {}));
+    const tail = next.catch(() => {});
+    chains.set(file, tail);
     pending.add(next);
-    next.finally(() => pending.delete(next)).catch(() => {});
+    next
+      .finally(() => {
+        pending.delete(next);
+        // 10 Dec 2026: forget the file once its last queued job is done. Before, every key file ever touched kept an
+        // entry here until the number reconnected, so memory grew all day with every contact (one of the causes of
+        // the 900 MB restarts). A newer job for the same file replaces `tail`, so its entry is kept until it is done.
+        if (chains.get(file) === tail) chains.delete(file);
+      })
+      .catch(() => {});
     return next;
   };
 

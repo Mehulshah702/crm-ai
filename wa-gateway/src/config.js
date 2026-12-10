@@ -30,6 +30,13 @@ export const config = {
   stuckHandlerMs: int('STUCK_HANDLER_SECONDS', 180) * 1000,
   restoreStaggerMs: int('RESTORE_STAGGER_SECONDS', 3) * 1000,
   maxRssMb: int('MAX_RSS_MB', 900),
+  // Night reconnect: once a night, at this hour, every connected number gets a fresh connection, one at a time, which
+  // frees the memory it built up during the day (each number is offline a few seconds). -1 = off.
+  nightReconnectHour: int('NIGHT_RECONNECT_HOUR', 3),
+  nightReconnectTz: process.env.NIGHT_RECONNECT_TZ || 'Asia/Kolkata',
+  // Only when the gateway uses at least this much memory (MB) at that hour. 0 = every night.
+  nightReconnectMinRssMb: int('NIGHT_RECONNECT_MIN_RSS_MB', 0),
+  nightReconnectGapMs: int('NIGHT_RECONNECT_GAP_SECONDS', 10) * 1000,
   logLevel: process.env.LOG_LEVEL || 'info',
   browserName: process.env.BROWSER_NAME || 'SetuCRM',
 };

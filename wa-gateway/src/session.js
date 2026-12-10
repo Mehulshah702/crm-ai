@@ -49,7 +49,9 @@ export class Session {
     this.timer = null;
     this.connecting = false;
     this.wantRunning = false;
-    this.sentCache = new TtlCache({ ttlMs: 24 * 3_600_000, max: 5000 }); // for message retries
+    // Sent messages, for WhatsApp's re-send requests (they come within minutes) and to spot our own echoes. 10 Dec 2026:
+    // was 24 h / 5000 per number, which kept a day of sent messages in memory for each of the ~28 numbers.
+    this.sentCache = new TtlCache({ ttlMs: 2 * 3_600_000, max: 1000 });
     this.sentFiles = new TtlCache({ ttlMs: 3_600_000, max: 2000 }); // message id -> file we kept for it (see send)
     this.retryCache = new TtlCache({ ttlMs: 3_600_000, max: 10000 });
     this.numberCache = new TtlCache({ ttlMs: 24 * 3_600_000, max: 20000 });
@@ -136,10 +138,13 @@ export class Session {
         defaultQueryTimeoutMs: 60_000,
         generateHighQualityLinkPreview: false,
         msgRetryCounterCache: this.retryCache,
-        // 3 Dec 2026 (owner approved): do NOT ignore Status (status@broadcast) or broadcast lists here. Baileys answers
-        // an ignored jid with NACK UnhandledError; for Status media WhatsApp then closes the stream ("Stream Errored
-        // (ack)"), which dropped every number every 50 min. normalize() still drops these chats (isSupportedChat).
-        shouldIgnoreJid: (jid) => !isSupportedChat(jid) && !isJidStatusBroadcast(jid) && !isJidBroadcast(jid),
+        // Status (status@broadcast) IS ignored: it is acked and dropped before Baileys decrypts it, so contacts' Status
+        // posts no longer fill memory with decrypted messages and their encryption keys (10 Dec 2026; one of the causes
+        // of the 900 MB restarts). This is safe ONLY with patches/baileys+7.0.0-rc14.patch: Baileys answers an ignored
+        // jid with an error ack (NACK), which made WhatsApp drop every number every 50 min (3 Dec); the patch turns
+        // that answer into a plain "received" ack for status@broadcast. `npm run check` fails if the patch is missing.
+        // Broadcast lists stay un-ignored; normalize() drops them (isSupportedChat).
+        shouldIgnoreJid: (jid) => isJidStatusBroadcast(jid) || (!isSupportedChat(jid) && !isJidBroadcast(jid)),
         getMessage: async (key) => this.sentCache.get(key.id),
       });
       this.sock = sock;
@@ -280,6 +285,26 @@ export class Session {
       this.timer = null;
       this.connect().catch((err) => this.log.error({ err: err.message }, 'reconnect failed'));
     }, delay);
+  }
+
+  /**
+   * Planned reconnect (the nightly memory clean-up, manager.nightReconnect): a fresh socket with the same login, so
+   * everything the old connection held in memory is let go. No QR. Resolves true once connected again, false if not
+   * back within maxWaitMs (the normal reconnect logic and watchdog then carry on as after any drop).
+   */
+  async refresh(maxWaitMs = 60_000) {
+    if (!this.wantRunning || this.status !== 'connected' || this.connecting) return false;
+    // Tell the CRM when it went down: a customer message that arrives during these seconds comes back as catch-up,
+    // and the CRM treats it as live only if it falls between last_disconnected_at and the reconnect.
+    this.lastDisconnect = { code: null, reason: 'planned night reconnect (memory clean-up)', at: new Date().toISOString() };
+    this.log.info('night reconnect');
+    this.setStatus('reconnecting', { hint: 'Planned night reconnect, back in a few seconds.' });
+    await this.connect();
+    const until = Date.now() + maxWaitMs;
+    while (this.status !== 'connected' && Date.now() < until && !this.manager.shuttingDown) {
+      await new Promise((r) => setTimeout(r, 1000));
+    }
+    return this.status === 'connected';
   }
 
   /** Called every minute by the manager. Repairs sessions that look stuck. */
