@@ -287,6 +287,26 @@ export class Session {
     }, delay);
   }
 
+  /**
+   * Planned reconnect (the nightly memory clean-up, manager.nightReconnect): a fresh socket with the same login, so
+   * everything the old connection held in memory is let go. No QR. Resolves true once connected again, false if not
+   * back within maxWaitMs (the normal reconnect logic and watchdog then carry on as after any drop).
+   */
+  async refresh(maxWaitMs = 60_000) {
+    if (!this.wantRunning || this.status !== 'connected' || this.connecting) return false;
+    // Tell the CRM when it went down: a customer message that arrives during these seconds comes back as catch-up,
+    // and the CRM treats it as live only if it falls between last_disconnected_at and the reconnect.
+    this.lastDisconnect = { code: null, reason: 'planned night reconnect (memory clean-up)', at: new Date().toISOString() };
+    this.log.info('night reconnect');
+    this.setStatus('reconnecting', { hint: 'Planned night reconnect, back in a few seconds.' });
+    await this.connect();
+    const until = Date.now() + maxWaitMs;
+    while (this.status !== 'connected' && Date.now() < until && !this.manager.shuttingDown) {
+      await new Promise((r) => setTimeout(r, 1000));
+    }
+    return this.status === 'connected';
+  }
+
   /** Called every minute by the manager. Repairs sessions that look stuck. */
   async watchdog() {
     if (!this.wantRunning || this.connecting) return;

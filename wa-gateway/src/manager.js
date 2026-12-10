@@ -8,6 +8,14 @@ import { Session } from './session.js';
 
 const ID_RE = /^[A-Za-z0-9_-]{1,64}$/;
 export const isValidSessionId = (id) => ID_RE.test(String(id || ''));
+const rssMb = () => Math.round(process.memoryUsage().rss / 1048576);
+
+/** Today's date and the hour in a time zone, e.g. { day: '2026-12-10', hour: 3 }. Throws on an unknown zone. */
+export function localClock(timeZone, now = new Date()) {
+  const day = new Intl.DateTimeFormat('en-CA', { timeZone, year: 'numeric', month: '2-digit', day: '2-digit' }).format(now);
+  const hour = Number(new Intl.DateTimeFormat('en-GB', { timeZone, hour: 'numeric', hourCycle: 'h23' }).format(now));
+  return { day, hour };
+}
 
 class Manager {
   constructor() {
@@ -15,6 +23,8 @@ class Manager {
     this.waVersion = undefined; // undefined = Baileys' bundled version
     this.versionCheckedAt = null;
     this.shuttingDown = false;
+    this.nightRunning = false;
+    this.lastNight = { day: null }; // last night reconnect, shown on /health
     fs.mkdirSync(sessionsDir, { recursive: true });
     fs.mkdirSync(mediaDir, { recursive: true });
   }
@@ -111,8 +121,70 @@ class Manager {
       }, 60_000).unref();
     }
 
+    // Night reconnect: frees the memory the connections built up during the day (see nightReconnect).
+    if (config.nightReconnectHour >= 0) {
+      try {
+        localClock(config.nightReconnectTz); // fail now, loudly, on a wrong time zone name
+        setInterval(() => {
+          const { day, hour } = localClock(config.nightReconnectTz);
+          // Not on a gateway that has just started: its connections are fresh anyway.
+          if (hour !== config.nightReconnectHour || this.lastNight.day === day || process.uptime() < 3600) return;
+          this.lastNight.day = day;
+          this.nightReconnect().catch((err) => logger.error({ err: err.message }, 'night reconnect failed'));
+        }, 60_000).unref();
+      } catch (err) {
+        logger.error({ err: err.message, tz: config.nightReconnectTz }, 'NIGHT_RECONNECT_TZ is not a time zone, night reconnect is off');
+      }
+    }
+
     // No media cleanup: SetuCRM keeps no copy of received files. This folder is their only home, so nothing
     // here is deleted automatically (a purged number's folder is removed by DELETE /sessions/:id/media).
+  }
+
+  /**
+   * Give every connected number a fresh connection, one at a time, a few seconds apart. Each is offline only a few
+   * seconds (same login, no QR; WhatsApp delivers what arrived meanwhile); the others stay online. Frees what the
+   * connections held in memory (Baileys' own caches included). Runs once a night, see startTimers.
+   */
+  async nightReconnect() {
+    if (this.nightRunning || this.shuttingDown) return;
+    const rssBefore = rssMb();
+    if (config.nightReconnectMinRssMb > 0 && rssBefore < config.nightReconnectMinRssMb) {
+      logger.info({ rssMb: rssBefore, minMb: config.nightReconnectMinRssMb }, 'night reconnect: memory is low, skipped');
+      Object.assign(this.lastNight, { at: new Date().toISOString(), skipped: true, rss_before_mb: rssBefore });
+      return;
+    }
+    this.nightRunning = true;
+    const started = Date.now();
+    let reconnected = 0;
+    const notBack = [];
+    logger.info({ rssMb: rssBefore }, 'night reconnect: starting');
+    try {
+      for (const s of [...this.sessions.values()]) {
+        if (this.shuttingDown) break;
+        if (!s.wantRunning || s.status !== 'connected') continue; // only numbers that are up; the rest have their own repair
+        const ok = await s.refresh().catch((err) => {
+          logger.error({ session: s.id, err: err.message }, 'night reconnect of a number failed');
+          return false;
+        });
+        if (ok) reconnected++;
+        else notBack.push(s.id);
+        await new Promise((r) => setTimeout(r, config.nightReconnectGapMs));
+      }
+    } finally {
+      this.nightRunning = false;
+    }
+    const result = {
+      at: new Date().toISOString(),
+      skipped: false,
+      reconnected,
+      not_back_yet: notBack,
+      minutes: Math.round((Date.now() - started) / 6000) / 10,
+      rss_before_mb: rssBefore,
+      rss_after_mb: rssMb(), // may keep falling for a while: Node returns freed memory to the server slowly
+    };
+    Object.assign(this.lastNight, result);
+    logger.info(result, 'night reconnect: finished');
   }
 
   async stopAll() {

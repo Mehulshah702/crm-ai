@@ -38,6 +38,9 @@ app.get('/health', (_req, res) => {
     outbox_pending: outboxStats.pending(),
     outbox_last_ok_at: outboxStats.lastOkAt,
     outbox_last_error: outboxStats.lastError,
+    night_reconnect: config.nightReconnectHour >= 0
+      ? { hour: config.nightReconnectHour, time_zone: config.nightReconnectTz, running: manager.nightRunning, last: manager.lastNight.at ? manager.lastNight : null }
+      : 'off',
   });
 });
 
