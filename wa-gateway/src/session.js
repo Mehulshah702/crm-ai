@@ -49,7 +49,9 @@ export class Session {
     this.timer = null;
     this.connecting = false;
     this.wantRunning = false;
-    this.sentCache = new TtlCache({ ttlMs: 24 * 3_600_000, max: 5000 }); // for message retries
+    // Sent messages, for WhatsApp's re-send requests (they come within minutes) and to spot our own echoes. 10 Dec 2026:
+    // was 24 h / 5000 per number, which kept a day of sent messages in memory for each of the ~28 numbers.
+    this.sentCache = new TtlCache({ ttlMs: 2 * 3_600_000, max: 1000 });
     this.sentFiles = new TtlCache({ ttlMs: 3_600_000, max: 2000 }); // message id -> file we kept for it (see send)
     this.retryCache = new TtlCache({ ttlMs: 3_600_000, max: 10000 });
     this.numberCache = new TtlCache({ ttlMs: 24 * 3_600_000, max: 20000 });
@@ -136,10 +138,13 @@ export class Session {
         defaultQueryTimeoutMs: 60_000,
         generateHighQualityLinkPreview: false,
         msgRetryCounterCache: this.retryCache,
-        // 3 Dec 2026 (owner approved): do NOT ignore Status (status@broadcast) or broadcast lists here. Baileys answers
-        // an ignored jid with NACK UnhandledError; for Status media WhatsApp then closes the stream ("Stream Errored
-        // (ack)"), which dropped every number every 50 min. normalize() still drops these chats (isSupportedChat).
-        shouldIgnoreJid: (jid) => !isSupportedChat(jid) && !isJidStatusBroadcast(jid) && !isJidBroadcast(jid),
+        // Status (status@broadcast) IS ignored: it is acked and dropped before Baileys decrypts it, so contacts' Status
+        // posts no longer fill memory with decrypted messages and their encryption keys (10 Dec 2026; one of the causes
+        // of the 900 MB restarts). This is safe ONLY with patches/baileys+7.0.0-rc14.patch: Baileys answers an ignored
+        // jid with an error ack (NACK), which made WhatsApp drop every number every 50 min (3 Dec); the patch turns
+        // that answer into a plain "received" ack for status@broadcast. `npm run check` fails if the patch is missing.
+        // Broadcast lists stay un-ignored; normalize() drops them (isSupportedChat).
+        shouldIgnoreJid: (jid) => isJidStatusBroadcast(jid) || (!isSupportedChat(jid) && !isJidBroadcast(jid)),
         getMessage: async (key) => this.sentCache.get(key.id),
       });
       this.sock = sock;

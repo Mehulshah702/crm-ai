@@ -11,7 +11,7 @@ import {
   normalizeMessageContent,
 } from 'baileys';
 import { config } from './config.js';
-import { receivedFileName, saveMedia } from './media.js';
+import { receivedFileName, saveMediaStream } from './media.js';
 import { withTimeout } from './timeout.js';
 import { baileysLogger, logger } from './logger.js';
 
@@ -141,22 +141,30 @@ export async function normalize(session, msg, { download = true } = {}) {
         out.media.size = kept.size;
       }
     } else {
+      // Time-limited: an expired file makes Baileys ask the phone to re-upload it and wait for the answer,
+      // which arrives as an event of this same session, queued behind this very handler. Without a limit
+      // the wait never ends and every later message of the number is stuck (status still "connected").
+      // One limit covers both getting the file and writing it: when it runs out, the download is stopped.
+      const limit = new AbortController();
+      const timer = setTimeout(
+        () => limit.abort(Object.assign(new Error(`media download timed out after ${Math.round(config.mediaTimeoutMs / 1000)}s`), { status: 504 })),
+        config.mediaTimeoutMs,
+      );
+      // 10 Dec 2026: 'stream', written to disk piece by piece (saveMediaStream), instead of 'buffer', which held the
+      // whole file (up to MAX_MEDIA_MB) in memory first. Errors and the re-upload request work the same in both modes.
+      const download = downloadMediaMessage(msg, 'stream', {}, { logger: baileysLogger, reuploadRequest: session.sock.updateMediaMessage });
       try {
-        // Time-limited: an expired file makes Baileys ask the phone to re-upload it and wait for the answer,
-        // which arrives as an event of this same session, queued behind this very handler. Without a limit
-        // the wait never ends and every later message of the number is stuck (status still "connected").
-        const buf = await withTimeout(
-          downloadMediaMessage(msg, 'buffer', {}, { logger: baileysLogger, reuploadRequest: session.sock.updateMediaMessage }),
-          config.mediaTimeoutMs,
-          'media download',
-        );
+        const timedOut = new Promise((_, reject) => limit.signal.addEventListener('abort', () => reject(limit.signal.reason), { once: true }));
+        const stream = await Promise.race([download, timedOut]);
         const file = receivedFileName(session.id, key.id, mime, d.fileName);
-        await saveMedia(session.id, file, buf);
+        out.media.size = await saveMediaStream(session.id, file, stream, { maxBytes: config.maxMediaMb * 1024 * 1024, signal: limit.signal });
         out.media.file = file;
-        out.media.size = buf.length;
       } catch (err) {
+        download.then((s) => s?.destroy?.(), () => {}); // a download that answers after the limit is closed at once
         out.media.skipped = 'download_failed';
         logger.warn({ session: session.id, id: key.id, err: err.message }, 'media download failed');
+      } finally {
+        clearTimeout(timer);
       }
     }
   }

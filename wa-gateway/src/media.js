@@ -1,6 +1,9 @@
 import crypto from 'node:crypto';
+import { createWriteStream } from 'node:fs';
 import fs from 'node:fs/promises';
 import path from 'node:path';
+import { Transform } from 'node:stream';
+import { pipeline } from 'node:stream/promises';
 import { mediaDir } from './config.js';
 
 /**
@@ -51,6 +54,35 @@ export async function saveMedia(sessionId, file, buf, { onlyIfNew = false } = {}
     await fs.writeFile(tmp, buf);
     await fs.rename(tmp, full);
   } catch (err) {
+    await fs.rm(tmp, { force: true }).catch(() => {});
+    throw err;
+  }
+}
+
+/**
+ * Same as saveMedia, but writes a download stream piece by piece, so a 16 MB video never sits whole in memory
+ * (10 Dec 2026: received files used to be read fully into a Buffer first). Returns the number of bytes written.
+ * maxBytes: stop and fail if the file turns out bigger. signal: abort (time limit) stops the download and the write.
+ */
+export async function saveMediaStream(sessionId, file, stream, { maxBytes = 0, signal } = {}) {
+  const dir = path.join(mediaDir, sessionId);
+  const full = path.join(dir, file);
+  await fs.mkdir(dir, { recursive: true });
+  const tmp = `${full}.${crypto.randomBytes(4).toString('hex')}.tmp`;
+  let size = 0;
+  const count = new Transform({
+    transform(chunk, _enc, cb) {
+      size += chunk.length;
+      if (maxBytes && size > maxBytes) return cb(new Error(`file is larger than ${Math.round(maxBytes / 1048576)} MB`));
+      cb(null, chunk);
+    },
+  });
+  try {
+    await pipeline(stream, count, createWriteStream(tmp), { signal });
+    await fs.rename(tmp, full);
+    return size;
+  } catch (err) {
+    stream.destroy?.();
     await fs.rm(tmp, { force: true }).catch(() => {});
     throw err;
   }
