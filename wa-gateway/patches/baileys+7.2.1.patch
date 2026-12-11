@@ -1,0 +1,18 @@
+diff --git a/node_modules/baileys/lib/Socket/messages-recv.js b/node_modules/baileys/lib/Socket/messages-recv.js
+index 36481d0..93df9a9 100644
+--- a/node_modules/baileys/lib/Socket/messages-recv.js
++++ b/node_modules/baileys/lib/Socket/messages-recv.js
+@@ -579,6 +579,13 @@ export const makeMessagesRecvSocket = (config) => {
+         }
+     };
+     const sendMessageAck = async (node, errorCode) => {
++        // SetuCRM patch: never NACK a WhatsApp Status. The gateway ignores status@broadcast (shouldIgnoreJid), and
++        // Baileys answers an ignored message with a NACK; WhatsApp then redelivers it and, after ~50 min, closes the
++        // stream ("Stream Errored (ack)"). A plain ack = "received", never "read". See wa-gateway/patches/README.md.
++        if (errorCode !== undefined && (node.tag === 'status' || (node.tag === 'message' && node.attrs?.from === 'status@broadcast'))) {
++            logger.debug({ id: node.attrs.id, tag: node.tag, errorCode }, 'setucrm: status message acked without error code');
++            errorCode = undefined;
++        }
+         // an unpaired companion has no creds.me yet but still acks notifications (companion_reg_refresh);
+         // only message acks carry our id
+         const stanza = buildAckStanza(node, errorCode, authState.creds.me?.id);

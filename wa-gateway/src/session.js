@@ -1,6 +1,6 @@
 import path from 'node:path';
 import QRCode from 'qrcode';
-import makeWASocket, { Browsers, buildAckStanza, DisconnectReason, isJidBroadcast, isJidStatusBroadcast, makeCacheableSignalKeyStore } from 'baileys';
+import makeWASocket, { Browsers, DisconnectReason, isJidBroadcast, isJidStatusBroadcast, makeCacheableSignalKeyStore } from 'baileys';
 import { useSafeAuthState, wipeAuth, hasSavedLogin } from './auth-state.js';
 import { TtlCache } from './cache.js';
 import { config, sessionsDir } from './config.js';
@@ -140,7 +140,7 @@ export class Session {
         msgRetryCounterCache: this.retryCache,
         // Status (status@broadcast) IS ignored: it is acked and dropped before Baileys decrypts it, so contacts' Status
         // posts no longer fill memory with decrypted messages and their encryption keys (10 Dec 2026; one of the causes
-        // of the 900 MB restarts). This is safe ONLY with patches/baileys+7.0.0-rc14.patch: Baileys answers an ignored
+        // of the 900 MB restarts). This is safe ONLY with patches/baileys+7.2.1.patch: Baileys answers an ignored
         // jid with an error ack (NACK), which made WhatsApp drop every number every 50 min (3 Dec); the patch turns
         // that answer into a plain "received" ack for status@broadcast. `npm run check` fails if the patch is missing.
         // Broadcast lists stay un-ignored; normalize() drops them (isSupportedChat).
@@ -150,15 +150,8 @@ export class Session {
       this.sock = sock;
       this.lastActivityAt = Date.now();
 
-      // 7 Dec 2026: WhatsApp now sends contacts' Status updates as a <status> stanza. Baileys rc14 has no handler
-      // for it, so it was never acked and WhatsApp closed the connection about every 50 min ("Stream Errored (ack)",
-      // ack class="status"). Ack it right away without decrypting it: the CRM never shows Status, and a plain ack
-      // means "received", never "read". Remove this when Baileys handles 'CB:status' itself (upstream already does).
-      sock.ws.on('CB:status', (node) => {
-        if (this.sock !== sock) return;
-        sock.sendNode(buildAckStanza(node, undefined, sock.authState?.creds?.me?.id))
-          .catch((err) => this.log.warn({ err: err.message, id: node.attrs?.id }, 'status ack failed'));
-      });
+      // <status> stanzas (contacts' Status updates, 7 Dec 2026) are answered by Baileys itself since 7.x (handleStatus):
+      // ignored status@broadcast gets an ack, and patches/baileys+7.2.1.patch makes sure it is never an error ack.
 
       this.handlerBusySince = null;
       sock.ev.process(async (events) => {
