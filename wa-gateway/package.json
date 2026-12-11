@@ -9,13 +9,13 @@
     "start": "node src/index.js",
     "postinstall": "patch-package --error-on-fail",
     "check": "for f in src/*.js; do node --check $f || exit 1; done && npm run check:patch",
-    "check:patch": "grep -q \"setucrm: status message acked without error code\" node_modules/baileys/lib/Socket/messages-recv.js && grep -q \"output.on('close', () => fetched.destroy())\" node_modules/baileys/lib/Utils/messages-media.js && echo \"baileys patches: OK\" || { echo \"baileys patches: MISSING (run npm install)\"; exit 1; }"
+    "check:patch": "grep -q \"setucrm: status message acked without error code\" node_modules/baileys/lib/Socket/messages-recv.js && echo \"baileys patch: OK\" || { echo \"baileys patch: MISSING (run npm install)\"; exit 1; }"
   },
   "engines": {
     "node": ">=20"
   },
   "dependencies": {
-    "baileys": "7.0.0-rc14",
+    "baileys": "7.2.1",
     "dotenv": "16.4.7",
     "express": "4.21.2",
     "patch-package": "8.0.0",

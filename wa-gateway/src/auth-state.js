@@ -74,6 +74,23 @@ export async function useSafeAuthState(folder) {
 
   const removeData = (file) => serial(file, () => fsp.unlink(full(file)).catch(() => {}));
 
+  /**
+   * Every stored key of one type, as { id, file }. File names are `${type}-${id}.json` with fixFileName applied; only
+   * two id spaces contain the characters it changes: sender-key ids hold "::" (stored "--") and app-state-sync-key ids
+   * are base64 with "/" (stored "__"). sender-key-memory files share the "sender-key-" prefix and are not sender keys.
+   */
+  async function* filesOfType(type) {
+    const prefix = `${fixFileName(type)}-`;
+    const others = ['sender-key-memory'].filter((t) => t !== type && t.startsWith(`${type}-`)).map((t) => `${fixFileName(t)}-`);
+    for (const name of await fsp.readdir(folder).catch(() => [])) {
+      if (!name.startsWith(prefix) || !name.endsWith('.json') || others.some((p) => name.startsWith(p))) continue;
+      let id = name.slice(prefix.length, -'.json'.length);
+      if (type === 'sender-key') id = id.replace(/--/g, '::');
+      else if (type === 'app-state-sync-key') id = id.replace(/__/g, '/');
+      yield { id, file: `${type}-${id}.json` };
+    }
+  }
+
   // ---- load creds, falling back to the backup copy ----
   let creds = null;
   let restoredFromBackup = false;
@@ -134,6 +151,19 @@ export async function useSafeAuthState(folder) {
             }
           }
           await Promise.all(tasks);
+        },
+        // Baileys 7.x enumerates stored keys: to rebuild the device list of contacts from before 7.x (their sessions
+        // are the only record of which devices exist) and to clean up message secrets. Without these it falls back
+        // to each contact's main phone only. Same rules as Baileys' own useMultiFileAuthState.
+        list: async function* (type) {
+          for await (const { id, file } of filesOfType(type)) {
+            let value = await readData(file);
+            if (type === 'app-state-sync-key' && value) value = proto.Message.AppStateSyncKeyData.fromObject(value);
+            if (value !== null && value !== undefined) yield [id, value];
+          }
+        },
+        listIds: async function* (type) {
+          for await (const { id } of filesOfType(type)) yield id;
         },
       },
     },
