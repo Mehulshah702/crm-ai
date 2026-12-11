@@ -229,59 +229,34 @@ class PipelineController extends Controller
     }
 
     /**
-     * Sub-pipeline stages that inherit from each of a master pipeline's own
-     * stages, as master_stage_id => [child stage ids]. Resolved once per
-     * request so the per-column queries below don't each go looking.
+     * Stage ids a board column draws from: only the column's own stage. A
+     * master pipeline does not show the leads of the sub-pipeline stages
+     * linked to it (master_stage_id); each pipeline's board shows only the
+     * leads in its own stages. The link is still used to copy master stage
+     * changes and settings down to the sub-pipelines.
      */
-    private function childStageMap(Pipeline $pipeline): array
+    private function stageSourceIds(PiplelineStages $stage): array
     {
-        if (!$pipeline->is_master) {
-            return [];
-        }
-
-        return PiplelineStages::whereIn('master_stage_id', $pipeline->stages->pluck('id'))
-            ->get(['id', 'master_stage_id'])
-            ->groupBy('master_stage_id')
-            ->map(fn ($rows) => $rows->pluck('id')->all())
-            ->all();
+        return [$stage->id];
     }
 
-    /**
-     * Stage ids a column draws from. On a master pipeline a column also shows
-     * the leads sitting in the sub-pipeline stages that inherit from it, so
-     * the column is one query over several stage ids rather than a second
-     * query merged in afterwards.
-     */
-    private function stageSourceIds(PiplelineStages $stage, array $childMap): array
-    {
-        return array_merge([$stage->id], $childMap[$stage->id] ?? []);
-    }
-
-    /** Every stage id on the board, own stages plus inherited child stages. */
+    /** Every stage id on the board: the pipeline's own stages. */
     private function boardStageIds(Pipeline $pipeline): array
     {
-        $childMap = $this->childStageMap($pipeline);
-        $ids      = [];
-
-        foreach ($pipeline->stages as $stage) {
-            $ids = array_merge($ids, $this->stageSourceIds($stage, $childMap));
-        }
-
-        return $ids;
+        return $pipeline->stages->pluck('id')->all();
     }
 
     /**
      * Stage ids the "Refine Audience" Stage filter allows: the whole board, or
-     * one column when a stage is picked. Going through stageSourceIds means a
-     * master-pipeline stage also matches its sub-pipeline stages, so the
-     * filter returns exactly the leads that stage's board column shows.
+     * one column when a stage is picked, so the filter returns exactly the
+     * leads that stage's board column shows.
      */
     private function filteredStageIds(Request $request, Pipeline $pipeline): array
     {
         $stage = $pipeline->stages->firstWhere('id', (int) $request->input('stage'));
 
         return $stage
-            ? $this->stageSourceIds($stage, $this->childStageMap($pipeline))
+            ? $this->stageSourceIds($stage)
             : $this->boardStageIds($pipeline);
     }
 
@@ -297,7 +272,6 @@ class PipelineController extends Controller
      */
     private function boardColumnLeads(Request $request, Pipeline $pipeline): array
     {
-        $childMap = $this->childStageMap($pipeline);
         $allowed  = $this->filteredStageIds($request, $pipeline);
 
         $leads    = [];
@@ -308,7 +282,7 @@ class PipelineController extends Controller
             $leads[$stage->id]  = new EloquentCollection();
             $totals[$stage->id] = 0;
 
-            foreach (array_intersect($this->stageSourceIds($stage, $childMap), $allowed) as $stageId) {
+            foreach (array_intersect($this->stageSourceIds($stage), $allowed) as $stageId) {
                 $columnOf[$stageId] = $stage->id;
             }
         }
@@ -559,7 +533,7 @@ class PipelineController extends Controller
 
         // With the Stage filter set, every other column comes back empty.
         $stageIds = array_values(array_intersect(
-            $this->stageSourceIds($stage, $this->childStageMap($pipeline)),
+            $this->stageSourceIds($stage),
             $this->filteredStageIds($request, $pipeline)
         ));
 
@@ -609,13 +583,12 @@ class PipelineController extends Controller
         $since = $since->max($now->copy()->subDay())->min($now);
 
         $pipeline->loadMissing('stages');
-        $childMap = $this->childStageMap($pipeline);
         $allowed  = $this->filteredStageIds($request, $pipeline);
         $columnOf = [];
         $columns  = [];
         foreach ($pipeline->stages as $stage) {
             $columns[$stage->id] = $stage;
-            foreach (array_intersect($this->stageSourceIds($stage, $childMap), $allowed) as $stageId) {
+            foreach (array_intersect($this->stageSourceIds($stage), $allowed) as $stageId) {
                 $columnOf[$stageId] = $stage->id;
             }
         }
@@ -762,17 +735,14 @@ class PipelineController extends Controller
     }
 
     /**
-     * stage id => the column heading it appears under. A master pipeline shows
-     * inherited leads under the master stage, so a child stage id maps to its
-     * master's name — the same label the board column carries.
+     * stage id => the column heading it appears under.
      */
     private function stageLabelMap(Pipeline $pipeline): array
     {
         $labels   = [];
-        $childMap = $this->childStageMap($pipeline);
 
         foreach ($pipeline->stages as $stage) {
-            foreach ($this->stageSourceIds($stage, $childMap) as $stageId) {
+            foreach ($this->stageSourceIds($stage) as $stageId) {
                 $labels[$stageId] = ['id' => $stage->id, 'name' => $stage->name];
             }
         }
