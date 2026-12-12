@@ -12,8 +12,14 @@ module.exports = {
       restart_delay: 3000,
       exp_backoff_restart_delay: 2000,
       kill_timeout: 12000, // let it save logins before stopping
-      max_memory_restart: '1G',
-      env: { NODE_ENV: 'production' },
+      // Last resort only: the gateway restarts itself cleanly at MAX_RSS_MB (2048) first, and frees memory at
+      // MEM_CLEAN_MB (1200) before that. pm2 must stay above MAX_RSS_MB or it kills the process mid-save.
+      max_memory_restart: '2200M',
+      // --expose-gc: lets the Clean level (src/memory.js) run a full garbage collection after flushing caches.
+      node_args: '--expose-gc',
+      // MALLOC_ARENA_MAX=2: fewer glibc malloc arenas, so freed memory goes back to the server instead of staying
+      // reserved by the process. Needs `pm2 restart ecosystem.config.cjs --update-env` to take effect.
+      env: { NODE_ENV: 'production', MALLOC_ARENA_MAX: '2' },
     },
   ],
 };
