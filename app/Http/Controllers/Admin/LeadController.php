@@ -1653,18 +1653,34 @@ class LeadController extends Controller
         }
         $this->authorizeLeadAccess($lead);
 
-        $oldStageId = $lead->stage_id;
+        $oldStageId    = $lead->stage_id;
+        $oldPipelineId = (int) $lead->pipeline_id;
+
+        // A lead from an employee pipeline dragged on the Default (master) board lands in the master stage's column:
+        // it stays in its own pipeline, in the stage linked to that column. Any other cross-pipeline drop moves the
+        // pipeline with the stage, so stage and pipeline never disagree.
+        $target = PiplelineStages::with('pipeline')->findOrFail($request->stage_id);
+        if ((int) $target->pipeline_id !== $oldPipelineId && $oldPipelineId) {
+            $target = $this->linkedStageIn($target, $oldPipelineId) ?? $target;
+        }
+        $newStageId = (int) $target->id;
+
         $lead->update([
-            'stage_id' => $request->stage_id,
+            'stage_id'    => $newStageId,
+            'pipeline_id' => $target->pipeline_id,
         ]);
 
-        if ($oldStageId != $request->stage_id) {
+        if ($oldPipelineId !== (int) $target->pipeline_id) {
+            $this->log($lead, 'pipeline_changed', 'Lead moved to pipeline: ' . ($target->pipeline->name ?? $target->pipeline_id), ['from' => $oldPipelineId, 'to' => $target->pipeline_id]);
+        }
+
+        if ($oldStageId != $newStageId) {
             $lead->load('stage');
             $oldStage = \App\Models\PiplelineStages::find($oldStageId);
-            $this->log($lead, 'stage_changed', 'Stage changed to: ' . ($lead->stage->name ?? $request->stage_id), [
+            $this->log($lead, 'stage_changed', 'Stage changed to: ' . ($lead->stage->name ?? $newStageId), [
                 'from'      => $oldStageId,
                 'from_name' => $oldStage ? $oldStage->name : null,
-                'to'        => $request->stage_id,
+                'to'        => $newStageId,
             ]);
 
             // Trigger follow-up automation

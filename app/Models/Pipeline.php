@@ -23,6 +23,25 @@ class Pipeline extends Model
         'is_paused' => 'boolean',
     ];
 
+    /**
+     * Ids of a company's EMPLOYEE pipelines: not the master, and every stage copied from the master pipeline
+     * (master_stage_id set). A pipeline with any stage of its own is a SUB pipeline. Same rule as the sidebar
+     * (admin/partials/sidebar-pipelines.blade.php). The master (Default) board shows employee-pipeline leads.
+     *
+     * @return int[]
+     */
+    public static function employeePipelineIds(int $adminId): array
+    {
+        return static::query()
+            ->where('admin_id', $adminId)
+            ->where('is_master', false)
+            ->whereHas('stages')
+            ->whereDoesntHave('stages', fn ($q) => $q->whereNull('master_stage_id'))
+            ->pluck('id')
+            ->map(fn ($id) => (int) $id)
+            ->all();
+    }
+
     /** Global scope that hides Data Source mirror pipelines from every pipeline list. */
     public const DATASOURCE_SCOPE = 'datasource';
 
