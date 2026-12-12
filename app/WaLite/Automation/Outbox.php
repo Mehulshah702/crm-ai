@@ -49,13 +49,17 @@ class Outbox
             if (! $disk->exists($media['path'])) {
                 throw new RuntimeException('The attachment "'.($media['name'] ?? 'file').'" is missing.');
             }
-            $bytes = $disk->get($media['path']);
             $mime = $media['mime'] ?: 'application/octet-stream';
             $type = Str::startsWith($mime, 'image/') ? 'image' : (Str::startsWith($mime, 'video/') ? 'video' : (Str::startsWith($mime, 'audio/') ? 'audio' : 'document'));
             // No 'store': this file is an attachment the CRM owns (template, broadcast, Salesbot) and sends again and again.
             // The message just points at it, so no second copy is made anywhere, however many people receive it.
-            $payload = ['base64' => base64_encode($bytes), 'mimetype' => $mime, 'filename' => $media['name'] ?: 'file'];
-            $upload = ['type' => $type, 'path' => $media['path'], 'mime' => $mime, 'name' => mb_substr($media['name'] ?: 'file', 0, 250), 'size' => strlen($bytes)];
+            // On a local disk the gateway gets the file's path (GatewayClient::send: from disk, or read there), so the
+            // brochure is never loaded into PHP's memory either.
+            $local = config('filesystems.disks.'.config('walite.media_disk', 'local').'.driver') === 'local';
+            $payload = $local
+                ? ['file' => $disk->path($media['path']), 'mimetype' => $mime, 'filename' => $media['name'] ?: 'file']
+                : ['base64' => base64_encode($disk->get($media['path'])), 'mimetype' => $mime, 'filename' => $media['name'] ?: 'file'];
+            $upload = ['type' => $type, 'path' => $media['path'], 'mime' => $mime, 'name' => mb_substr($media['name'] ?: 'file', 0, 250), 'size' => (int) $disk->size($media['path'])];
         }
         if (($text === null || $text === '') && ! $payload) {
             throw new RuntimeException('Nothing to send.');

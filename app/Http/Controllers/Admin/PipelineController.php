@@ -228,22 +228,46 @@ class PipelineController extends Controller
         );
     }
 
+    /** master pipeline id => [master stage id => [employee-pipeline stage ids]], once per request. */
+    private array $childStageMaps = [];
+
     /**
-     * Stage ids a board column draws from: only the column's own stage. A
-     * master pipeline does not show the leads of the sub-pipeline stages
-     * linked to it (master_stage_id); each pipeline's board shows only the
-     * leads in its own stages. The link is still used to copy master stage
-     * changes and settings down to the sub-pipelines.
+     * Stage ids a board column draws from. On the master (Default) pipeline a column also shows the leads in the
+     * EMPLOYEE pipeline stages linked to it (master_stage_id), so the Default board is the whole team's view.
+     * Sub pipelines (any stage of their own) are not shown there: each keeps its leads on its own board only.
+     * Any other pipeline's board shows only its own stages.
      */
     private function stageSourceIds(PiplelineStages $stage): array
     {
-        return [$stage->id];
+        return array_merge([$stage->id], $this->childStageMap((int) $stage->pipeline_id)[$stage->id] ?? []);
     }
 
-    /** Every stage id on the board: the pipeline's own stages. */
+    private function childStageMap(int $pipelineId): array
+    {
+        if (! array_key_exists($pipelineId, $this->childStageMaps)) {
+            $pipeline = Pipeline::find($pipelineId);
+            $this->childStageMaps[$pipelineId] = $pipeline && $pipeline->is_master
+                ? PiplelineStages::whereIn('master_stage_id', PiplelineStages::where('pipeline_id', $pipelineId)->pluck('id'))
+                    ->whereIn('pipeline_id', Pipeline::employeePipelineIds((int) $pipeline->admin_id))
+                    ->get(['id', 'master_stage_id'])
+                    ->groupBy('master_stage_id')
+                    ->map(fn ($rows) => $rows->pluck('id')->all())
+                    ->all()
+                : [];
+        }
+
+        return $this->childStageMaps[$pipelineId];
+    }
+
+    /** Every stage id on the board: its own stages, plus the linked employee-pipeline stages on the master board. */
     private function boardStageIds(Pipeline $pipeline): array
     {
-        return $pipeline->stages->pluck('id')->all();
+        $ids = [];
+        foreach ($pipeline->stages as $stage) {
+            $ids = array_merge($ids, $this->stageSourceIds($stage));
+        }
+
+        return $ids;
     }
 
     /**
@@ -735,7 +759,8 @@ class PipelineController extends Controller
     }
 
     /**
-     * stage id => the column heading it appears under.
+     * stage id => the column heading it appears under. On the master board an employee-pipeline stage maps to the
+     * master stage it is linked to, the same label the board column carries.
      */
     private function stageLabelMap(Pipeline $pipeline): array
     {

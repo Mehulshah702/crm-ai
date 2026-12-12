@@ -17,6 +17,11 @@ return [
         'url' => env('WALITE_GATEWAY_URL', 'http://127.0.0.1:3100'),
         'key' => env('WALITE_GATEWAY_KEY'),
         'timeout' => 30,
+        // Send from disk: give the gateway the file's path on this server instead of the file itself (base64), so a
+        // brochure is read in small pieces instead of being held whole in the gateway's memory (~4x less RAM per
+        // send). Turn on only once the gateway is updated AND runs on this same server. If the gateway cannot read
+        // the file (older gateway, other server, folder not allowed) the message is sent the old way: nothing lost.
+        'send_from_disk' => (bool) env('WALITE_SEND_FROM_DISK', false),
     ],
 
     // Shared secret used to verify webhook calls from the gateway (HMAC-SHA256).

@@ -33,8 +33,35 @@ export const receivedFileName = (sessionId, messageId, mime, name) =>
   `${crypto.createHash('sha1').update(`${sessionId}:${messageId}`).digest('hex').slice(0, 24)}.${extFor(mime, name)}`;
 
 /** A file we sent: named after its content. */
-export const sentFileName = (buf, mime, name) =>
-  `${crypto.createHash('sha256').update(buf).digest('hex').slice(0, 32)}.${extFor(mime, name)}`;
+export const sentFileName = (buf, mime, name) => sentFileNameFromHash(crypto.createHash('sha256').update(buf).digest('hex'), mime, name);
+
+export const sentFileNameFromHash = (sha256hex, mime, name) => `${sha256hex.slice(0, 32)}.${extFor(mime, name)}`;
+
+/** sha256 of a file on disk, read in pieces (never whole in memory). */
+export async function hashFile(full) {
+  const hash = crypto.createHash('sha256');
+  for await (const chunk of (await fs.open(full)).createReadStream()) hash.update(chunk);
+  return hash.digest('hex');
+}
+
+/** Like saveMedia, from a file on disk: copied, never loaded into memory. */
+export async function saveMediaFromFile(sessionId, file, source, size, { onlyIfNew = false } = {}) {
+  const dir = path.join(mediaDir, sessionId);
+  const full = path.join(dir, file);
+  await fs.mkdir(dir, { recursive: true });
+  if (onlyIfNew) {
+    const have = await fs.stat(full).catch(() => null);
+    if (have && have.size === size) return;
+  }
+  const tmp = `${full}.${crypto.randomBytes(4).toString('hex')}.tmp`;
+  try {
+    await fs.copyFile(source, tmp);
+    await fs.rename(tmp, full);
+  } catch (err) {
+    await fs.rm(tmp, { force: true }).catch(() => {});
+    throw err;
+  }
+}
 
 /**
  * Write a file into this session's media folder. It is written aside and renamed, so a reader (the CRM opening

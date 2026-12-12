@@ -36,11 +36,11 @@ class Sender
         if ($file) {
             $mime = $file->getMimeType() ?: 'application/octet-stream';
             $name = $file->getClientOriginalName() ?: 'file';
-            $bytes = file_get_contents($file->getRealPath());
             $type = Str::startsWith($mime, 'image/') ? 'image' : (Str::startsWith($mime, 'video/') ? 'video' : (Str::startsWith($mime, 'audio/') ? 'audio' : 'document'));
             // 'store': the gateway keeps the file and answers with where. The CRM writes nothing: one copy, on the gateway.
-            $media = ['base64' => base64_encode($bytes), 'mimetype' => $mime, 'filename' => $name, 'store' => true];
-            $upload = ['type' => $type, 'path' => null, 'mime' => $mime, 'name' => mb_substr($name, 0, 250), 'size' => strlen($bytes)];
+            // 'file': GatewayClient::send gives the gateway the upload's path (send from disk), or reads it there.
+            $media = ['file' => $file->getRealPath(), 'mimetype' => $mime, 'filename' => $name, 'store' => true];
+            $upload = ['type' => $type, 'path' => null, 'mime' => $mime, 'name' => mb_substr($name, 0, 250), 'size' => (int) $file->getSize()];
         }
 
         $quoted = $replyTo && $replyTo->wa_message_id ? [
