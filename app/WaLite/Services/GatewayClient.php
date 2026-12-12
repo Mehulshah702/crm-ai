@@ -5,6 +5,7 @@ namespace App\WaLite\Services;
 use App\WaLite\Models\WaLiteAccount;
 use Illuminate\Http\Client\PendingRequest;
 use Illuminate\Support\Facades\Http;
+use Illuminate\Support\Facades\Log;
 use RuntimeException;
 
 /** Talks to the Node.js WhatsApp gateway. */
@@ -90,11 +91,48 @@ class GatewayClient
     }
 
     /**
-     * @param  array|null  $media  ['base64' => ..., 'mimetype' => ..., 'filename' => ...]
+     * @param  array|null  $media  ['base64' => ..., 'mimetype' => ..., 'filename' => ...], or ['file' => absolute
+     *                             path on this server, 'mimetype' => ..., 'filename' => ...]: sent from disk when
+     *                             walite.gateway.send_from_disk is on, else read here and sent as base64.
      * @return array{id: string, jid: string, phone: string, timestamp: int}
      */
     /** $quoted: reply to an earlier message — ['id' => wa id, 'from_me' => bool, 'participant' => ?jid, 'type' => ?, 'text' => ?] */
     public function send(WaLiteAccount $account, string $to, ?string $text, ?array $media = null, ?array $quoted = null): array
+    {
+        if ($media !== null && isset($media['file'])) {
+            $file = (string) $media['file'];
+            unset($media['file']);
+            if (config('walite.gateway.send_from_disk')) {
+                try {
+                    return $this->sendNow($account, $to, $text, $media + ['path' => $file], $quoted);
+                } catch (RuntimeException $e) {
+                    if (! self::pathRefused($e->getMessage())) {
+                        throw $e;
+                    }
+                    // Refused before anything was sent: send the same message the old way.
+                    Log::warning('[WaLite] gateway could not send the file from disk, sending it as before: '.$e->getMessage());
+                }
+            }
+            $bytes = is_readable($file) ? file_get_contents($file) : false;
+            if ($bytes === false) {
+                throw new RuntimeException('The attachment "'.($media['filename'] ?? basename($file)).'" could not be read.');
+            }
+            $media['base64'] = base64_encode($bytes);
+        }
+
+        return $this->sendNow($account, $to, $text, $media, $quoted);
+    }
+
+    /**
+     * The gateway refused media.path before sending anything: a gateway without send-from-disk ("media.base64 or
+     * media.url is required"), or one that cannot read that file ("media.path: ...").
+     */
+    public static function pathRefused(string $error): bool
+    {
+        return str_starts_with($error, 'media.path:') || $error === 'media.base64 or media.url is required';
+    }
+
+    protected function sendNow(WaLiteAccount $account, string $to, ?string $text, ?array $media, ?array $quoted): array
     {
         return $this->call('post', "/sessions/{$account->session_key}/send", array_filter([
             'to' => $to,

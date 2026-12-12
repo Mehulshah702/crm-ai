@@ -1,5 +1,10 @@
 import 'dotenv/config';
+import fs from 'node:fs';
+import os from 'node:os';
 import path from 'node:path';
+import { fileURLToPath } from 'node:url';
+
+const gatewayDir = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 
 const required = (name) => {
   const v = (process.env[name] || '').trim();
@@ -24,6 +29,21 @@ export const config = {
   dataDir: path.resolve(process.env.DATA_DIR || './data'),
   historyDays: int('HISTORY_DAYS', 30),
   maxMediaMb: int('MAX_MEDIA_MB', 16),
+  // Send from disk: SetuCRM may send media.path (a file on this server) instead of the file itself (base64), and
+  // the file is then read in small pieces while it is encrypted, never held whole in memory. Only files inside these
+  // folders are read (comma-separated absolute paths). Default: SetuCRM's storage folder next to this gateway, and
+  // the system temp folder (PHP's uploads).
+  mediaPathRoots: (process.env.MEDIA_PATH_ROOTS || [path.join(gatewayDir, '..', 'storage'), os.tmpdir()].join(','))
+    .split(',')
+    .map((p) => p.trim())
+    .filter(Boolean)
+    .map((p) => {
+      try {
+        return fs.realpathSync(path.resolve(p)); // the gateway compares real paths (links resolved)
+      } catch {
+        return path.resolve(p);
+      }
+    }),
   // A photo / file download gives up after this long and the message is stored without it.
   mediaTimeoutMs: int('MEDIA_TIMEOUT_SECONDS', 60) * 1000,
   // A session whose incoming-event handler has been busy this long is stuck: the watchdog reconnects it.

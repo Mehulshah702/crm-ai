@@ -1,3 +1,4 @@
+import fs from 'node:fs/promises';
 import path from 'node:path';
 import QRCode from 'qrcode';
 import makeWASocket, { Browsers, DisconnectReason, isJidBroadcast, isJidStatusBroadcast, makeCacheableSignalKeyStore } from 'baileys';
@@ -5,7 +6,7 @@ import { useSafeAuthState, wipeAuth, hasSavedLogin } from './auth-state.js';
 import { TtlCache } from './cache.js';
 import { config, sessionsDir } from './config.js';
 import { baileysLogger, logger } from './logger.js';
-import { saveMedia, sentFileName } from './media.js';
+import { hashFile, saveMedia, saveMediaFromFile, sentFileName, sentFileNameFromHash } from './media.js';
 import { isSupportedChat, normalize, phoneOf, resolvePnJid } from './normalize.js';
 import { sendEvent } from './outbox.js';
 import { withTimeout } from './timeout.js';
@@ -541,21 +542,25 @@ export class Session {
     const jid = await this.toJid(to);
     let content;
     let buf = null;
+    let file = null; // media.path: { full, size }, read from disk in pieces
     let mimetype = null;
     if (media) {
-      if (media.base64) buf = Buffer.from(media.base64, 'base64');
+      if (media.path) file = await this.sendableFile(media.path);
+      else if (media.base64) buf = Buffer.from(media.base64, 'base64');
       else if (media.url) {
         const r = await fetch(media.url, { signal: AbortSignal.timeout(60_000) });
         if (!r.ok) throw httpError(422, `Could not fetch media (${r.status})`);
         buf = Buffer.from(await r.arrayBuffer());
       } else throw httpError(422, 'media.base64 or media.url is required');
-      if (buf.length > config.maxMediaMb * 1024 * 1024) throw httpError(413, `File is larger than ${config.maxMediaMb} MB`);
+      if ((file ? file.size : buf.length) > config.maxMediaMb * 1024 * 1024) throw httpError(413, `File is larger than ${config.maxMediaMb} MB`);
       mimetype = media.mimetype || 'application/octet-stream';
       const cap = caption || text || undefined;
-      if (mimetype.startsWith('image/') && !mimetype.includes('svg')) content = { image: buf, mimetype, caption: cap };
-      else if (mimetype.startsWith('video/')) content = { video: buf, mimetype, caption: cap };
-      else if (mimetype.startsWith('audio/')) content = { audio: buf, mimetype, ptt: !!media.voice };
-      else content = { document: buf, mimetype, fileName: media.filename || 'file', caption: cap };
+      // From disk, Baileys reads the file as a stream while it encrypts it to a temp file: no whole copy in memory.
+      const src = file ? { url: file.full } : buf;
+      if (mimetype.startsWith('image/') && !mimetype.includes('svg')) content = { image: src, mimetype, caption: cap };
+      else if (mimetype.startsWith('video/')) content = { video: src, mimetype, caption: cap };
+      else if (mimetype.startsWith('audio/')) content = { audio: src, mimetype, ptt: !!media.voice };
+      else content = { document: src, mimetype, fileName: media.filename || 'file', caption: cap };
     } else {
       if (!text || !String(text).trim()) throw httpError(422, '"text" is required');
       content = { text: String(text) };
@@ -568,17 +573,39 @@ export class Session {
     // content, so the same file sent again (a catalogue to many customers) is still one file. Without the flag nothing
     // is kept here (an attachment the CRM owns and re-sends, or an older SetuCRM that keeps its own copy).
     // The message has already gone out: a failure here must not turn it into an error, the chat just lacks the file.
-    if (buf && media.store === true && sent?.key?.id) {
-      const file = sentFileName(buf, mimetype, media.filename);
+    if ((buf || file) && media.store === true && sent?.key?.id) {
       try {
-        await saveMedia(this.id, file, buf, { onlyIfNew: true });
-        this.sentFiles.set(sent.key.id, { file, size: buf.length });
-        out.media = { file, path: `/media/${this.id}/${file}`, mime: mimetype, name: media.filename || null, size: buf.length };
+        const size = file ? file.size : buf.length;
+        const name = file ? sentFileNameFromHash(await hashFile(file.full), mimetype, media.filename) : sentFileName(buf, mimetype, media.filename);
+        if (file) await saveMediaFromFile(this.id, name, file.full, size, { onlyIfNew: true });
+        else await saveMedia(this.id, name, buf, { onlyIfNew: true });
+        this.sentFiles.set(sent.key.id, { file: name, size });
+        out.media = { file: name, path: `/media/${this.id}/${name}`, mime: mimetype, name: media.filename || null, size };
       } catch (err) {
         this.log.error({ err: err.message, id: sent.key.id }, 'could not keep the file we sent (disk full?)');
       }
     }
     return out;
+  }
+
+  /**
+   * media.path: a file on this server that SetuCRM asks us to send (send from disk). Only inside MEDIA_PATH_ROOTS,
+   * after resolving links, so a path can never reach other files. Every refusal starts with "media.path:": SetuCRM
+   * then sends the same message the old way (base64), so nothing is lost and nothing is sent twice.
+   */
+  async sendableFile(given) {
+    if (typeof given !== 'string' || !path.isAbsolute(given)) throw httpError(422, 'media.path: must be an absolute path');
+    let full;
+    try {
+      full = await fs.realpath(given);
+    } catch {
+      throw httpError(422, 'media.path: file not found on the gateway server');
+    }
+    const inside = config.mediaPathRoots.some((root) => full === root || full.startsWith(root + path.sep));
+    if (!inside) throw httpError(422, 'media.path: outside the folders the gateway may read (MEDIA_PATH_ROOTS)');
+    const st = await fs.stat(full).catch(() => null);
+    if (!st?.isFile()) throw httpError(422, 'media.path: not a file');
+    return { full, size: st.size };
   }
 
   async read({ jid, ids }) {
