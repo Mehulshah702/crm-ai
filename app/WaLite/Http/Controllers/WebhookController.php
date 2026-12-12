@@ -2,6 +2,7 @@
 
 namespace App\WaLite\Http\Controllers;
 
+use App\Services\Webhooks\WaLiteWebhooks;
 use App\WaLite\Models\WaLiteAccount;
 use App\WaLite\Services\IngestRetryException;
 use App\WaLite\Services\MessageIngestor;
@@ -37,6 +38,13 @@ class WebhookController extends Controller
         // Gateway start-up self-test: proves URL + secret are right.
         if ($payload['event'] === 'ping') {
             return response()->json(['ok' => true, 'pong' => true]);
+        }
+
+        // Gateway-wide memory level change (not about one number): walite.gateway.memory to every company.
+        if ($payload['event'] === 'gateway_memory') {
+            WaLiteWebhooks::gatewayMemory((array) ($payload['data'] ?? []));
+
+            return response()->json(['ok' => true]);
         }
 
         $account = WaLiteAccount::where('session_key', $payload['session'])->first();

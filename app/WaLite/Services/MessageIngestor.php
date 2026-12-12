@@ -152,8 +152,33 @@ class MessageIngestor
     protected function connection(WaLiteAccount $account, array $data): void
     {
         $status = (string) ($data['status'] ?? 'idle');
-        $update = ['status' => $status, 'status_changed_at' => now()];
         $at = self::gatewayTime($data['at'] ?? null) ?? now();
+
+        // The gateway's periodic status report (every 10 minutes and right after it starts, "report": true). It only
+        // corrects a status that is wrong here. The same status changes nothing, so "connected since" and
+        // "status changed" keep their real times instead of always showing "a few minutes ago". Only what is
+        // missing is filled in.
+        if (! empty($data['report']) && $status === (string) $account->status) {
+            $fill = [];
+            if ($status === 'connected') {
+                if (! $account->connected_at) {
+                    $fill['connected_at'] = self::gatewayTime($data['connected_at'] ?? null) ?? $at;
+                }
+                if (! $account->phone && ! empty($data['phone'])) {
+                    $fill['phone'] = CrmBridge::digits($data['phone']);
+                }
+                if (! $account->wa_name && ! empty($data['name'])) {
+                    $fill['wa_name'] = $data['name'];
+                }
+            }
+            if ($fill) {
+                $account->update($fill);
+            }
+
+            return;
+        }
+
+        $update = ['status' => $status, 'status_changed_at' => now()];
         // When the connection last dropped: the gateway's own record, else the moment we first heard it was not connected.
         $droppedAt = self::gatewayTime($data['last_disconnected_at'] ?? null);
         if ($droppedAt) {
@@ -162,7 +187,7 @@ class MessageIngestor
             $update['last_disconnected_at'] = $at;
         }
         if ($status === 'connected') {
-            $update['connected_at'] = $at;
+            $update['connected_at'] = self::gatewayTime($data['connected_at'] ?? null) ?? $at;
             if (! empty($data['phone'])) {
                 $update['phone'] = CrmBridge::digits($data['phone']);
             }
@@ -170,7 +195,13 @@ class MessageIngestor
                 $update['wa_name'] = $data['name'];
             }
         }
-        $account->update($update);
+        // walite.account.status_changed (WaLiteAccountWebhookObserver) carries the gateway's code and reason.
+        \App\Services\Webhooks\WaLiteWebhooks::withStatusContext($account, [
+            'code' => $data['code'] ?? null,
+            'reason' => $data['reason'] ?? null,
+            'hint' => $data['hint'] ?? null,
+            'source' => 'gateway',
+        ], fn () => $account->update($update));
     }
 
     /** A time from the gateway, never in the future; null when missing or unreadable. */

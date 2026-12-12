@@ -55,6 +55,8 @@ final class WebhookEventCatalogue
         'walite.message.deleted' => ['group' => 'WhatsApp Lite', 'label' => 'WALite message deleted', 'description' => 'A chat message was deleted for everyone. Includes the text it had.'],
         'walite.group.message.edited' => ['group' => 'WhatsApp Lite', 'label' => 'Group message edited', 'description' => 'A message in a shared WhatsApp group was edited. Includes the new text and the previous text.'],
         'walite.group.message.deleted' => ['group' => 'WhatsApp Lite', 'label' => 'Group message deleted', 'description' => 'A message in a shared WhatsApp group was deleted for everyone.'],
+        'walite.account.status_changed' => ['group' => 'WhatsApp Lite', 'label' => 'Number status changed', 'description' => 'A WhatsApp Lite number\'s connection status really changed (connected, reconnecting, logged out, banned...). Includes the old and new status and the reason.'],
+        'walite.gateway.memory' => ['group' => 'WhatsApp Lite', 'label' => 'Gateway memory level changed', 'description' => 'The WhatsApp gateway\'s memory went above (or back below) its clean-up level. Includes the memory in MB.'],
     ];
 
     /** Notes shown under an event group on the webhook form (none at the moment). */

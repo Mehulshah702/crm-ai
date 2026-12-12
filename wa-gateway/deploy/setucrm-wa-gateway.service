@@ -12,12 +12,13 @@ Wants=network-online.target
 Type=simple
 User=setucrm
 WorkingDirectory=/var/www/setucrm/wa-gateway
-ExecStart=/usr/bin/node src/index.js
+ExecStart=/usr/bin/node --expose-gc src/index.js
 Restart=always
 RestartSec=3
 KillSignal=SIGTERM
 TimeoutStopSec=15
 Environment=NODE_ENV=production
+Environment=MALLOC_ARENA_MAX=2
 LimitNOFILE=65536
 
 [Install]

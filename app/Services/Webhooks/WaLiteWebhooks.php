@@ -18,6 +18,8 @@ use Illuminate\Support\Facades\Log;
  *   walite.message.edited / walite.message.deleted             a chat message edited / deleted for everyone
  *   walite.group.message.received / walite.group.message.sent  shared WhatsApp groups
  *   walite.group.message.edited / walite.group.message.deleted a group message edited / deleted for everyone
+ *   walite.account.status_changed                               a number's connection status changed
+ *   walite.gateway.memory                                       the gateway's memory level changed
  *
  * Chat messages are Eloquent models, so WaLiteMessageWebhookObserver calls
  * chatMessage(). Group messages are written with the query builder (no model
@@ -28,6 +30,83 @@ use Illuminate\Support\Facades\Log;
  */
 class WaLiteWebhooks
 {
+    /** Gateway code / reason of the status change being saved, per account id (see withStatusContext). */
+    private static array $statusContext = [];
+
+    /**
+     * Run $save (an update of the account's status) with the gateway's code and reason at hand, so
+     * walite.account.status_changed can carry them.
+     */
+    public static function withStatusContext(WaLiteAccount $account, array $context, \Closure $save): mixed
+    {
+        $previous = self::$statusContext[$account->id] ?? null;
+        self::$statusContext[$account->id] = $context;
+        try {
+            return $save();
+        } finally {
+            if ($previous === null) {
+                unset(self::$statusContext[$account->id]);
+            } else {
+                self::$statusContext[$account->id] = $previous;
+            }
+        }
+    }
+
+    /**
+     * walite.account.status_changed: a number's status really changed (connected, reconnecting, logged out,
+     * banned...). Called by WaLiteAccountWebhookObserver only when the saved status differs from the old one,
+     * so the gateway's periodic status report never fires it.
+     */
+    public static function accountStatus(WaLiteAccount $account, ?string $oldStatus): void
+    {
+        try {
+            $context = self::$statusContext[$account->id] ?? ['source' => 'crm'];
+            app(WebhookDispatcher::class)->dispatchData(
+                (int) $account->admin_id,
+                'walite.account.status_changed',
+                fn () => [
+                    'number' => self::number($account) + ['session_key' => $account->session_key, 'is_active' => (bool) $account->is_active],
+                    'old_status' => $oldStatus,
+                    'new_status' => (string) $account->status,
+                    'code' => isset($context['code']) ? (int) $context['code'] : null,
+                    'reason' => $context['reason'] ?? null,
+                    'hint' => $context['hint'] ?? null,
+                    'source' => $context['source'] ?? 'crm',   // gateway = reported by the gateway; crm = changed in SetuCRM
+                    'changed_at' => optional($account->status_changed_at)->toIso8601String() ?? now()->toIso8601String(),
+                    'connected_at' => optional($account->connected_at)->toIso8601String(),
+                    'last_disconnected_at' => optional($account->last_disconnected_at)->toIso8601String(),
+                ]
+            );
+        } catch (\Throwable $e) {
+            Log::warning('WALite account status webhook skipped: '.$e->getMessage());
+        }
+    }
+
+    /**
+     * walite.gateway.memory: the gateway's memory level changed (normal / clean). The gateway is shared by every
+     * company that has a WhatsApp Lite number, so each of them is told.
+     */
+    public static function gatewayMemory(array $data): void
+    {
+        try {
+            $payload = [
+                'from' => $data['from'] ?? null,
+                'to' => $data['to'] ?? null,
+                'at' => $data['at'] ?? now()->toIso8601String(),
+                'rss_mb' => isset($data['rss_mb']) ? (int) $data['rss_mb'] : null,
+                'heap_used_mb' => isset($data['heap_used_mb']) ? (int) $data['heap_used_mb'] : null,
+                'external_mb' => isset($data['external_mb']) ? (int) $data['external_mb'] : null,
+                'array_buffers_mb' => isset($data['array_buffers_mb']) ? (int) $data['array_buffers_mb'] : null,
+            ];
+            $adminIds = WaLiteAccount::query()->distinct()->pluck('admin_id');
+            foreach ($adminIds as $adminId) {
+                app(WebhookDispatcher::class)->dispatchData((int) $adminId, 'walite.gateway.memory', $payload);
+            }
+        } catch (\Throwable $e) {
+            Log::warning('WALite gateway memory webhook skipped: '.$e->getMessage());
+        }
+    }
+
     public static function chatMessage(WaLiteMessage $message): void
     {
         try {

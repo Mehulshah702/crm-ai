@@ -6,6 +6,7 @@ import { config, mediaDir } from './config.js';
 import { acquireLock } from './lock.js';
 import { logger } from './logger.js';
 import { isValidSessionId, manager } from './manager.js';
+import { MemoryGate } from './memory.js';
 import { outboxStats } from './outbox.js';
 
 acquireLock();
@@ -20,6 +21,7 @@ app.disable('x-powered-by');
 app.use(express.json({ limit: `${Math.ceil(config.maxMediaMb * 1.4) + 1}mb` })); // base64 ≈ 1.33x
 
 const startedAt = new Date().toISOString();
+const memoryGate = new MemoryGate(manager);
 
 app.get('/health', (_req, res) => {
   const list = manager.list();
@@ -30,6 +32,9 @@ app.get('/health', (_req, res) => {
     started_at: startedAt,
     uptime_s: Math.round(process.uptime()),
     rss_mb: Math.round(process.memoryUsage().rss / 1048576),
+    memory: memoryGate.info(), // memory_level, level_since, heap_used_mb, external_mb, array_buffers_mb, last_clean
+    restoring: manager.restoring,
+    restore_pending: manager.pendingRestore.size,
     wa_version: manager.waVersion?.join('.') || 'bundled',
     sessions: list.length,
     connected: count('connected'),
@@ -65,6 +70,14 @@ const session = (create) => (req, res, next) => {
   next();
 };
 
+/** Like session(false), but a number not loaded yet that has a saved login is loaded from it (right after a restart). */
+const sessionOrSaved = (req, res, next) => {
+  if (!isValidSessionId(req.params.id)) return res.status(422).json({ error: 'Invalid session id' });
+  req.s = manager.getOrLoad(req.params.id);
+  if (!req.s) return res.status(404).json({ error: 'Session not found', status: 'idle' });
+  next();
+};
+
 app.get('/sessions', (_req, res) => res.json({ sessions: manager.list() }));
 
 app.get('/sessions/:id', (req, res) => {
@@ -79,8 +92,11 @@ app.post('/sessions/:id/start', session(true), wrap(async (req, res) => {
   res.json(req.s.info());
 }));
 
-/** Force a fresh connection while keeping the login. */
-app.post('/sessions/:id/restart', session(false), wrap(async (req, res) => {
+/**
+ * Force a fresh connection while keeping the login. Works right after a gateway restart too, before restore() has
+ * reached the number: it is loaded from its saved login instead of answering "Session not found".
+ */
+app.post('/sessions/:id/restart', sessionOrSaved, wrap(async (req, res) => {
   req.s.wantRunning = true;
   req.s.reconnectAttempts = 0;
   req.s.replacedCount = 0;
@@ -90,7 +106,7 @@ app.post('/sessions/:id/restart', session(false), wrap(async (req, res) => {
 }));
 
 /** Stop without logging out (number stays linked on the phone). */
-app.post('/sessions/:id/stop', session(false), wrap(async (req, res) => {
+app.post('/sessions/:id/stop', sessionOrSaved, wrap(async (req, res) => {
   await req.s.stop();
   res.json(req.s.info());
 }));
@@ -125,6 +141,7 @@ const server = app.listen(config.port, config.host, async () => {
   logger.info(`WhatsApp gateway v2 listening on http://${config.host}:${config.port} (data: ${config.dataDir})`);
   await manager.refreshVersion();
   manager.startTimers();
+  memoryGate.start();
   manager.restore();
 });
 

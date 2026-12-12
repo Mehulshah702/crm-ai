@@ -55,6 +55,16 @@ export class Session {
     this.sentFiles = new TtlCache({ ttlMs: 3_600_000, max: 2000 }); // message id -> file we kept for it (see send)
     this.retryCache = new TtlCache({ ttlMs: 3_600_000, max: 10000 });
     this.numberCache = new TtlCache({ ttlMs: 24 * 3_600_000, max: 20000 });
+    // Baileys' own caches, made per connection (connect) so the memory gate can flush them (flushCaches) and a fresh
+    // connection lets the old ones go. The signal key cache is write-through (the key is on disk first), so flushing
+    // it only means a few extra disk reads. The device-list cache is re-fetched from WhatsApp when missing.
+    this.signalCache = null;
+    this.devicesCache = null;
+    // For the one-by-one refresh (manager.nightReconnect): busiest first, never mid-send, never right after linking.
+    this.handledSinceRefresh = 0;
+    this.lastSendAt = null;
+    this.linkedAt = null; // QR scanned in this run of the gateway
+    this.lastHistoryAt = null; // last chat-history batch received (WhatsApp sends history in batches after linking)
   }
 
   get log() {
@@ -93,11 +103,20 @@ export class Session {
         last_disconnected_at: this.lastDisconnect?.at ?? null,
         phone: this.phone,
         name: this.name,
+        connected_at: this.status === 'connected' ? this.connectedAt : null, // since when (the report may come later)
         code: this.lastDisconnect?.code ?? null,
         reason: this.lastDisconnect?.reason ?? null,
         hint: extra.hint || null,
+        // true = the periodic status report (manager.reportAll), not a change: SetuCRM updates nothing unless the
+        // status it has differs.
+        report: extra.report === true,
       });
     }
+  }
+
+  /** Re-send the current status to SetuCRM (periodic status report, see manager.reportAll). */
+  report() {
+    this.setStatus(this.status, { force: true, report: true });
   }
 
   // ------------------------------------------------------------------ lifecycle
@@ -126,9 +145,13 @@ export class Session {
       this.auth = await useSafeAuthState(this.dir);
       const { state, saveCreds } = this.auth;
 
+      // Fresh per connection: what the old connection cached is let go with it.
+      this.signalCache = new TtlCache({ ttlMs: 5 * 60_000, max: 20000 }); // Baileys' default: 5 min, no size limit
+      this.devicesCache = new TtlCache({ ttlMs: 5 * 60_000, max: 5000 }); // Baileys' default: 5 min, no size limit
       const sock = makeWASocket({
         version: this.manager.waVersion,
-        auth: { creds: state.creds, keys: makeCacheableSignalKeyStore(state.keys, baileysLogger) },
+        auth: { creds: state.creds, keys: makeCacheableSignalKeyStore(state.keys, baileysLogger, this.signalCache) },
+        userDevicesCache: this.devicesCache,
         logger: baileysLogger,
         browser: Browsers.macOS(config.browserName),
         markOnlineOnConnect: false, // phone keeps getting notifications
@@ -202,6 +225,7 @@ export class Session {
     }
 
     if (connection === 'open') {
+      if (this.qrAttempts > 0) this.linkedAt = Date.now(); // a QR was shown on the way here: newly linked
       this.qr = null;
       this.qrAttempts = 0;
       this.reconnectAttempts = 0;
@@ -285,8 +309,9 @@ export class Session {
    * everything the old connection held in memory is let go. No QR. Resolves true once connected again, false if not
    * back within maxWaitMs (the normal reconnect logic and watchdog then carry on as after any drop).
    */
-  async refresh(maxWaitMs = 60_000) {
+  async refresh(maxWaitMs = config.refreshBackTimeoutMs) {
     if (!this.wantRunning || this.status !== 'connected' || this.connecting) return false;
+    this.handledSinceRefresh = 0;
     // Tell the CRM when it went down: a customer message that arrives during these seconds comes back as catch-up,
     // and the CRM treats it as live only if it falls between last_disconnected_at and the reconnect.
     this.lastDisconnect = { code: null, reason: 'planned night reconnect (memory clean-up)', at: new Date().toISOString() };
@@ -294,10 +319,44 @@ export class Session {
     this.setStatus('reconnecting', { hint: 'Planned night reconnect, back in a few seconds.' });
     await this.connect();
     const until = Date.now() + maxWaitMs;
-    while (this.status !== 'connected' && Date.now() < until && !this.manager.shuttingDown) {
+    // "Fully back" = connected AND the catch-up of what arrived during those seconds has been handled (no incoming-event
+    // handler busy), so the next number is only touched once this one is quiet again.
+    const back = () => this.status === 'connected' && !this.handlerBusySince;
+    while (!back() && Date.now() < until && !this.manager.shuttingDown) {
       await new Promise((r) => setTimeout(r, 1000));
     }
-    return this.status === 'connected';
+    return back();
+  }
+
+  /**
+   * Why this number must not be refreshed right now, or null when it may be (manager.nightReconnect).
+   * Never in the middle of a send, never while incoming events (catch-up, history) are being handled, and never soon
+   * after it was linked or received chat history: a refresh then cuts the history import short.
+   */
+  refreshBlocker(now = Date.now()) {
+    if (!this.wantRunning || this.status !== 'connected' || this.connecting) return 'not connected';
+    if (this.handlerBusySince) return 'incoming messages being handled';
+    if (this.lastSendAt && now - this.lastSendAt < config.refreshQuietMs) return 'sending';
+    const linked = Math.max(this.linkedAt || 0, this.lastHistoryAt || 0);
+    if (linked && now - linked < config.refreshSkipLinkedMs) return 'recently linked (history import)';
+    return null;
+  }
+
+  /**
+   * Memory gate, Clean level (src/memory.js): let go of what this number keeps in memory that it can do without.
+   * Nothing a live message needs right now: sent messages of the last 10 minutes stay (WhatsApp's re-send requests
+   * come within minutes), and the signal keys are on disk (the cache is write-through). Returns entries removed.
+   */
+  flushCaches() {
+    const keep = 10 * 60_000;
+    return (
+      this.sentCache.trim(keep) +
+      this.sentFiles.trim(keep) +
+      this.retryCache.trim(keep) +
+      this.numberCache.trim(0) +
+      (this.signalCache?.trim(0) || 0) +
+      (this.devicesCache?.trim(0) || 0)
+    );
   }
 
   /** Called every minute by the manager. Repairs sessions that look stuck. */
@@ -397,10 +456,12 @@ export class Session {
     // "notify" = a new message (live). "append" = catch-up WhatsApp delivers after a (re)connect: messages missed while
     // offline and older ones. The CRM puts catch-up through the bulk lane and keeps only recent customer messages
     // from the offline gap live.
+    this.handledSinceRefresh += out.length;
     if (out.length) sendEvent(this.id, 'messages', { history: false, catchup: type !== 'notify', messages: out });
   }
 
   async onHistory({ messages = [], contacts = [] }) {
+    this.lastHistoryAt = Date.now();
     const since = Math.floor(Date.now() / 1000) - config.historyDays * 86400;
     const people = [];
     for (const c of contacts) {
@@ -465,7 +526,17 @@ export class Session {
     return res.jid;
   }
 
-  async send({ to, text, caption, media }) {
+  async send(req) {
+    this.lastSendAt = Date.now();
+    this.handledSinceRefresh++;
+    try {
+      return await this.sendNow(req);
+    } finally {
+      this.lastSendAt = Date.now(); // quiet time counts from the end of the send
+    }
+  }
+
+  async sendNow({ to, text, caption, media }) {
     this.requireConnected();
     const jid = await this.toJid(to);
     let content;

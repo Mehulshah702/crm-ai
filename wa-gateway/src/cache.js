@@ -33,4 +33,25 @@ export class TtlCache {
   flushAll() {
     this.map.clear();
   }
+
+  get size() {
+    return this.map.size;
+  }
+
+  /**
+   * Memory clean-up (src/memory.js): drop expired entries (they are otherwise only removed when read again) and every
+   * entry stored more than keepMs ago. keepMs = 0 drops everything. Returns how many entries were removed.
+   */
+  trim(keepMs = 0) {
+    const now = Date.now();
+    const cutoff = now - keepMs; // stored before this = too old
+    let removed = 0;
+    for (const [k, e] of this.map) {
+      if (e.exp < now || e.exp - this.ttlMs < cutoff || keepMs === 0) {
+        this.map.delete(k);
+        removed++;
+      }
+    }
+    return removed;
+  }
 }

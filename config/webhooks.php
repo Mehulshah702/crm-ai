@@ -23,6 +23,8 @@ return [
         : [
             'walite.message.received', 'walite.message.sent', 'walite.message.edited', 'walite.message.deleted',
             'walite.group.message.received', 'walite.group.message.sent', 'walite.group.message.edited', 'walite.group.message.deleted',
+            // A number going down / coming back: the Spark's auto-restarter (wa-autostart-events) acts on it at once.
+            'walite.account.status_changed', 'walite.gateway.memory',
             'whatsapp.message.received', 'whatsapp.message.sent',
             // SMS conversations (Setu-SMS). The delivered tick is not live: it goes to the normal lane.
             'sms.received', 'sms.sent', 'sms.failed',

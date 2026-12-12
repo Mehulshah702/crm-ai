@@ -108,7 +108,7 @@ class WaLiteCatchupTest extends TestCase
         $v1 = WebhookDelivery::where('event', 'like', 'walite.message.%')->get();
         $this->assertCount(3, $v1);
         $this->assertSame([$this->batchId()], $v1->pluck('bulk_batch_id')->unique()->values()->all(), 'one batch per reconnect');
-        Queue::assertNotPushed(SendWebhookJob::class, fn ($job, $queue) => $queue === 'webhooks-live');
+        Queue::assertNotPushed(SendWebhookJob::class, fn ($job, $queue) => $queue === 'webhooks-live' && ! $this->isStatusEvent($job));
         $this->assertSame(0, DB::table('leads')->where('admin_id', $this->admin->id)->count(), 'no auto-lead');
         $this->assertSame(0, (int) WaLiteChat::sum('unread_count'));
         $this->assertTrue((bool) $v1->first()->payload['data']['message']['catchup']);
@@ -148,7 +148,13 @@ class WaLiteCatchupTest extends TestCase
 
         $this->assertTrue((bool) WaLiteMessage::where('wa_message_id', 'OLD9')->value('catchup'));
         $this->assertSame($this->batchId(), WebhookDelivery::where('event', 'walite.message.received')->value('bulk_batch_id'));
-        Queue::assertNotPushed(SendWebhookJob::class, fn ($job, $queue) => $queue === 'webhooks-live');
+        Queue::assertNotPushed(SendWebhookJob::class, fn ($job, $queue) => $queue === 'webhooks-live' && ! $this->isStatusEvent($job));
+    }
+
+    /** The reconnect in setUp fires walite.account.status_changed (live by design): not a catch-up message. */
+    private function isStatusEvent(SendWebhookJob $job): bool
+    {
+        return WebhookDelivery::whereKey($job->deliveryId)->value('event') === 'walite.account.status_changed';
     }
 
     public function test_our_own_messages_in_catch_up_are_never_live(): void
