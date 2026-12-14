@@ -88,3 +88,61 @@ Every event is logged in `telecaller_events`; the last 50 per workspace are on t
 | `app/Telecaller/Http/SettingsController.php` | Settings page, connection check, transcript |
 | `resources/views/telecaller/settings.blade.php` | Settings page |
 | `resources/views/admin/pipeline/partials/lead_panel.blade.php` | Call card: player, source, notes, AI summary, transcript |
+
+## Night calls (answered by a Telecaller phone's AI greeting)
+
+A call whose payload has `answered_by: "ai"` is filed by `app/Telecaller/Services/NightCall.php` after the Receiver puts the
+call card on the lead:
+
+- the card reads "Incoming call: Answered by the Night AI greeting" and is nobody's answered call (`user_id` null);
+- the lead gets the tag **Night AI**;
+- one lead note with what the caller said (name, town, needs, product, quantity, best time, urgency). The note is keyed by
+  the Telecaller call id, so when the recording has been read (`call.updated`) the same note is updated, not repeated;
+- one call follow-up, priority `urgent_high`, source `night_ai`, due at the company's morning time (`night_ai.followup_time`,
+  default 09:00; a call after midnight is due the same morning, an evening call the next). The same person calling twice in a
+  night shares one follow-up. A follow-up that was completed or cancelled is never reopened. It goes to the Telecaller app
+  like any other call follow-up;
+- a lead that is only a number gets the caller's name and town; a name somebody chose is never replaced;
+- the lead moves by the stage rule **night_ai** (Telecaller sync settings → "Night answering"), never by "call answered".
+
+A call with no message, or no recording at all, still makes the lead and the follow-up ("the caller did not leave a message").
+Tests: `tests/Unit/TelecallerNightCallTest.php`.
+
+## Night AI: settings, Night calls page, alerts, text to the caller
+
+**Settings** (sidebar → Settings → Connections → *Night AI settings*, also linked from the Telecaller sync page; needs
+`integrations.manage`): on/off, night window (default 19:00–09:00), ring / speak / hard-stop seconds (6–40 / 10–80 / 30–180, hard stop at least 20 s
+longer than the speaking time), morning follow-up time, answers per caller per night (default 2, 0 = no limit), blocked numbers,
+greeting and thank-you texts in English and Hindi (empty = Telecaller's standard wording naming the company) and the text-to-caller switch.
+They are stored on `telecaller_settings` (`night_ai`, `night_settings`, `night_pushed_at`, `night_push_error`) and **pushed to Telecaller on save**:
+
+```
+PUT {TELECALLER_API_URL}/api/v1/crm/night-settings        bearer token + X-Setu-Timestamp / X-Setu-Signature, like the follow-up push
+{"company": {"setucrm_admin_email": "..."}, "night_ai": true,
+ "settings": {"window_start","window_end","followup_time","ring_seconds","listen_seconds","hard_stop_seconds",
+              "max_answers_per_number_per_night","blocked_numbers":[...],"greeting_en?","greeting_hi?","thanks_en?","thanks_hi?"}}
+GET {TELECALLER_API_URL}/api/v1/crm/night-settings?company=<the workspace admin's email>   → {company, night_ai, night_ai_ready, settings, devices[]}
+```
+
+An empty greeting/thank-you is not sent (Telecaller falls back to its default). If Telecaller is unreachable the values stay saved, the error
+is shown on the page ("Send again") and the next save pushes them. The page also lists the phones Telecaller reports (switched on? ready? why not?),
+warns when Telecaller holds different values (its company form edits the same fields) and when Record calls is off there. The text-to-caller
+switch and wording are SetuCRM-only and never pushed. The saved morning time decides when the call-back follow-up is due.
+
+**Night calls page** (*Night calls*, `telecaller.use`): calls with `telecaller_calls.answered_by = 'ai'`, newest first, date and number/name filter;
+shows the caller's name, lead, what was said, urgency, outcome and the recording player. People see only the leads they may see.
+The lead's call card carries a **Night AI** badge.
+
+**Bell alerts** (channel `telecaller`; `app/Telecaller/Services/NightAlerts.php`, ledger `telecaller_night_alerts`, so nothing is raised twice):
+- `php artisan night:morning-alert` (scheduled every 10 minutes): once the company's morning time has come, each person whose night follow-ups are due today gets
+  "N night calls to answer first" (the workspace admin for leads nobody owns); the alert opens the Night calls page.
+- Event `night.not_ready` (Telecaller's 18:30 IST check, signed webhook, one per company per day; `data.devices` = phones switched on but not ready, each with `problems[]`)
+  → "Night answering: N phones are not ready: <phone>: <problem>" to the admin, once per day per set of phones.
+
+**Text to the caller** (`NightText`, default OFF): one text per night call, WhatsApp Lite first from the workspace's connected number, Setu-SMS
+(`stage_rule` automatic send, first paragraph only, never MSG91) when WhatsApp is not possible. Never twice for the same call (`telecaller_links` kind `night_text`),
+once per lead in 12 hours, never to a lead whose AI switch is off, to the workspace's own people, or when a person took the call over; Setu-SMS skips anyone who texted STOP.
+It is sent last, after the call is filed, so a failing text never undoes the filing. Timeline lines `night_text_sent` / `night_text_failed`.
+
+**MCP tools:** `get_night_ai_settings`, `update_night_ai_settings` (same validation, pushes to Telecaller), `list_night_calls`.
+Tests: `tests/Unit/TelecallerNightAiTest.php`.

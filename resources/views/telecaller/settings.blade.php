@@ -57,6 +57,12 @@
             <div class="mt-3 d-flex align-items-center gap-2 flex-wrap">
                 <button type="button" class="btn btn-sm btn-light border" id="tcCheck" data-url="{{ route('telecaller.settings.check') }}">Check connection to Telecaller</button>
                 <span class="small" id="tcCheckOut">@unless ($apiSet)<span class="text-muted">Needs TELECALLER_API_URL and TELECALLER_API_TOKEN in .env.</span>@endunless</span>
+                @if (Route::has('telecaller.night'))
+                    <span class="ms-auto d-flex gap-2">
+                        <a class="btn btn-sm btn-light border" href="{{ route('telecaller.night') }}"><i class="fi fi-rr-moon"></i> Night AI settings</a>
+                        <a class="btn btn-sm btn-light border" href="{{ route('telecaller.night.calls') }}">Night calls</a>
+                    </span>
+                @endif
             </div>
         </div>
     </div>

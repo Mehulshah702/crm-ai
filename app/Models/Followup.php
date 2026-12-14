@@ -20,6 +20,9 @@ class Followup extends Model
     /** A scheduled call (or next follow-up date) that came from the Telecaller app. */
     public const SOURCE_TELECALLER = 'telecaller';
 
+    /** The morning call-back after a night call that a Telecaller phone answered by itself (App\Telecaller\Services\NightCall). */
+    public const SOURCE_NIGHT = 'night_ai';
+
     /** Statuses that still need somebody to act. */
     public const OPEN = ['pending', 'in_progress'];
 

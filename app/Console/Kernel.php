@@ -109,6 +109,12 @@ class Kernel extends ConsoleKernel
             ->withoutOverlapping(5)
             ->runInBackground();
 
+        // Night AI: the bell alert for night calls waiting to be answered first (each company's own morning time; once a day per person)
+        $schedule->command('night:morning-alert')
+            ->everyTenMinutes()
+            ->withoutOverlapping(5)
+            ->runInBackground();
+
         // Keep the webhook delivery log to config('webhooks.keep_days').
         $schedule->command('webhooks:prune')
             ->dailyAt('02:15')

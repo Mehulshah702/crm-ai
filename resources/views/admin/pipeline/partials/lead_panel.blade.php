@@ -5714,6 +5714,10 @@
                 var srcHtml = fromTelecaller
                     ? '<span class="clc-src' + (meta.call_source === 'whatsapp' ? ' wa' : '') + '">' + (meta.call_source === 'whatsapp' ? 'WhatsApp' : 'Phone') + '</span>'
                     : '';
+                if (meta.answered_by === 'ai') {
+                    // A night call: the phone answered with the recorded greeting (the caller's message is in the lead's notes).
+                    srcHtml += '<span class="clc-src" style="background:#e0e7ff;color:#4338ca" title="' + escapeHtml(meta.night_ai_outcome || 'Answered by the Night AI greeting') + '">Night AI</span>';
+                }
                 var agentLabel = (log.user === 'System' && meta.agent_name) ? meta.agent_name : log.user;
                 var tcHtml = fromTelecaller ? telecallerCallExtras(meta, log) : '';
 

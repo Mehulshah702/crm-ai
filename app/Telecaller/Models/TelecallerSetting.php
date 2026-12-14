@@ -13,12 +13,16 @@ use Illuminate\Database\Eloquent\Model;
  */
 class TelecallerSetting extends Model
 {
-    protected $fillable = ['admin_id', 'enabled', 'pipeline_id', 'new_lead_stage_id', 'default_assignee_id', 'stage_rules'];
+    protected $fillable = ['admin_id', 'enabled', 'pipeline_id', 'new_lead_stage_id', 'default_assignee_id', 'stage_rules',
+        'night_ai', 'night_settings', 'night_pushed_at', 'night_push_error'];
 
-    protected $casts = ['enabled' => 'boolean', 'stage_rules' => 'array'];
+    protected $casts = ['enabled' => 'boolean', 'stage_rules' => 'array', 'night_ai' => 'boolean', 'night_settings' => 'array', 'night_pushed_at' => 'datetime'];
 
     /** What a rule can react to, grouped as on the settings page. Keys match Telecaller's lists. */
     public const TRIGGERS = [
+        'Night answering' => [
+            'night_ai' => 'A phone answered a night call by itself (the caller got the recorded greeting)',
+        ],
         'Every call' => [
             'call:answered' => 'Call answered (no result chosen)',
             'call:not_answered' => 'Call not answered',

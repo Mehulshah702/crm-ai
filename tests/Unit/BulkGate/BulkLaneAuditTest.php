@@ -38,6 +38,7 @@ class BulkLaneAuditTest extends TestCase
         'webhooks:v2-pump' => 'sends existing v2 items, creates no events except bulk.completed',
         'ops:delivery-health' => 'read only, emails',
         'walite:history-syncs' => 'sends one summary event per sync',
+        'night:morning-alert' => 'bell alerts only (a few per company per day), no webhooks or change events',
     ];
 
     /** Routes that match the pattern but are not bulk, with the reason. */

@@ -20,6 +20,8 @@ class TelecallerServiceProvider extends ServiceProvider
     public function boot(): void
     {
         $this->loadViewsFrom(resource_path('views/telecaller'), 'telecaller');
+        $this->commands([Console\MorningAlertCommand::class]);
+        $this->app->bind(Services\NightTextSender::class, Services\LiveNightTextSender::class);
 
         if ($this->app->routesAreCached()) {
             return;
@@ -35,6 +37,12 @@ class TelecallerServiceProvider extends ServiceProvider
             Route::post('settings', [Http\SettingsController::class, 'update'])->name('settings.update');
             Route::post('settings/check', [Http\SettingsController::class, 'check'])->name('settings.check');
             Route::get('calls/{call}/transcript', [Http\SettingsController::class, 'transcript'])->whereNumber('call')->name('calls.transcript');
+
+            // Night AI: settings (saved here, pushed to Telecaller) and the calls a phone answered by itself.
+            Route::get('night', [Http\NightController::class, 'show'])->name('night');
+            Route::post('night', [Http\NightController::class, 'update'])->name('night.update');
+            Route::post('night/push', [Http\NightController::class, 'push'])->name('night.push');
+            Route::get('night-calls', [Http\NightController::class, 'calls'])->name('night.calls');
         });
     }
 }
