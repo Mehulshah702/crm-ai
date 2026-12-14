@@ -146,3 +146,8 @@ It is sent last, after the call is filed, so a failing text never undoes the fil
 
 **MCP tools:** `get_night_ai_settings`, `update_night_ai_settings` (same validation, pushes to Telecaller), `list_night_calls`.
 Tests: `tests/Unit/TelecallerNightAiTest.php`.
+
+## Leads the other way
+
+SetuCRM can also **send a company's pipeline leads to Telecaller** (so the callers work the same customers, stages and owners): Integrations →
+Telecaller sync → "Send pipeline leads to Telecaller". See `docs/telecaller-lead-sync.md`.
