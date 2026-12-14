@@ -88,3 +88,8 @@ Every event is logged in `telecaller_events`; the last 50 per workspace are on t
 | `app/Telecaller/Http/SettingsController.php` | Settings page, connection check, transcript |
 | `resources/views/telecaller/settings.blade.php` | Settings page |
 | `resources/views/admin/pipeline/partials/lead_panel.blade.php` | Call card: player, source, notes, AI summary, transcript |
+
+## Leads the other way
+
+SetuCRM can also **send a company's pipeline leads to Telecaller** (so the callers work the same customers, stages and owners): Integrations →
+Telecaller sync → "Send pipeline leads to Telecaller". See `docs/telecaller-lead-sync.md`.

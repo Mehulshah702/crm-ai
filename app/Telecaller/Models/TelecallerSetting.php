@@ -13,9 +13,9 @@ use Illuminate\Database\Eloquent\Model;
  */
 class TelecallerSetting extends Model
 {
-    protected $fillable = ['admin_id', 'enabled', 'pipeline_id', 'new_lead_stage_id', 'default_assignee_id', 'stage_rules'];
+    protected $fillable = ['admin_id', 'enabled', 'pipeline_id', 'new_lead_stage_id', 'default_assignee_id', 'stage_rules', 'push_leads', 'lead_status_map'];
 
-    protected $casts = ['enabled' => 'boolean', 'stage_rules' => 'array'];
+    protected $casts = ['enabled' => 'boolean', 'stage_rules' => 'array', 'push_leads' => 'boolean', 'lead_status_map' => 'array'];
 
     /** What a rule can react to, grouped as on the settings page. Keys match Telecaller's lists. */
     public const TRIGGERS = [

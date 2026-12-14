@@ -138,6 +138,61 @@
             </div>
             <div class="card-footer d-flex justify-content-end"><button class="btn btn-primary btn-sm">Save</button></div>
         </div>
+
+        {{-- Leads → Telecaller --}}
+        <div class="card mb-3 h-auto">
+            <div class="card-header d-flex align-items-center gap-2">
+                <h6 class="card-title mb-0">Send pipeline leads to Telecaller</h6>
+                <span class="badge {{ $settings->push_leads ? 'bg-success' : 'bg-secondary' }}">{{ $settings->push_leads ? 'On' : 'Off' }}</span>
+            </div>
+            <div class="card-body">
+                <div class="form-check mb-2">
+                    <input type="hidden" name="push_leads" value="0">
+                    <input class="form-check-input" type="checkbox" name="push_leads" value="1" id="tcPushLeads" @checked($settings->push_leads) @disabled(! $apiSet)>
+                    <label class="form-check-label" for="tcPushLeads"><b>Show this company's pipeline leads in Telecaller</b></label>
+                </div>
+                <p class="small text-muted mb-2">
+                    @if (! $apiSet)
+                        <span class="text-danger">Set TELECALLER_API_URL and TELECALLER_API_TOKEN in SetuCRM's .env first.</span>
+                    @else
+                        Every lead of every pipeline (Data Source leads excluded) becomes a lead in Telecaller under the company whose SetuCRM admin email is
+                        <b>{{ $adminEmail }}</b>: name, phones, e-mail, company, city, source, pipeline, stage and owner. The owner is the Telecaller user with
+                        the same phone number; a lead whose owner isn't in Telecaller yet is in the shared pool, and gets its owner once that person is added there.
+                        What the callers do in Telecaller (status, notes, reassigning) still comes back to SetuCRM as before.
+                    @endif
+                </p>
+                @if ($leadSync['counts']->isNotEmpty())
+                    <p class="small mb-2">
+                        @foreach ($leadSync['counts'] as $state => $n)<span class="badge bg-light text-dark border me-1">{{ $state }}: {{ number_format($n) }}</span>@endforeach
+                        @if ($leadSync['last_error'])<span class="text-danger ms-1">Last problem: {{ $leadSync['last_error'] }}</span>@endif
+                    </p>
+                @endif
+
+                <h6 class="small fw-semibold mt-3">Which Telecaller status each stage shows as</h6>
+                <p class="small text-muted">Telecaller has six fixed statuses. A lead's status is set when its <b>stage</b> changes in SetuCRM; a status a caller picks in Telecaller stays until the stage changes again.
+                    "Leave as it is" never changes the status Telecaller already shows.</p>
+                <div class="table-responsive">
+                <table class="table table-sm align-middle mb-0">
+                    <thead><tr><th>Stage</th><th style="width:45%">Shown in Telecaller as</th></tr></thead>
+                    <tbody>
+                    @foreach ($leadStatuses as $i => $row)
+                        <tr>
+                            <td class="small">{{ $row['name'] }} @if ($row['custom'])<span class="badge bg-info text-dark">changed</span>@endif</td>
+                            <td>
+                                <input type="hidden" name="lead_status[{{ $i }}][key]" value="{{ $row['key'] }}">
+                                <select name="lead_status[{{ $i }}][status]" class="form-select form-select-sm">
+                                    @foreach (\App\CallFollowups\Telecaller\LeadStatusMap::STATUSES as $k => $label)<option value="{{ $k }}" @selected($row['status'] === $k)>{{ $label }}</option>@endforeach
+                                    <option value="keep" @selected($row['status'] === 'keep')>Leave as it is</option>
+                                </select>
+                            </td>
+                        </tr>
+                    @endforeach
+                    </tbody>
+                </table>
+                </div>
+            </div>
+            <div class="card-footer d-flex justify-content-end"><button class="btn btn-primary btn-sm">Save</button></div>
+        </div>
     </form>
 
     {{-- Team phones --}}
