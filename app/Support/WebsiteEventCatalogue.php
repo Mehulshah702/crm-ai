@@ -104,13 +104,17 @@ class WebsiteEventCatalogue
                 'fields'  => ['order_id' => 'ORD-10025'],
             ],
             [
-                'key'       => 'order.delivered',
-                'label'     => 'Delivered',
-                'when'      => 'Delivery is confirmed.',
-                'stage'     => 'Order Delivered',
-                'setback'   => false,
-                'cycle_end' => true,
-                'fields'    => ['order_id' => 'ORD-10025'],
+                'key'        => 'order.delivered',
+                'label'      => 'Delivered',
+                'when'       => 'Delivery is confirmed.',
+                'stage'      => 'Order Delivered',
+                'setback'    => false,
+                'cycle_end'  => true,
+                // A subscription customer is delivered every day. Without this
+                // the second delivery finds the lead already in the Delivered
+                // stage and sends nothing. See isRepeatable().
+                'repeatable' => true,
+                'fields'     => ['order_id' => 'ORD-10025'],
             ],
             [
                 'key'     => 'review.requested',
@@ -168,6 +172,78 @@ class WebsiteEventCatalogue
                 'setback' => true,
                 'fields'  => [],
             ],
+
+            // ---- Subscription / recurring-service events -----------------------
+            //
+            // A tiffin (or any subscription) customer hears from the business
+            // again and again, so these events do not describe one journey. They
+            // are "send this message now" triggers: each is repeatable, so it
+            // moves the lead into its stage from anywhere and runs that stage's
+            // WhatsApp / email / SMS rules every time, even when the lead is
+            // already there or has only just been created.
+
+            [
+                'key'     => 'customer.updated',
+                'label'   => 'Customer details updated',
+                'when'    => "A customer's profile or subscription changes: name, phone, address, plan, status or wallet balance. Only records the details on the contact. Leave it unmapped: it never moves a lead and never sends a message.",
+                'stage'   => '',
+                'setback' => false,
+                'fields'  => ['plan' => 'Veg Lunch', 'service_type' => 'delivery', 'wallet_balance' => 42.5],
+            ],
+            [
+                'key'        => 'wallet.low',
+                'label'      => 'Wallet balance low',
+                'when'       => "A customer's prepaid wallet falls below the low-balance threshold.",
+                'stage'      => 'Wallet Low',
+                'setback'    => false,
+                'repeatable' => true,
+                'fields'     => ['wallet_balance' => 4.5],
+            ],
+            [
+                'key'        => 'wallet.topped_up',
+                'label'      => 'Wallet top-up confirmed',
+                'when'       => 'A wallet top-up is approved and the money is credited.',
+                'stage'      => 'Wallet Topped Up',
+                'setback'    => false,
+                'repeatable' => true,
+                'fields'     => ['amount' => 100, 'wallet_balance' => 142.5],
+            ],
+            [
+                'key'        => 'request.approved',
+                'label'      => 'Request approved',
+                'when'       => 'A request the customer made (new plan, schedule change, registration) is approved.',
+                'stage'      => 'Request Approved',
+                'setback'    => false,
+                'repeatable' => true,
+                'fields'     => ['request_type' => 'schedule_change'],
+            ],
+            [
+                'key'        => 'request.rejected',
+                'label'      => 'Request declined',
+                'when'       => 'A request the customer made (new plan, schedule change, registration) is declined.',
+                'stage'      => 'Request Declined',
+                'setback'    => false,
+                'repeatable' => true,
+                'fields'     => ['request_type' => 'schedule_change', 'reason' => 'Outside delivery area'],
+            ],
+            [
+                'key'        => 'menu.published',
+                'label'      => 'Weekly menu published',
+                'when'       => "The week's menu is published or changes and customers should hear about it.",
+                'stage'      => 'Weekly Menu Update',
+                'setback'    => false,
+                'repeatable' => true,
+                'fields'     => ['week_start' => '2026-12-21'],
+            ],
+            [
+                'key'        => 'promo.broadcast',
+                'label'      => 'Promotional message',
+                'when'       => 'An approved promotion or announcement is sent to an opted-in customer. The website checks consent before it fires this.',
+                'stage'      => 'Promotion',
+                'setback'    => false,
+                'repeatable' => true,
+                'fields'     => ['campaign' => 'Diwali special'],
+            ],
         ];
     }
 
@@ -202,6 +278,20 @@ class WebsiteEventCatalogue
     public static function isSetback(string $key): bool
     {
         return (bool) (self::find($key)['setback'] ?? false);
+    }
+
+    /**
+     * Whether this event is a "do it again" trigger rather than one step of a
+     * journey. A repeatable event always puts the lead into its stage, from
+     * wherever it is and in either direction, and always runs that stage's
+     * rules, including when the lead is already there or was just created.
+     * The forward-only, journey-complete and hand-moved protections do not
+     * apply to it: they exist to stop a late webhook undoing progress, and a
+     * repeatable event is not progress.
+     */
+    public static function isRepeatable(string $key): bool
+    {
+        return (bool) (self::find($key)['repeatable'] ?? false);
     }
 
     /**
