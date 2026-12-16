@@ -49,6 +49,11 @@ Route::prefix('setusms/v1')->middleware([\App\Http\Middleware\VerifySetuSmsSigna
 Route::prefix('v1/website-events/{token}')->group(function () {
     Route::get('/ping', 'App\Http\Controllers\Api\WebsiteEventController@ping')->name('website-events.ping');
     Route::post('/', 'App\Http\Controllers\Api\WebsiteEventController@receive')->name('website-events.receive');
+
+    // The same website asks SetuCRM to send one WhatsApp message through the company's
+    // WhatsApp Lite number (the walite_send_message MCP tool). Same token + secret.
+    Route::get('/whatsapp', 'App\Http\Controllers\Api\WebsiteWhatsappController@ping')->name('website-events.whatsapp.ping');
+    Route::post('/whatsapp', 'App\Http\Controllers\Api\WebsiteWhatsappController@send')->name('website-events.whatsapp.send');
 });
 
 Route::middleware('auth:sanctum')->get('/user', function (Request $request) {

@@ -2,6 +2,20 @@
 
 All notable changes to SetuCRM. Newest first.
 
+## Unreleased: website WhatsApp Lite sending and repeatable events (branch `wl-mcp`)
+
+**No behaviour change for existing websites.** New: a connected website can ask SetuCRM to send one WhatsApp message through the company's WhatsApp Lite number. How it works, the request and the answers: [docs/website-whatsapp.md](docs/website-whatsapp.md).
+
+### Added
+
+- `POST /api/v1/website-events/{token}/whatsapp` (and a `GET` that lists the company's numbers): the website writes the text, SetuCRM sends it by running the `walite_send_message` MCP tool as the company admin. Same token and secret as the event webhook; nothing new in `.env`.
+- It answers **after** the send (`sent`, `duplicate`, 422 never, 503 try again later) so the website can retry safely. A repeated `event_id` never sends twice; a request still unsent after 2 hours is dropped as out of date.
+- Repeatable website events: `order.delivered` (and the new `wallet.low`, `wallet.topped_up`, `request.approved`, `request.rejected`, `menu.published`, `promo.broadcast`) always put the lead in the mapped stage and run that stage's rules, so a daily delivery messages the customer every day. New `customer.updated` event (data only, no stage).
+
+### Changed
+
+- `WebsiteEventProcessor::process()` hands `whatsapp.send` log rows to the new service before its transaction starts: a WhatsApp send must never run inside a database transaction that can roll back.
+
 ## Unreleased: transaction log (branch `feature/transaction-log`)
 
 **Off by default** (`TXLOG_ENABLED=false`). With the switch off nothing is recorded; the only visible changes are a sidebar link and a page that says logging is off. How to switch it on, what is kept and what is hidden: [docs/transaction-log.md](docs/transaction-log.md).
