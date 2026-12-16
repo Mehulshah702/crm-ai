@@ -109,6 +109,20 @@ class Kernel extends ConsoleKernel
             ->withoutOverlapping(5)
             ->runInBackground();
 
+        // Night AI: the bell alert for night calls waiting to be answered first (each company's own morning time; once a day per person)
+        $schedule->command('night:morning-alert')
+            ->everyTenMinutes()
+            ->withoutOverlapping(5)
+            ->runInBackground();
+
+        // Leads → Telecaller safety net: a full look at every lead of the companies that switched it on, for the changes
+        // that fire no model event and fall outside the one-minute catch-up. Only what changed is sent.
+        $schedule->command('telecaller:sync-leads --full')
+            ->dailyAt('03:30')
+            ->withoutOverlapping(120)
+            ->onOneServer()
+            ->runInBackground();
+
         // Keep the webhook delivery log to config('webhooks.keep_days').
         $schedule->command('webhooks:prune')
             ->dailyAt('02:15')

@@ -23,7 +23,7 @@
             'admin.bulk-action.*', 'admin.sms-template.*', 'leadmail.templates.*'),
         'settings' => $is('admin.users.*', 'admin.roles.*', 'admin.tags.*', 'admin.sources.*', 'admin.contact-types.*', 'admin.transports.*', 'admin.brandings.*',
             'admin.call-outcome-types.*', 'admin.connect-websites.*', 'admin.website-integrations.*', 'admin.webhooks.*', 'leadmail.accounts.*', 'social.integrations', 'social.meta.*',
-            'admin.sms-provider.*', 'pro.ai-connector', 'pro.telecaller'),
+            'admin.sms-provider.*', 'pro.ai-connector', 'pro.telecaller', 'telecaller.night*'),
         'chats' => $is('social.*'),
     ];
     $active = collect($sections)->filter()->keys()->first();
@@ -355,6 +355,12 @@
                         @endif
                         @if ($has('pro.telecaller') && $pc('telecaller.use'))
                         <li class="menu-item" data-menu-item="settings.telecaller"><a class="menu-link {{ $is('pro.telecaller') ? 'active' : '' }}" href="{{ route('pro.telecaller') }}"><i class="fi fi-rr-phone-call"></i><span class="menu-label">Telecaller app</span></a></li>
+                        @endif
+                        @if ($has('telecaller.night.calls') && $pc('telecaller.use'))
+                        <li class="menu-item" data-menu-item="settings.nightcalls"><a class="menu-link {{ $is('telecaller.night.calls') ? 'active' : '' }}" href="{{ route('telecaller.night.calls') }}"><i class="fi fi-rr-phone-incoming"></i><span class="menu-label">Night calls</span></a></li>
+                        @endif
+                        @if ($has('telecaller.night') && $pc('integrations.manage'))
+                        <li class="menu-item" data-menu-item="settings.nightai"><a class="menu-link {{ $is('telecaller.night', 'telecaller.night.update', 'telecaller.night.push') ? 'active' : '' }}" href="{{ route('telecaller.night') }}"><i class="fi fi-rr-moon"></i><span class="menu-label">Night AI settings</span></a></li>
                         @endif
 
                         <li class="menu-heading mt-1"><span class="menu-label">Menu</span></li>

@@ -2,6 +2,8 @@
 
 namespace App\Telecaller\Http;
 
+use App\CallFollowups\Telecaller\LeadPusher;
+use App\CallFollowups\Telecaller\LeadStatusMap;
 use App\Http\Controllers\Controller;
 use App\Models\Pipeline;
 use App\Models\PiplelineStages;
@@ -11,6 +13,7 @@ use App\Telecaller\Models\TelecallerEvent;
 use App\Telecaller\Models\TelecallerSetting;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
+use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Http;
 use Illuminate\Validation\Rule;
 use Throwable;
@@ -34,6 +37,11 @@ class SettingsController extends Controller
             'rulePipeline' => $rulePipeline,
             'ruleStages' => $rulePipeline ? PiplelineStages::where('pipeline_id', $rulePipeline->id)->orderBy('position')->get(['id', 'name']) : collect(),
             'users' => User::where(fn ($q) => $q->where('id', $adminId)->orWhere('admin_id', $adminId))->orderBy('name')->get(['id', 'name', 'email', 'phone']),
+            'leadStatuses' => LeadStatusMap::table($adminId, $settings->lead_status_map),
+            'leadSync' => [
+                'counts' => DB::table('telecaller_lead_sync')->where('admin_id', $adminId)->groupBy('status')->selectRaw('status, COUNT(*) AS c')->pluck('c', 'status'),
+                'last_error' => DB::table('telecaller_lead_sync')->where('admin_id', $adminId)->where('status', 'failed')->orderByDesc('updated_at')->value('last_error'),
+            ],
             'events' => TelecallerEvent::where('admin_id', $adminId)->latest('id')->limit(50)->get(),
             'unfiled' => TelecallerEvent::whereNull('admin_id')->where('status', TelecallerEvent::FAILED)->latest('id')->limit(10)->get(),
             'counts' => [
@@ -59,7 +67,21 @@ class SettingsController extends Controller
             'rules' => 'nullable|array',
             'rules.*.stage_id' => ['nullable', Rule::in($stageIds->all())],
             'rules.*.forward_only' => 'nullable|boolean',
+            'push_leads' => 'nullable|boolean',
+            'lead_status' => 'nullable|array',
+            'lead_status.*.key' => 'required_with:lead_status|string|max:255',
+            'lead_status.*.status' => ['required_with:lead_status', Rule::in([...array_keys(LeadStatusMap::STATUSES), LeadStatusMap::KEEP])],
         ]);
+
+        // Only the stages the company really has, and only the choices that differ from the built-in mapping.
+        $known = collect(LeadStatusMap::table($adminId))->keyBy('key');
+        $statusMap = [];
+        foreach ($data['lead_status'] ?? [] as $row) {
+            $key = LeadStatusMap::key($row['key']);
+            if ($known->has($key) && $row['status'] !== $known[$key]['status']) {
+                $statusMap[$key] = $row['status'];
+            }
+        }
 
         $triggers = collect(TelecallerSetting::TRIGGERS)->flatMap(fn ($group) => array_keys($group))->all();
         $rules = [];
@@ -76,7 +98,10 @@ class SettingsController extends Controller
             'new_lead_stage_id' => $data['new_lead_stage_id'] ?? null,
             'default_assignee_id' => $data['default_assignee_id'] ?? null,
             'stage_rules' => $rules,
+            'push_leads' => (bool) ($data['push_leads'] ?? false),
+            'lead_status_map' => $statusMap ?: null,
         ]);
+        LeadPusher::forgetCache();
 
         return redirect()->route('telecaller.settings')->with('success', 'Telecaller sync settings saved.');
     }

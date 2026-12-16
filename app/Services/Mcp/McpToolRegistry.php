@@ -73,6 +73,8 @@ class McpToolRegistry
         \App\Services\Mcp\Tools\SetuSmsTools::class,
         // The per-company switches for the built-in auto follow-up rules
         \App\Services\Mcp\Tools\BuiltinFollowupRuleTools::class,
+        // Night AI: a Telecaller phone answers night calls itself; its settings and the calls it took
+        \App\Services\Mcp\Tools\NightAiTools::class,
         // Bulk gate: sync_changes (change log)
         \App\BulkGate\Mcp\ChangeTools::class,
         \App\BulkGate\Mcp\LeadBatchTools::class,

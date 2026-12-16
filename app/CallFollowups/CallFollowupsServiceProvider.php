@@ -4,8 +4,14 @@ namespace App\CallFollowups;
 
 use App\CallFollowups\Console\InstallRulesCommand;
 use App\CallFollowups\Console\PlanCommand;
+use App\CallFollowups\Console\SyncLeadsCommand;
 use App\CallFollowups\Console\SyncTelecallerCommand;
 use App\CallFollowups\Telecaller\FollowupPushObserver;
+use App\CallFollowups\Telecaller\LeadPushObserver;
+use App\Models\Contact;
+use App\Models\ContactCompany;
+use App\Models\ContactCompanyEmail;
+use App\Models\ContactCompanyPhone;
 use App\Models\Followup;
 use App\Models\Lead;
 use Illuminate\Support\Facades\Route;
@@ -21,10 +27,15 @@ class CallFollowupsServiceProvider extends ServiceProvider
     public function boot(): void
     {
         $this->loadViewsFrom(resource_path('views/callfollowups'), 'callfollowups');
-        $this->commands([PlanCommand::class, SyncTelecallerCommand::class, InstallRulesCommand::class]);
+        $this->commands([PlanCommand::class, SyncTelecallerCommand::class, SyncLeadsCommand::class, InstallRulesCommand::class]);
 
         Lead::observe(LeadObserver::class);
         Followup::observe(FollowupPushObserver::class);
+
+        // Leads → Telecaller: a lead, or what its Telecaller copy shows (the contact, its phones, e-mails, companies), changed.
+        foreach ([Lead::class, Contact::class, ContactCompanyPhone::class, ContactCompanyEmail::class, ContactCompany::class] as $model) {
+            $model::observe(LeadPushObserver::class);
+        }
 
         if ($this->app->routesAreCached()) {
             return;

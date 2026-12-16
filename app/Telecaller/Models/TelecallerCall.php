@@ -10,7 +10,7 @@ use Illuminate\Database\Eloquent\Model;
  */
 class TelecallerCall extends Model
 {
-    protected $fillable = ['telecaller_call_id', 'admin_id', 'lead_id', 'lead_history_id', 'call_report_id', 'customer_number', 'started_at', 'remote_updated_at', 'payload'];
+    protected $fillable = ['telecaller_call_id', 'admin_id', 'lead_id', 'lead_history_id', 'call_report_id', 'customer_number', 'started_at', 'remote_updated_at', 'payload', 'answered_by'];
 
     protected $casts = ['payload' => 'array', 'started_at' => 'datetime', 'remote_updated_at' => 'datetime'];
 }

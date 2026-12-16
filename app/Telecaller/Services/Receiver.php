@@ -94,6 +94,7 @@ class Receiver
             'lead.deleted' => $this->leadDeleted($data),
             'lead.note_added' => $this->noteAdded($data),
             'task.created', 'task.updated', 'task.deleted' => $this->task($data, $event === 'task.deleted'),
+            'night.not_ready' => $this->nightNotReady($data),
             default => throw new Refusal("Unknown event \"{$event}\"."),
         }));
 
@@ -158,10 +159,12 @@ class Receiver
 
         $startedAt = $this->time($c['started_at'] ?? null) ?? now();
         [$action, $description] = $this->callAction($c);
+        $byAi = ($c['answered_by'] ?? null) === 'ai';
         $history ??= new LeadHistory();
         $history->fill([
             'lead_id' => $lead->id,
-            'user_id' => $agent?->id,
+            // A call the phone answered by itself is nobody's answered call: the team's call counts are not credited.
+            'user_id' => $byAi ? null : $agent?->id,
             'action' => $action,
             'description' => $description,
             'meta' => $this->callMeta($c, $key),
@@ -175,17 +178,49 @@ class Receiver
         TelecallerCall::updateOrCreate(['telecaller_call_id' => $c['id']], [
             'admin_id' => $this->admin->id, 'lead_id' => $lead->id, 'lead_history_id' => $history->id, 'call_report_id' => $reportId,
             'customer_number' => $key, 'started_at' => $startedAt, 'remote_updated_at' => $remoteUpdated, 'payload' => $c,
+            'answered_by' => $byAi ? 'ai' : null,   // the Night calls page lists these
         ]);
 
         $this->leadId = $lead->id;
         $this->notes[] = 'Call #'.$c['id'].($firstTime ? ' filed' : ' updated').' on lead #'.$lead->id.($newLead ? ' (new lead)' : '').'.';
 
+        // Night answering: tag, note with what the caller said, and the first-priority morning follow-up.
+        if ($byAi) {
+            array_push($this->notes, ...(new NightCall($this->admin))->file($c, $lead, $agent, $startedAt));
+        }
+
         // Results move the lead once: when the call first arrives, and when its result changes.
         if ($firstTime || $created || in_array('outcome', $this->changes, true)) {
             $outcome = $c['outcome']['key'] ?? null;
-            $triggers = array_filter([$outcome ? 'outcome:'.$outcome : null, ($c['status'] ?? '') === 'answered' ? 'call:answered' : 'call:not_answered']);
+            // Nobody on the team spoke to a night caller, so it is not an "answered" call for the stage rules: only its own rule applies.
+            $triggers = $byAi ? ['night_ai'] : array_filter([$outcome ? 'outcome:'.$outcome : null, ($c['status'] ?? '') === 'answered' ? 'call:answered' : 'call:not_answered']);
             $this->move($lead, $triggers, $agent, 'call '.($c['outcome']['label'] ?? $this->statusLabel($c)), $startedAt);
         }
+
+        // The text to the caller goes last: everything above is filed, and a text that cannot be sent never undoes it.
+        if ($byAi) {
+            try {
+                $night = is_array($c['night_ai'] ?? null) ? $c['night_ai'] : [];
+                $text = (new NightText($this->admin))->send($c, $lead, $night, is_array($night['message'] ?? null) ? $night['message'] : null, $this->envelope['company']['name'] ?? null);
+                if ($text) {
+                    $this->notes[] = $text;
+                }
+            } catch (\Throwable $e) {
+                \Illuminate\Support\Facades\Log::warning('Night AI text failed: '.$e->getMessage());
+                $this->notes[] = 'Night text failed: '.mb_substr($e->getMessage(), 0, 150);
+            }
+        }
+
+        return 'processed';
+    }
+
+    /**
+     * Telecaller's 18:30 check: phones switched on for night answering that are not ready. A bell alert for the workspace
+     * admin, once per day per set of phones (see NightAlerts).
+     */
+    private function nightNotReady(array $data): string
+    {
+        $this->notes[] = NightAlerts::notReady((int) $this->admin->id, (array) ($data['devices'] ?? []));
 
         return 'processed';
     }
@@ -222,6 +257,10 @@ class Receiver
         $prefix = ($c['source'] ?? 'sim') === 'whatsapp' ? 'WhatsApp ' : '';
         $duration = $c['duration_text'] ?? gmdate('i:s', (int) ($c['duration_sec'] ?? 0));
 
+        if (($c['answered_by'] ?? null) === 'ai') {
+            return ['call_answered', "Incoming call: Answered by the Night AI greeting (Duration: {$duration})"];
+        }
+
         return match (true) {
             $type === 'outgoing' && $answered => ['call_answered', "{$prefix}Outgoing call: Answered (Duration: {$duration})"],
             $type === 'outgoing' => ['call_missed', "{$prefix}Outgoing call: Not answered"],
@@ -255,6 +294,8 @@ class Receiver
             'customer_number' => $key,
             'customer_name' => $c['customer']['name'] ?? null,
             'timestamp' => trim(($c['date'] ?? '').' '.($c['time'] ?? '')),
+            'answered_by' => ($c['answered_by'] ?? null) === 'ai' ? 'ai' : null,
+            'night_ai_outcome' => $c['night_ai']['outcome_label'] ?? null,
             'telecaller_call_id' => (int) $c['id'],
             'callyzer_id' => $c['callyzer_id'] ?? 'tc-'.$c['id'],
             'recording_url' => $c['recording']['url'] ?? null,

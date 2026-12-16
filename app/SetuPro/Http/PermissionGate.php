@@ -52,6 +52,8 @@ class PermissionGate
         'pro.telecaller' => 'telecaller.use', 'pro.tokens.*' => 'telecaller.use', 'pro.routes.save' => 'telecaller.use', 'pro.simulate' => 'telecaller.use',
         // Telecaller sync settings (app/Telecaller); the transcript route checks the workspace itself
         'telecaller.settings*' => 'integrations.manage',
+        // Night AI: anyone who uses the Telecaller app sees the night calls they may see; the settings need integrations.manage
+        'telecaller.night.calls' => 'telecaller.use', 'telecaller.night*' => 'integrations.manage',
         // Auto call follow-ups (app/CallFollowups)
         'callfollowups.*' => 'followup.rules.manage',
     ];

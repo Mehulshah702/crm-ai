@@ -116,6 +116,16 @@ class WebsiteEventProcessor
             return;
         }
 
+        // "Do it again" events (a daily delivery, a low wallet, a menu update)
+        // are triggers, not steps of a journey, so none of the protections
+        // below apply to them. Handled on their own so those rules stay exactly
+        // as they were for every other event.
+        if ($mapping->isRepeatable()) {
+            $this->runRepeatable($log, $lead, $mapping, $targetStageId, $data);
+
+            return;
+        }
+
         if ($targetStageId === $lead->stage_id) {
             if (!$created) {
                 $this->recordActivity($lead, $mapping, $data);
@@ -193,6 +203,54 @@ class WebsiteEventProcessor
         event(new LeadStageChanged($lead));
 
         $this->finish($log, 'processed', 'Lead #' . $lead->id . ' moved from "' . ($fromStage->name ?? '—') . '" to "' . ($toStage->name ?? '—') . '".');
+    }
+
+    /**
+     * Put the lead in the event's stage, from wherever it is, and run that
+     * stage's rules. Always — including when the lead is already in the stage
+     * and when it has only just been created, both of which the ordinary path
+     * treats as "nothing happened". That is the whole point: a customer
+     * delivered on Monday must be told about Tuesday's delivery too.
+     *
+     * The lead ends up in the stage of the latest message sent, so one lead per
+     * customer doubles as a record of what they were last told.
+     */
+    private function runRepeatable(WebsiteEventLog $log, Lead $lead, WebsiteEvent $mapping, int $targetStageId, array $data): void
+    {
+        $fromStage = $lead->stage;
+        $toStage   = PiplelineStages::find($targetStageId);
+        $moved     = (int) $lead->stage_id !== $targetStageId;
+
+        if ($moved) {
+            $lead->stage_id = $targetStageId;
+            $lead->save();
+
+            LeadHistory::create([
+                'lead_id'     => $lead->id,
+                'user_id'     => null,
+                'action'      => 'stage_changed',
+                'description' => 'Moved to "' . ($toStage->name ?? $targetStageId) . '" by ' . $this->integration->name . ' (' . $mapping->label() . ')',
+                'meta'        => [
+                    'from'      => $fromStage?->id,
+                    'from_name' => $fromStage?->name,
+                    'to'        => $targetStageId,
+                    'source'    => 'website_event',
+                    'website'   => $this->integration->name,
+                    'event'     => $mapping->event,
+                    'data'      => $data,
+                ],
+            ]);
+        } else {
+            $this->recordActivity($lead, $mapping, $data, 'rules for "' . ($toStage->name ?? '—') . '" ran again');
+        }
+
+        $lead->unsetRelation('stage');
+
+        event(new LeadStageChanged($lead));
+
+        $this->finish($log, 'processed', $moved
+            ? 'Lead #' . $lead->id . ' moved from "' . ($fromStage->name ?? '—') . '" to "' . ($toStage->name ?? '—') . '" and its rules ran.'
+            : 'Lead #' . $lead->id . ' was already in "' . ($toStage->name ?? '—') . '"; its rules ran again.');
     }
 
     // ----------------------------------------------------------------- journey

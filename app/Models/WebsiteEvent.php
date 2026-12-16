@@ -48,6 +48,11 @@ class WebsiteEvent extends Model
         return WebsiteEventCatalogue::isSetback($this->event);
     }
 
+    public function isRepeatable(): bool
+    {
+        return WebsiteEventCatalogue::isRepeatable($this->event);
+    }
+
     /** The moment the website should fire this, in plain English. */
     public function whenToFire(): string
     {
