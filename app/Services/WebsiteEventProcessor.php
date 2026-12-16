@@ -41,6 +41,15 @@ class WebsiteEventProcessor
      */
     public function process(WebsiteEventLog $log): void
     {
+        // A "send this WhatsApp message" request is not a lead movement. It talks to
+        // WhatsApp, so it must NOT run inside the transaction below: if a later write
+        // rolled back, the message would already be out and the retry would send it twice.
+        if ($log->event === WebsiteWhatsappDelivery::EVENT) {
+            app(WebsiteWhatsappDelivery::class)->deliver($this->integration, $log);
+
+            return;
+        }
+
         DB::transaction(fn () => $this->run($log));
     }
 
