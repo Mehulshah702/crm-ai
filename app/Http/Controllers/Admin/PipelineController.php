@@ -617,13 +617,17 @@ class PipelineController extends Controller
             }
         }
 
+        // only_lead: the board asks for one lead's card whatever its age, to show a lead just saved in the panel
+        // when it is not on the first page of its column. Same visibility rules as the board; no time window.
+        $onlyLead = (int) $request->input('only_lead');
+
         $leads = collect();
         if ($columnOf) {
-            $leads = $this->leadQuery($request, array_keys($columnOf))
-                ->where('leads.last_activity_at', '>', $since)
-                ->orderBy('leads.last_activity_at')
-                ->limit(50)
-                ->get();
+            $query = $this->leadQuery($request, array_keys($columnOf));
+            $leads = ($onlyLead
+                ? $query->where('leads.id', $onlyLead)->limit(1)
+                : $query->where('leads.last_activity_at', '>', $since)->orderBy('leads.last_activity_at')->limit(50)
+            )->get();
             $leads->load($this->leadRelations());
         }
 

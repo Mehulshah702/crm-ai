@@ -5470,8 +5470,22 @@
                                 showConfirmButton: false
                             });
                         }
+                        // On the pipeline page a save sends the user back to the board / list (no lead
+                        // panel open) and the page highlights the lead just saved. Elsewhere this panel
+                        // is embedded (the Data Source page): reload that page as before.
+                        var savedId = res.lead && res.lead.id ? res.lead.id : null;
+                        var backTo = null;
+                        if (savedId && window._currentPipelineId && /\/pipelines\/?$/.test(window.location.pathname)) {
+                            // A lead moved to another pipeline from the picker is shown where it now lives.
+                            var picked = jQuery('#leadPipelineSelect').val();
+                            var movedTo = window._currentLeadId && window._currentLeadPipelineId && picked && String(picked) !== String(window._currentLeadPipelineId)
+                                ? picked : null;
+                            backTo = '{{ url('pipelines') }}?pipeline_id=' + encodeURIComponent(movedTo || window._currentPipelineId) +
+                                '&highlight_lead=' + encodeURIComponent(savedId);
+                        }
                         setTimeout(function() {
-                            window.location.reload();
+                            if (backTo) window.location.href = backTo;
+                            else window.location.reload();
                         }, 1600);
                     }
                 },
