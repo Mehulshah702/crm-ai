@@ -2,6 +2,14 @@
 
 All notable changes to SetuCRM. Newest first.
 
+## Unreleased: the delivery on the lead's timeline (branch `walite-delivery-timeline`)
+
+**No behaviour change for existing websites.** A request that carries no `timeline` is handled exactly as before.
+
+### Added
+
+- `POST /api/v1/website-events/{token}/whatsapp` accepts an optional `timeline` (one plain line, up to 1000 characters). Once the message is sent, SetuCRM files it on the customer's lead as a **Website** entry next to the chat message, e.g. "Order delivered Wed, Dec 16 at 1:42 PM — Veg Lunch ×1 — total $12.50 — delivered by Ravi — WhatsApp sent from "Kitchen phone"". The request's `data` is kept in the entry's details. Written once per request, never delays or repeats the send, and a customer with no lead simply has no entry. See [docs/website-whatsapp.md](docs/website-whatsapp.md).
+
 ## Unreleased: website WhatsApp Lite sending and repeatable events (branch `wl-mcp`)
 
 **No behaviour change for existing websites.** New: a connected website can ask SetuCRM to send one WhatsApp message through the company's WhatsApp Lite number. How it works, the request and the answers: [docs/website-whatsapp.md](docs/website-whatsapp.md).

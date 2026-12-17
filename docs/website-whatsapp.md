@@ -30,7 +30,8 @@ website (customer delivered)
   "name": "Asha",
   "text": "Hi Asha, your tiffin for Wed, Dec 16 has been delivered.",
   "account_id": 5,
-  "data": { "anything": "extra, kept in the log" }
+  "timeline": "Order delivered Wed, Dec 16 at 1:42 PM — Veg Lunch ×1 — total $12.50 — delivered by Ravi",
+  "data": { "order_id": "DLV-2026-12-16-12", "total": 12.5 }
 }
 ```
 
@@ -42,6 +43,8 @@ website (customer delivered)
 | `phone` | required, with country code. Spaces, `+` and dashes are ignored. |
 | `text` | required, up to 4096 characters. Sent exactly as written. |
 | `account_id` | optional. The WhatsApp Lite number id. Omit when the company has exactly one connected number. |
+| `timeline` | optional, up to 1000 characters. One plain line about what the message was for. Written on the customer's lead **after** the message is sent (see below). Omit it and nothing extra is written. |
+| `data` | optional object. The same facts as fields. Kept in the log and in the timeline entry's details (the phone and name are left out of the latter). |
 
 Text only for now (no attachments).
 
@@ -75,6 +78,19 @@ Unlike an event (accepted now, handled later), this endpoint answers **after** t
 - **Tenant.** Always taken from the integration row, never from the payload. A number belonging to another company is refused.
 
 ## What you see
+
+**On the lead's Timeline.** The chat already shows the words the customer read ("Sent from "Kitchen phone"…"). When the
+request carries a `timeline` line, a second entry is filed right after it, as a **Website** entry like the others a
+connected site reports:
+
+> Website: Order delivered Wed, Dec 16 at 1:42 PM — Veg Lunch ×1 — total $12.50 — delivered by Ravi — WhatsApp sent from "Kitchen phone"
+
+- Written once per request, only after the message is out. A repeat of a sent `event_id` (`duplicate`) writes nothing, and a
+  sweep that finds a sent message whose line is missing writes it once.
+- It goes on the lead the chat is linked to; if the chat is not linked, on the lead found by the customer's phone. A customer
+  who is not a lead has no timeline: the message still goes out and nothing is written.
+- It can never disturb the send: a problem writing it is logged and dropped, and never fails or repeats the message.
+- The entry's details (`meta`) hold the website's event name, the `data` object, the message id and the number.
 
 Every request is a row in the integration's **Activity** (`event` = `whatsapp.send`; `payload.about` holds the website's own
 event name). Statuses: `processed` (sent), `ignored` (turned down on purpose, with the reason), `queued` (waiting to be
