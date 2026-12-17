@@ -247,6 +247,153 @@ class WebsiteWhatsappWebhookTest extends TestCase
             'the timeline notes that the text was the business\'s own');
     }
 
+    // ------------------------------------------------------------------------------------ the line on the timeline
+
+    private const DELIVERED = 'Order delivered Wed, Dec 16 · Veg Lunch ×1 · total $12.50 · delivered by Ravi';
+
+    /** @return \Illuminate\Support\Collection<int, LeadHistory> */
+    private function websiteLines(Lead $lead)
+    {
+        return LeadHistory::where('lead_id', $lead->id)->where('action', 'website_activity')->orderBy('id')->get();
+    }
+
+    public function test_what_the_website_says_about_the_delivery_is_written_on_the_leads_timeline(): void
+    {
+        $this->gatewayAccepts();
+        $lead = $this->makeLead(true);
+
+        $this->send(['timeline' => self::DELIVERED, 'data' => ['order_id' => 'DLV-2026-12-16-7', 'total' => 12.5]])
+            ->assertOk()->assertJsonPath('status', 'sent');
+
+        $lines = $this->websiteLines($lead);
+
+        $this->assertCount(1, $lines);
+        $this->assertSame(self::DELIVERED.' — WhatsApp sent from "Kitchen phone"', $lines[0]->description);
+        $this->assertNull($lines[0]->user_id, 'a website wrote it, not a person');
+        $this->assertSame('order.delivered', $lines[0]->meta['event']);
+        $this->assertSame('Shri Hari Tiffin', $lines[0]->meta['website']);
+        $this->assertSame(['order_id' => 'DLV-2026-12-16-7', 'total' => 12.5], $lines[0]->meta['data'], 'the structured details are kept, without the phone');
+        $this->assertSame(WaLiteMessage::sole()->id, $lines[0]->meta['walite_message_id']);
+    }
+
+    public function test_asking_again_for_the_same_event_does_not_write_a_second_line(): void
+    {
+        $this->gatewayAccepts();
+        $lead = $this->makeLead(true);
+
+        $this->send(['timeline' => self::DELIVERED])->assertOk()->assertJsonPath('status', 'sent');
+        $this->send(['timeline' => self::DELIVERED])->assertOk()->assertJsonPath('status', 'duplicate');
+
+        $this->assertCount(1, $this->websiteLines($lead));
+    }
+
+    public function test_a_line_is_written_for_every_day_not_once_per_customer(): void
+    {
+        $this->gatewayAccepts();
+        $lead = $this->makeLead(true);
+
+        $this->send(['event_id' => 'delivery:7:2026-12-16', 'timeline' => 'Order delivered Wed, Dec 16'])->assertOk();
+        $this->send(['event_id' => 'delivery:7:2026-12-17', 'timeline' => 'Order delivered Thu, Dec 17'])->assertOk();
+
+        $this->assertSame(
+            ['Order delivered Wed, Dec 16 — WhatsApp sent from "Kitchen phone"', 'Order delivered Thu, Dec 17 — WhatsApp sent from "Kitchen phone"'],
+            $this->websiteLines($lead)->pluck('description')->all(),
+            'one line per delivery, oldest first'
+        );
+    }
+
+    public function test_a_request_without_a_timeline_line_adds_nothing_to_the_timeline(): void
+    {
+        $this->gatewayAccepts();
+        $lead = $this->makeLead(true);
+
+        $this->send()->assertOk()->assertJsonPath('status', 'sent');
+
+        $this->assertCount(0, $this->websiteLines($lead), 'older websites behave exactly as before');
+    }
+
+    public function test_a_customer_who_is_not_a_lead_still_gets_the_message_and_nothing_breaks(): void
+    {
+        $this->gatewayAccepts();
+
+        $this->send(['timeline' => self::DELIVERED])->assertOk()->assertJsonPath('status', 'sent');
+
+        $this->assertSame(1, WaLiteMessage::count());
+        $this->assertSame('processed', WebsiteEventLog::sole()->status);
+        $this->assertSame(0, LeadHistory::where('action', 'website_activity')->count(), 'there is no timeline to write to');
+    }
+
+    public function test_a_problem_writing_the_line_never_fails_or_repeats_the_send(): void
+    {
+        $this->gatewayAccepts();
+        $lead = $this->makeLead(true);
+
+        LeadHistory::creating(function (LeadHistory $history) {
+            if ($history->action === 'website_activity') {
+                throw new \RuntimeException('timeline is broken');
+            }
+        });
+
+        $this->send(['timeline' => self::DELIVERED])->assertOk()->assertJsonPath('status', 'sent');
+
+        $this->assertSame(1, $this->sentToGateway(), 'the customer got their message exactly once');
+        $this->assertSame('processed', WebsiteEventLog::sole()->status);
+        $this->assertCount(0, $this->websiteLines($lead));
+    }
+
+    public function test_a_sweep_that_finds_a_sent_message_without_its_line_writes_it_once_and_never_resends(): void
+    {
+        $this->gatewayAccepts();
+        $lead = $this->makeLead(true);
+
+        // It went out, then the process died before it could write the line or settle the row. The chat was
+        // not linked to the lead, so the lead has to be found by the customer's phone.
+        $log = WebsiteEventLog::create([
+            'website_integration_id' => $this->site->id,
+            'admin_id' => $this->admin->id,
+            'event' => 'whatsapp.send',
+            'event_id' => 'delivery:7:2026-12-16',
+            'customer_id' => '7',
+            'payload' => [
+                'event' => 'whatsapp.send',
+                'about' => 'order.delivered',
+                'data' => ['phone' => self::PHONE],
+                'timeline' => self::DELIVERED,
+                'whatsapp' => ['text' => 'Your tiffin was delivered today.'],
+                '_requested_at' => now()->toIso8601String(),
+                '_sent' => ['message_id' => 99, 'account_id' => $this->number->id],
+            ],
+            'payload_hash' => 'z',
+            'status' => 'processing',
+            'claimed_at' => now()->subMinutes(30),
+        ]);
+
+        (new WebsiteEventPump)->pumpPending();
+
+        $log->refresh();
+        $this->assertSame('processed', $log->status);
+        $this->assertSame($lead->id, $log->lead_id);
+        $this->assertCount(1, $this->websiteLines($lead));
+        $this->assertSame(0, $this->sentToGateway());
+
+        // Asked to run again (a sweep, a retry): the line is already there.
+        $log->forceFill(['status' => 'queued'])->save();
+        (new WebsiteEventPump)->pump($log->id);
+
+        $this->assertCount(1, $this->websiteLines($lead));
+        $this->assertSame(0, $this->sentToGateway());
+    }
+
+    public function test_a_timeline_line_that_is_too_long_is_refused_before_anything_is_stored(): void
+    {
+        $this->gatewayAccepts();
+
+        $this->send(['timeline' => str_repeat('a', 1001)])->assertStatus(422)->assertJsonPath('error', 'invalid');
+
+        $this->assertSame(0, WebsiteEventLog::count());
+        $this->assertSame(0, $this->sentToGateway());
+    }
+
     // ------------------------------------------------------------------------------------ when it cannot go yet
 
     public function test_an_offline_number_is_a_retry_later_and_the_same_request_succeeds_once_it_is_back(): void

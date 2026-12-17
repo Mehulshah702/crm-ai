@@ -3,11 +3,13 @@
 namespace App\Services;
 
 use App\Models\Lead;
+use App\Models\LeadHistory;
 use App\Models\User;
 use App\Models\WebsiteEventLog;
 use App\Models\WebsiteIntegration;
 use App\Services\Mcp\McpToolRegistry;
 use App\WaLite\Models\WaLiteAccount;
+use App\WaLite\Services\CrmBridge;
 use Illuminate\Support\Carbon;
 use Illuminate\Support\Facades\Log;
 
@@ -53,6 +55,8 @@ class WebsiteWhatsappDelivery
 
         // A retry after the answer was lost: the message is out already.
         if (! empty($payload['_sent']['message_id'])) {
+            // The process that sent it may have died before it wrote the timeline line too.
+            $this->recordTimeline($log, null);
             $this->settle($log, 'processed', 'Already sent (message #'.$payload['_sent']['message_id'].').');
 
             return;
@@ -189,7 +193,78 @@ class WebsiteWhatsappDelivery
 
         $log->integration?->forceFill(['last_event_at' => now()])->save();
 
+        $this->recordTimeline($log, $account);
+
         $this->settle($log, 'processed', 'Sent from WhatsApp Lite number "'.$account->name.'"'.($messageId ? ' (message #'.$messageId.')' : '').'.');
+    }
+
+    /**
+     * Put the website's own account of what this message was about on the lead's Timeline.
+     *
+     * The chat already shows the words the customer read. What it cannot show is the order behind
+     * them: which delivery, which plans, how much, who dropped it off. The website writes that as one
+     * plain line ("timeline") and it is filed next to the message as a "Website" entry, like everything
+     * else a connected site reports about a lead.
+     *
+     * It never disturbs the send. The message is already out and its id already saved, so a problem
+     * here is logged and dropped; it can never turn into a resend. It is written at most once per
+     * request (the entry's id is saved on the log row), so the retry paths may call it again.
+     */
+    private function recordTimeline(WebsiteEventLog $log, ?WaLiteAccount $account): void
+    {
+        $payload = (array) $log->payload;
+        $line = trim((string) ($payload['timeline'] ?? ''));
+
+        if ($line === '' || ! empty($payload['_timeline'])) {
+            return;
+        }
+
+        try {
+            $account ??= WaLiteAccount::withTrashed()->find($payload['_sent']['account_id'] ?? null);
+
+            // The lead the chat is linked to; failing that, the customer's lead found by phone, so a
+            // chat opened before the lead existed does not lose its line.
+            $leadId = $log->lead_id ?: $this->leadForPhone($payload, $account);
+
+            if (! $leadId) {
+                return;   // not a lead in SetuCRM (yet): the chat has the message, there is no timeline to write to
+            }
+
+            $entry = LeadHistory::create([
+                'lead_id' => $leadId,
+                'user_id' => null,
+                'action' => 'website_activity',
+                'description' => mb_substr($line.($account ? ' — WhatsApp sent from "'.$account->name.'"' : ' — WhatsApp sent'), 0, 2000),
+                'meta' => array_filter([
+                    'source' => 'website_whatsapp',
+                    'website' => $log->integration?->name,
+                    'event' => $payload['about'] ?? null,
+                    'data' => array_diff_key((array) ($payload['data'] ?? []), ['phone' => 1, 'name' => 1]) ?: null,
+                    'walite_message_id' => $payload['_sent']['message_id'] ?? null,
+                    'account_id' => $account?->id,
+                ], fn ($v) => $v !== null),
+            ]);
+
+            $payload['_timeline'] = $entry->id;
+            $log->payload = $payload;
+            $log->lead_id ??= (int) $leadId;
+            $log->save();
+        } catch (\Throwable $e) {
+            Log::warning('Website WhatsApp timeline line for log '.$log->id.' failed: '.$e->getMessage());
+        }
+    }
+
+    private function leadForPhone(array $payload, ?WaLiteAccount $account): ?int
+    {
+        $key = CrmBridge::phoneKey((string) ($payload['data']['phone'] ?? ''));
+
+        if (! $key || ! $account) {
+            return null;
+        }
+
+        $lead = CrmBridge::findLeadForPhone($key, $account);
+
+        return $lead ? (int) $lead->id : null;
     }
 
     private function settle(WebsiteEventLog $log, string $status, string $outcome): void

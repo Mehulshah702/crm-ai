@@ -89,6 +89,8 @@ class WebsiteWhatsappController extends Controller
             'text' => ['required', 'string', 'max:4096'],
             'account_id' => ['nullable', 'integer', 'min:1'],
             'data' => ['nullable', 'array'],
+            // One plain line for the lead's Timeline: what this message was about ("Order delivered Wed, Dec 16 · ...").
+            'timeline' => ['nullable', 'string', 'max:1000'],
         ]);
 
         if ($validator->fails()) {
@@ -116,6 +118,7 @@ class WebsiteWhatsappController extends Controller
             // What the website calls this occurrence (order.delivered, wallet.low…).
             'about' => (string) $request->input('event'),
             'data' => array_filter(['phone' => $phone, 'name' => $this->trimmed($request->input('name'))]) + (array) $request->input('data', []),
+            'timeline' => $this->trimmed($request->input('timeline')),
             'whatsapp' => array_filter([
                 'text' => $text,
                 'account_id' => $request->input('account_id'),
