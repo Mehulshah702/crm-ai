@@ -8,6 +8,16 @@
         .lead-mini-card.lmc-activity-flash { animation: lmcActivityFlash 2.4s ease; }
         @keyframes lmcActivityFlash { 0%, 50% { box-shadow: 0 0 0 2px var(--bs-primary), 0 4px 14px rgba(0,0,0,.12); } 100% { box-shadow: none; } }
 
+        /* The lead just saved in the panel (?highlight_lead=): a ring that pulses, then fades out */
+        .lead-mini-card.lmc-just-saved { animation: lmcJustSaved 6s ease-out forwards; position: relative; z-index: 2; }
+        @keyframes lmcJustSaved {
+            0%, 70% { box-shadow: 0 0 0 3px var(--bs-primary), 0 6px 20px rgba(0,0,0,.18); transform: scale(1.015); }
+            15%, 45% { box-shadow: 0 0 0 5px var(--bs-primary), 0 6px 22px rgba(0,0,0,.22); transform: scale(1.015); }
+            100% { box-shadow: none; transform: none; }
+        }
+        .lv-row.lmc-just-saved > td { animation: lvJustSaved 6s ease-out forwards; }
+        @keyframes lvJustSaved { 0%, 70% { background-color: rgba(var(--bs-primary-rgb, 13, 110, 253), .18); } 100% { background-color: transparent; } }
+
         /* ================================================
                            PIPELINE PAGE
                         ================================================ */
@@ -3157,12 +3167,21 @@
                         // Insert around the button rather than through it: it
                         // lives inside the scroller and has to stay last.
                         var $more = $body.children('.kanban-col-more');
+                        var pageHtml = res.html;
                         if (mode !== 'append') {
                             $body.children('.lead-mini-card').remove();
                             $body.scrollTop(0);
+                        } else {
+                            // A card already on the board out of order (a lead just saved is shown at the top
+                            // whatever its age) must not be drawn a second time when its own page arrives.
+                            var $incoming = $('<div></div>').html(pageHtml);
+                            $incoming.children('.lead-mini-card[data-lead-id]').each(function() {
+                                if ($body.children('.lead-mini-card[data-lead-id="' + $(this).attr('data-lead-id') + '"]').length) $(this).remove();
+                            });
+                            pageHtml = $incoming.html();
                         }
-                        if ($more.length) $more.before(res.html);
-                        else $body.append(res.html);
+                        if ($more.length) $more.before(pageHtml);
+                        else $body.append(pageHtml);
 
                         boardPages[stageId] = page;
                         setStageTotal(stageId, res.total);
@@ -5493,6 +5512,67 @@
                         }
                     }
                 }, 600);
+            }
+
+            /*  Highlight the lead just saved  */
+            // The lead panel's Save sends the user back here with ?highlight_lead=ID (and no lead_id, so no panel is
+            // open). Scroll that lead's card (or list row) into view and pulse it, so the user sees where it landed.
+            var savedLeadId = urlParams.get('highlight_lead');
+            if (savedLeadId && /^\d+$/.test(savedLeadId)) {
+                // A refresh of the page must not do it again.
+                try {
+                    var savedClean = new URL(window.location.href);
+                    savedClean.searchParams.delete('highlight_lead');
+                    window.history.replaceState({}, '', savedClean);
+                } catch (e) {}
+
+                var savedCardSel = '.lead-mini-card[data-lead-id="' + savedLeadId + '"]';
+                var savedRowSel  = '.lv-row[data-lead-id="' + savedLeadId + '"]';
+
+                var pulseSaved = function($el) {
+                    if (!$el.length) return false;
+                    var el = $el[0];
+                    $el.removeClass('lmc-just-saved');
+                    void el.offsetWidth;   // restart the animation
+                    $el.addClass('lmc-just-saved');
+                    setTimeout(function() { $el.removeClass('lmc-just-saved'); }, 6500);
+
+                    // Centre it in its column and bring that column into view. Done by hand: scrollIntoView
+                    // would also scroll the page's own overflow:hidden frame.
+                    var r = el.getBoundingClientRect();
+                    var colBody = el.closest('.kanban-col-body');
+                    var board   = document.getElementById('kanbanBoard');
+                    if (colBody) {
+                        var cb = colBody.getBoundingClientRect();
+                        colBody.scrollTo({ top: colBody.scrollTop + (r.top - cb.top) - (cb.height - r.height) / 2, behavior: 'smooth' });
+                    }
+                    if (board && colBody) {
+                        var bb = board.getBoundingClientRect();
+                        board.scrollTo({ left: board.scrollLeft + (r.left - bb.left) - (bb.width - r.width) / 2, behavior: 'smooth' });
+                    }
+                    if (!colBody && el.scrollIntoView) el.scrollIntoView({ behavior: 'smooth', block: 'nearest' });
+                    return true;
+                };
+
+                if (initialView === 'list') {
+                    // The list is drawn by the server: wait for its first page.
+                    pipelineTable.one('draw.dt', function() { pulseSaved($(savedRowSel)); });
+                } else {
+                    setTimeout(function() {
+                        if (pulseSaved($(savedCardSel))) return;
+                        // Not among the first cards of its column: ask for just this one and show it at the top.
+                        $.ajax({ url: URL_ACTIVITY, type: 'GET', data: { only_lead: savedLeadId } }).done(function(res) {
+                            var l = res && res.success && res.leads && res.leads[0];
+                            if (!l) return;
+                            var $body = $('.kanban-col-body[data-stage-id="' + l.column_id + '"]');
+                            if (!$body.length) return;
+                            $body.children(savedCardSel).remove();
+                            $body.prepend(l.html);
+                            if (window.syncWhatsappHighlights) window.syncWhatsappHighlights();
+                            pulseSaved($body.children(savedCardSel).first());
+                        });
+                    }, 300);
+                }
             }
 
         });
