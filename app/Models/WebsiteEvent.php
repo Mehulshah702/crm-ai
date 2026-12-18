@@ -53,6 +53,12 @@ class WebsiteEvent extends Model
         return WebsiteEventCatalogue::isRepeatable($this->event);
     }
 
+    /** Days a hand move by staff keeps this event away from the lead (0 = never held). */
+    public function holdDays(): int
+    {
+        return WebsiteEventCatalogue::holdDays($this->event);
+    }
+
     /** The moment the website should fire this, in plain English. */
     public function whenToFire(): string
     {
