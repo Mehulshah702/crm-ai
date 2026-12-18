@@ -244,7 +244,166 @@ class WebsiteEventCatalogue
                 'repeatable' => true,
                 'fields'     => ['campaign' => 'Diwali special'],
             ],
+
+            // ---- Lifecycle stage events ------------------------------------------
+            //
+            // For a business that serves the same customer every day, the website
+            // (not a funnel) knows where each customer stands: waiting to start,
+            // due today, delivered, owing money, paused, drifting away. It works
+            // that out itself and reports the stage the customer is now in, one
+            // event per stage ("stage.delivered", "stage.paused", ...).
+            //
+            // The set is deliberately generic, so any recurring-service website can
+            // use it, and every entry is repeatable for the same reason as the
+            // subscription events above: it states where the customer IS, so it
+            // always puts the lead in its stage, from wherever it is and in either
+            // direction. None is a setback and none ends a journey. That also keeps
+            // the "delivered, so a returning shopper gets a fresh lead" rule away:
+            // that rule is for one-off orders, and would open a duplicate lead for
+            // a customer who is delivered every day.
+            //
+            // They only move a lead. Whether anything is SENT is decided by the stage
+            // rules the admin attached to the stage, exactly as for any other event.
+            // A website that has no stage of that name simply leaves the event
+            // unmapped, and nothing happens.
+
+            [
+                'key'        => 'stage.new_inquiry',
+                'label'      => 'Stage: New inquiry',
+                'when'       => 'Someone who is not a customer yet asked a question, sent a message or requested an order.',
+                'stage'      => 'New Inquiry',
+                'setback'    => false,
+                'repeatable' => true,
+                'fields'     => ['reason' => 'website_inquiry'],
+            ],
+            [
+                'key'        => 'stage.registration_pending',
+                'label'      => 'Stage: Registration pending',
+                'when'       => 'Someone signed up and is waiting to be approved.',
+                'stage'      => 'Registration Pending',
+                'setback'    => false,
+                'repeatable' => true,
+                'fields'     => ['reason' => 'registration_requested'],
+            ],
+            [
+                'key'        => 'stage.setting_up',
+                'label'      => 'Stage: Setting up',
+                'when'       => 'A customer is approved but has not had a first tiffin yet: plan, schedule, address or first payment are still being arranged.',
+                'stage'      => 'Setting Up',
+                'setback'    => false,
+                'repeatable' => true,
+                'fields'     => ['reason' => 'no_delivery_yet'],
+            ],
+            [
+                'key'        => 'stage.tiffin_scheduled',
+                'label'      => 'Stage: Tiffin scheduled',
+                'when'       => 'A tiffin (delivery or pickup) is due today and has not been handed over yet.',
+                'stage'      => 'Tiffin Scheduled',
+                'setback'    => false,
+                'repeatable' => true,
+                'fields'     => ['reason' => 'due_today', 'date' => '2026-12-21'],
+            ],
+            [
+                'key'        => 'stage.delivered',
+                'label'      => 'Stage: Delivered',
+                'when'       => "The customer's tiffin was delivered or picked up and nothing else needs attention. They stay here until their next tiffin is due.",
+                'stage'      => 'Delivered',
+                'setback'    => false,
+                'repeatable' => true,
+                'fields'     => ['reason' => 'delivered_today', 'date' => '2026-12-21'],
+            ],
+            [
+                'key'        => 'stage.delivery_problem',
+                'label'      => 'Stage: Delivery problem',
+                'when'       => 'A reported delivery problem for the customer (not home, wrong address, missed) is still open.',
+                'stage'      => 'Delivery Problem',
+                'setback'    => false,
+                'repeatable' => true,
+                'fields'     => ['reason' => 'open_delivery_issue'],
+            ],
+            [
+                'key'        => 'stage.payment_due',
+                'label'      => 'Stage: Payment due',
+                'when'       => 'The customer owes money past the billing rule, or a payment attempt failed.',
+                'stage'      => 'Payment Due',
+                'setback'    => false,
+                'repeatable' => true,
+                'fields'     => ['reason' => 'balance_below_limit', 'wallet_balance' => -90],
+            ],
+            [
+                'key'        => 'stage.awaiting_confirmation',
+                'label'      => 'Stage: Awaiting confirmation',
+                'when'       => 'The customer says they paid, or a top-up is waiting for staff to confirm.',
+                'stage'      => 'Awaiting Confirmation',
+                'setback'    => false,
+                'repeatable' => true,
+                'fields'     => ['reason' => 'payment_reported', 'amount' => 100],
+            ],
+            [
+                'key'        => 'stage.payment_received',
+                'label'      => 'Stage: Payment received',
+                'when'       => 'A payment or top-up was confirmed today.',
+                'stage'      => 'Payment Received',
+                'setback'    => false,
+                'repeatable' => true,
+                'fields'     => ['reason' => 'payment_confirmed_today', 'amount' => 100],
+            ],
+            [
+                'key'        => 'stage.payment_overdue',
+                'label'      => 'Stage: Payment overdue',
+                'when'       => 'The customer has owed money for longer than the grace period.',
+                'stage'      => 'Payment Overdue',
+                'setback'    => false,
+                'repeatable' => true,
+                'fields'     => ['reason' => 'due_past_grace', 'days_due' => 14],
+            ],
+            [
+                'key'        => 'stage.needs_attention',
+                'label'      => 'Stage: Needs attention',
+                'when'       => "A request or complaint from the customer is waiting for staff: a schedule change, a date change, a one-off order, an account deletion.",
+                'stage'      => 'Needs Attention',
+                'setback'    => false,
+                'repeatable' => true,
+                'fields'     => ['reason' => 'open_request'],
+            ],
+            [
+                'key'        => 'stage.paused',
+                'label'      => 'Stage: Paused',
+                'when'       => "The customer's service is on hold (a paused subscription or a holiday) until a return date.",
+                'stage'      => 'Paused',
+                'setback'    => false,
+                'repeatable' => true,
+                'fields'     => ['reason' => 'subscription_paused', 'until' => '2026-12-24'],
+            ],
+            [
+                'key'        => 'stage.at_risk',
+                'label'      => 'Stage: At risk',
+                'when'       => 'An active customer has had no deliveries for a while, their plan ended without renewal, or they were just deactivated.',
+                'stage'      => 'At Risk',
+                'setback'    => false,
+                'repeatable' => true,
+                'fields'     => ['reason' => 'no_recent_delivery', 'days_since_delivery' => 9],
+            ],
+            [
+                'key'        => 'stage.closed_lost',
+                'label'      => 'Stage: Closed - lost',
+                'when'       => 'The customer has been inactive past the closing window, or the person never became a customer.',
+                'stage'      => 'Closed - Lost',
+                'setback'    => false,
+                'repeatable' => true,
+                'fields'     => ['reason' => 'inactive_past_window'],
+            ],
         ];
+    }
+
+    /**
+     * The lifecycle stage events (stage.*), in board order.
+     *
+     * @return array<int, string>
+     */
+    public static function stageKeys(): array
+    {
+        return array_values(array_filter(self::keys(), fn ($key) => str_starts_with($key, 'stage.')));
     }
 
     /** @return array<int, string> */
@@ -292,6 +451,20 @@ class WebsiteEventCatalogue
     public static function isRepeatable(string $key): bool
     {
         return (bool) (self::find($key)['repeatable'] ?? false);
+    }
+
+    /**
+     * How many days a hand move by staff keeps this event away from the lead.
+     *
+     * A stage.* event states a fact about the customer and, being repeatable, would otherwise win over wherever
+     * someone deliberately dragged the lead (parked it in Closed, say) within a minute. So after a person moves a
+     * lead by hand the stage events wait. Every other event keeps the rule it always had: 0 = never held.
+     */
+    public const STAGE_HOLD_DAYS = 7;
+
+    public static function holdDays(string $key): int
+    {
+        return str_starts_with($key, 'stage.') ? self::STAGE_HOLD_DAYS : 0;
     }
 
     /**

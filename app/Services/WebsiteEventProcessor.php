@@ -125,6 +125,15 @@ class WebsiteEventProcessor
             return;
         }
 
+        // A person moved this lead by hand a few days ago: stage events wait, so a deliberate placement is not
+        // undone within a minute. Only the stage.* events are held; every other event is untouched.
+        if (($hold = $mapping->holdDays()) > 0 && ($heldBy = $this->movedByHandWithin($lead, $hold))) {
+            $this->recordActivity($lead, $mapping, $data, 'held: moved by hand ' . $heldBy . ', stage events wait ' . $hold . ' days');
+            $this->finish($log, 'ignored', 'Skipped: somebody moved lead #' . $lead->id . ' to "' . ($lead->stage->name ?? '?') . '" by hand ' . $heldBy . ', and stage events wait ' . $hold . ' days after a manual move.');
+
+            return;
+        }
+
         // "Do it again" events (a daily delivery, a low wallet, a menu update)
         // are triggers, not steps of a journey, so none of the protections
         // below apply to them. Handled on their own so those rules stay exactly
@@ -344,6 +353,26 @@ class WebsiteEventProcessor
             ->all();
 
         return in_array((int) $lead->stage_id, array_map('intval', $setbackStageIds), true);
+    }
+
+    /**
+     * "today", "2 days ago" ... when a person last moved this lead to another stage, if that was within $days days
+     * and nothing but a person has moved it since (a website's own move does not count and does not reset it).
+     */
+    private function movedByHandWithin(Lead $lead, int $days): ?string
+    {
+        $last = LeadHistory::where('lead_id', $lead->id)
+            ->where('action', 'stage_changed')
+            ->latest('id')
+            ->first();
+
+        if (!$last || $last->user_id === null || !$last->created_at || $last->created_at->lt(now()->subDays($days))) {
+            return null;
+        }
+
+        $ago = (int) floor($last->created_at->diffInDays(now(), true));
+
+        return $ago === 0 ? 'today' : $ago . ' day' . ($ago === 1 ? '' : 's') . ' ago';
     }
 
     /**
