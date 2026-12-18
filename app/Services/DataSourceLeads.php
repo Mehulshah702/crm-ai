@@ -162,6 +162,43 @@ class DataSourceLeads
         ]);
     }
 
+    /**
+     * Lead::deleted hook: a deleted lead stays deleted.
+     *
+     * The Data Source board lists every contact in a Data Source stage that has
+     * no lead, so deleting a contact's only lead used to put the contact straight
+     * back on the board (and from there it was opened or converted again as if it
+     * were new). Once the contact has no lead left, it leaves the Data Source.
+     * A new enquiry from the same person still comes in as a new card.
+     */
+    public static function leadDeleted(Lead $lead): void
+    {
+        $contact = $lead->contact_id ? Contact::find($lead->contact_id) : null;
+        if (! $contact || ! $contact->datasource_stage_id) {
+            return;
+        }
+
+        $stillHasLead = Lead::withoutGlobalScope(Lead::DATASOURCE_SCOPE)
+            ->where('contact_id', $contact->id)
+            ->exists();
+        if ($stillHasLead) {
+            return;
+        }
+
+        $dsStage = DataSourceStage::with('pipeline')->find($contact->datasource_stage_id);
+        $contact->datasource_stage_id = null;
+        $contact->saveQuietly();
+
+        LeadHistory::create([
+            'lead_id' => $lead->id,
+            'user_id' => auth()->id(),
+            'action' => 'datasource_removed',
+            'description' => 'Lead deleted: contact removed from Data Source'
+                .($dsStage && $dsStage->pipeline ? ' ('.$dsStage->pipeline->name.' › '.$dsStage->name.')' : '')
+                .' so it does not come back as a new lead',
+        ]);
+    }
+
     /** Lead::updated hook: a Data Source lead moved stage in the lead panel → move the contact. */
     public static function syncContactStage(Lead $lead): void
     {
