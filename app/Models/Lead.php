@@ -44,6 +44,12 @@ class Lead extends Model
                 \App\Services\DataSourceLeads::syncContactStage($lead);
             }
         });
+
+        // A deleted lead stays deleted: its contact does not fall back onto the
+        // Data Source board to be opened or converted again as a new lead.
+        static::deleted(function (Lead $lead) {
+            \App\Services\DataSourceLeads::leadDeleted($lead);
+        });
     }
 
     /** Route-model binding finds Data Source leads too, so every /leads/{lead}/… endpoint works for them. */
