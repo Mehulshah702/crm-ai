@@ -1,6 +1,7 @@
 import crypto from 'node:crypto';
 import fs from 'node:fs';
 import path from 'node:path';
+import { pipeline } from 'node:stream/promises';
 import express from 'express';
 import { config, mediaDir } from './config.js';
 import { acquireLock } from './lock.js';
@@ -120,7 +121,52 @@ app.post('/sessions/:id/logout', session(true), wrap(async (req, res) => {
 app.post('/sessions/:id/send', session(false), wrap(async (req, res) => res.json(await req.s.send(req.body || {}))));
 app.post('/sessions/:id/read', session(false), wrap(async (req, res) => res.json(await req.s.read(req.body || {}))));
 app.get('/sessions/:id/check', session(false), wrap(async (req, res) => res.json(await req.s.check(req.query.phone))));
-app.get('/sessions/:id/avatar', session(false), wrap(async (req, res) => res.json({ url: await req.s.avatar(String(req.query.jid || '')) })));
+
+/** Link with a phone number instead of a QR: answers with pairing_code, which the employee types in WhatsApp. */
+app.post('/sessions/:id/pair', session(true), wrap(async (req, res) => res.json(await req.s.pair((req.body || {}).phone))));
+
+/** Edit / delete-for-everyone a message this number sent (chats and groups). */
+app.post('/sessions/:id/edit', session(false), wrap(async (req, res) => res.json(await req.s.editMessage(req.body || {}))));
+app.post('/sessions/:id/delete', session(false), wrap(async (req, res) => res.json(await req.s.deleteMessage(req.body || {}))));
+
+/**
+ * Profile picture of a contact or group, as the image itself (what SetuCRM's GatewayClient::avatar reads).
+ * ?format=url answers { url } instead, as the gateway did from 1 Dec 2026 until now.
+ */
+app.get('/sessions/:id/avatar', session(false), wrap(async (req, res) => {
+  const jid = String(req.query.jid || '');
+  if (req.query.format === 'url') return res.json({ url: await req.s.avatar(jid) });
+  if (!/^[0-9-]{5,40}@(s\.whatsapp\.net|g\.us|lid)$/.test(jid)) return res.status(422).end();
+  const image = await req.s.avatarImage(jid);
+  if (!image) return res.status(404).end();
+  res.set('Content-Type', 'image/jpeg').send(image);
+}));
+
+// WhatsApp groups (src/groups.js)
+app.get('/sessions/:id/groups', session(false), wrap(async (req, res) => res.json({ groups: await req.s.listGroups() })));
+
+app.get('/sessions/:id/groups/:jid', session(false), wrap(async (req, res) => {
+  if (!/^[0-9-]+@g\.us$/.test(req.params.jid)) return res.status(422).json({ error: 'Invalid group' });
+  res.json({ group: await req.s.groupInfo(req.params.jid) });
+}));
+
+/** The file of a recent group message, streamed. SetuCRM asks for it only for shared groups. */
+app.get('/sessions/:id/group-media/:msgId', session(false), wrap(async (req, res) => {
+  if (!/^[A-Za-z0-9_-]{6,80}$/.test(req.params.msgId)) return res.status(422).end();
+  const stream = await req.s.groupMediaFor(req.params.msgId);
+  res.set('Content-Type', 'application/octet-stream');
+  const limit = new AbortController();
+  const timer = setTimeout(() => limit.abort(), config.mediaTimeoutMs);
+  try {
+    await pipeline(stream, res, { signal: limit.signal });
+  } catch (err) {
+    stream.destroy?.();
+    if (!res.headersSent) throw Object.assign(new Error('Could not download this file from WhatsApp.'), { status: 502 });
+    res.destroy(); // cut short half way: close the connection so SetuCRM sees a failed download, not a short file
+  } finally {
+    clearTimeout(timer);
+  }
+}));
 
 /** Delete every received file of one number. SetuCRM calls this only when a number is purged (the files have no other copy). */
 app.delete('/sessions/:id/media', wrap(async (req, res) => {

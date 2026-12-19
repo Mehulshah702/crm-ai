@@ -12,6 +12,7 @@ import {
 } from 'baileys';
 import { config } from './config.js';
 import { receivedFileName, saveMediaStream } from './media.js';
+import { quotedOf } from './quoted.js';
 import { withTimeout } from './timeout.js';
 import { baileysLogger, logger } from './logger.js';
 
@@ -125,6 +126,9 @@ export async function normalize(session, msg, { download = true } = {}) {
     timestamp: toNum(msg.messageTimestamp) || Math.floor(Date.now() / 1000),
     media: null,
   };
+  // A reply also says which message it answers and what that said (only added for replies: other messages are unchanged).
+  const quoted = quotedOf(d.ctx);
+  if (quoted) out.quoted = quoted;
 
   if (d.media) {
     const mime = d.media.mimetype || 'application/octet-stream';

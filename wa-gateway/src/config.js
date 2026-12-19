@@ -20,6 +20,12 @@ const int = (name, def) => {
   return Number.isFinite(n) ? n : def;
 };
 
+const bool = (name, def) => {
+  const v = (process.env[name] ?? '').trim().toLowerCase();
+  if (!v) return def;
+  return !['0', 'false', 'off', 'no'].includes(v);
+};
+
 export const config = {
   port: int('PORT', 3100),
   host: process.env.HOST || '127.0.0.1',
@@ -78,6 +84,14 @@ export const config = {
   // a number linked (QR scanned) or that received its chat history this recently is skipped: a refresh would cut
   // its history import short.
   refreshSkipLinkedMs: int('REFRESH_SKIP_LINKED_HOURS', 6) * 3_600_000,
+  // WhatsApp groups (src/groups.js). On: group messages, edits and member changes are passed to SetuCRM (which keeps only
+  // the groups an employee shared). Off (GROUPS_ENABLED=0): groups are dropped before they are decrypted, as in the
+  // gateway before this was added; the group list, group sending and the other routes keep working.
+  groupsEnabled: bool('GROUPS_ENABLED', true),
+  // A group's name and members are sent to SetuCRM at most this often (plus whenever they change).
+  groupMetaMs: int('GROUP_META_HOURS', 6) * 3_600_000,
+  // How many recent group photos / files stay downloadable (SetuCRM fetches a file only for a shared group, right away).
+  groupMediaKeep: int('GROUP_MEDIA_KEEP', 400),
   logLevel: process.env.LOG_LEVEL || 'info',
   browserName: process.env.BROWSER_NAME || 'SetuCRM',
 };
