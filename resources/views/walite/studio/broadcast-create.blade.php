@@ -10,6 +10,9 @@
 .bc-sec label.small { font-weight: 700; color: var(--bs-secondary-color); }
 .bc-side { position: sticky; top: 72px; }
 .bc-count { font-size: 28px; font-weight: 700; line-height: 1; }
+.bc-checks { max-height: 168px; overflow: auto; border: 1px solid var(--bs-border-color); border-radius: 6px; padding: 6px 8px; background: var(--bs-body-bg); }
+.bc-checks label { display: flex; gap: 6px; align-items: center; font-size: 13px; padding: 2px 0; cursor: pointer; }
+.bc-filters { border-top: 1px dashed var(--bs-border-color); margin-top: 12px; padding-top: 12px; }
 @media (max-width: 960px) { .bc-wrap { grid-template-columns: 1fr; } .bc-side { position: static; } }
 </style>
 <div class="container-fluid wls">
@@ -29,6 +32,7 @@
                         <div class="col-sm-6"><label class="small" for="bcPipe">Pipeline</label>
                             <select class="form-select form-select-sm" id="bcPipe" name="pipeline_id">
                                 <option value="">Choose…</option>
+                                <option value="all" @selected($pipelineId === 'all')>All pipelines</option>
                                 @foreach ($pipelines as $id => $name)<option value="{{ $id }}" @selected($pipelineId == $id)>{{ $name }}</option>@endforeach
                             </select></div>
                         <div class="col-sm-6"><label class="small" for="bcSaved">Leads matching</label>
@@ -38,7 +42,31 @@
                                 @foreach ($saved as $s)<option value="{{ $s->id }}" data-params="{{ $s->params }}" data-pipeline="{{ $s->pipeline_id }}">Saved search: {{ $s->name }}</option>@endforeach
                             </select></div>
                     </div>
-                    <div class="small text-muted mt-2">Tip: on the pipeline, open the search, set filters (tags, stage, city…) and save the search — it shows up here.</div>
+                    <div class="bc-filters">
+                        <div class="row g-3">
+                            <div class="col-sm-6"><label class="small">Stages <span class="fw-normal">(none ticked = every stage)</span></label>
+                                <div class="bc-checks" id="bcStages"><div class="small text-muted">Choose a pipeline first.</div></div></div>
+                            <div class="col-sm-6"><label class="small" for="bcTagMode">Tags</label>
+                                <select class="form-select form-select-sm mb-1" id="bcTagMode">
+                                    <option value="">No tag filter</option>
+                                    <option value="any">Has any of the ticked tags</option>
+                                    <option value="all">Has all of the ticked tags</option>
+                                    <option value="exclude">Does not have the ticked tags</option>
+                                    <option value="none">Has no tag at all</option>
+                                </select>
+                                <input class="form-control form-control-sm mb-1" id="bcTagFind" placeholder="Find a tag…" @disabled($tags->isEmpty())>
+                                <div class="bc-checks" id="bcTags">
+                                    @forelse ($tags as $t)<label data-name="{{ mb_strtolower($t->name) }}"><input type="checkbox" value="{{ $t->id }}"> {{ $t->name }}</label>@empty<div class="small text-muted">No tags yet.</div>@endforelse
+                                </div></div>
+                            <div class="col-sm-4"><label class="small" for="bcStatus">Lead status</label>
+                                <select class="form-select form-select-sm" id="bcStatus"><option value="">Any</option><option value="open">Open</option><option value="won">Won</option><option value="lost">Lost</option></select></div>
+                            <div class="col-sm-4"><label class="small" for="bcLimit">How many leads</label>
+                                <input type="number" class="form-control form-control-sm" id="bcLimit" min="1" placeholder="All that match"></div>
+                            <div class="col-sm-4"><label class="small" for="bcOrder">Which ones first</label>
+                                <select class="form-select form-select-sm" id="bcOrder"><option value="newest">Newest leads first</option><option value="oldest">Oldest leads first</option><option value="random">Random</option></select></div>
+                        </div>
+                    </div>
+                    <div class="small text-muted mt-2">These filters work on one pipeline or on all pipelines together, and on top of a saved search. A saved search from the pipeline page (city, source, owner…) shows up under "Leads matching".</div>
                 @endif
                 <div class="small text-muted mt-2">Leads tagged <b>{{ $optOut }}</b> are always left out. Anyone who replies <b>STOP</b> gets that tag.</div>
             </div>
@@ -115,8 +143,20 @@ document.addEventListener('DOMContentLoaded', function () {
         fd.append('pipeline_id', pipe);
         const opt = document.getElementById('bcSaved').selectedOptions[0];
         let params = {};
-        if (opt && opt.value === 'current') params = current;
+        if (opt && opt.value === 'current') params = Object.assign({}, current);
         else if (opt && opt.dataset.params) params = JSON.parse(opt.dataset.params);
+        const ticked = (id) => [...document.querySelectorAll('#' + id + ' input:checked')].map((i) => i.value);
+        const stages = ticked('bcStages');
+        if (stages.length) { if (pipe === 'all') { params.x_stage_names = stages; delete params.x_stages; } else { params.x_stages = stages.join(','); } }
+        const mode = document.getElementById('bcTagMode').value, tags = ticked('bcTags');
+        if (mode === 'none') params.x_no_tags = '1';
+        else if (mode === 'exclude' && tags.length) params.x_exclude_tags = tags.join(',');
+        else if ((mode === 'any' || mode === 'all') && tags.length) { params.x_tags = tags.join(','); params.x_tag_mode = mode; }
+        const status = document.getElementById('bcStatus').value;
+        if (status) params.x_status = status;
+        const limit = parseInt(document.getElementById('bcLimit').value, 10);
+        if (limit > 0) params.limit = limit;
+        params.order = document.getElementById('bcOrder').value;
         fd.append('filters', JSON.stringify(params));
         return fd;
     }
@@ -127,7 +167,7 @@ document.addEventListener('DOMContentLoaded', function () {
         const res = await fetch(@json(route('walite.broadcasts.audience')), { method: 'POST', credentials: 'same-origin', headers: { 'X-CSRF-TOKEN': csrf, Accept: 'application/json' }, body: fd });
         const d = await res.json().catch(() => ({}));
         document.getElementById('bcNumbers').textContent = (d.numbers ?? 0) + ' numbers';
-        document.getElementById('bcLeads').textContent = (d.leads ?? 0) + ' leads match' + (d.numbers > d.max ? ' — only the first ' + d.max + ' are sent' : '');
+        document.getElementById('bcLeads').textContent = (d.leads ?? 0) + ' leads' + (d.numbers > d.max ? ' — only the first ' + d.max + ' are sent' : '');
     }
     function preview() {
         const opt = tplSel.selectedOptions[0];
@@ -140,17 +180,39 @@ document.addEventListener('DOMContentLoaded', function () {
     tplSel.addEventListener('change', () => { const o = tplSel.selectedOptions[0]; if (o && o.dataset.body && !body.value) body.placeholder = o.dataset.body; preview(); });
     body.addEventListener('input', preview);
     document.getElementById('bcFile').addEventListener('change', preview);
+    const stagesBy = @json((object) $stagesByPipeline);
+    function drawStages() {
+        const box = document.getElementById('bcStages'); if (!box) return;
+        const pipe = document.getElementById('bcPipe').value;
+        let rows = [];
+        if (pipe === 'all') {
+            const seen = {};
+            Object.values(stagesBy).forEach((st) => Object.values(st).forEach((n) => { const k = String(n).trim().toLowerCase(); if (!seen[k]) { seen[k] = 1; rows.push([String(n).trim(), String(n).trim()]); } }));
+        } else if (pipe && stagesBy[pipe]) {
+            rows = Object.entries(stagesBy[pipe]).map(([id, n]) => [id, n]);
+        }
+        box.innerHTML = rows.length ? rows.map(([v, n]) => '<label><input type="checkbox" value="' + esc(v) + '"> ' + esc(n) + '</label>').join('')
+            : '<div class="small text-muted">' + (pipe ? 'This pipeline has no stages.' : 'Choose a pipeline first.') + '</div>';
+    }
+    let timer = null;
+    const recount = () => { clearTimeout(timer); timer = setTimeout(count, 300); };
     ['bcPipe', 'bcSaved'].forEach((id) => { const el = document.getElementById(id); if (el) el.addEventListener('change', () => {
         if (id === 'bcSaved') { const o = el.selectedOptions[0]; if (o && o.dataset.pipeline) document.getElementById('bcPipe').value = o.dataset.pipeline; }
-        count();
+        drawStages(); count();
     }); });
+    ['bcStages', 'bcTags'].forEach((id) => { const el = document.getElementById(id); if (el) el.addEventListener('change', recount); });
+    ['bcTagMode', 'bcStatus', 'bcOrder'].forEach((id) => { const el = document.getElementById(id); if (el) el.addEventListener('change', recount); });
+    const lim = document.getElementById('bcLimit'); if (lim) lim.addEventListener('input', recount);
+    const find = document.getElementById('bcTagFind');
+    if (find) find.addEventListener('input', () => { const q = find.value.trim().toLowerCase(); document.querySelectorAll('#bcTags label').forEach((l) => { l.style.display = !q || (l.dataset.name || '').includes(q) ? '' : 'none'; }); });
+    drawStages();
     form.querySelectorAll('[name=when]').forEach((r) => r.addEventListener('change', () => { form.scheduled_at.disabled = form.querySelector('[name=when]:checked').value !== 'later'; }));
     count(); preview();
 
     document.getElementById('bcGo').addEventListener('click', async () => {
         const err = document.getElementById('bcErr'); err.textContent = '';
         const aud = audienceBody();
-        if (!aud) { err.textContent = 'Choose a pipeline.'; return; }
+        if (!aud) { err.textContent = 'Choose a pipeline, or All pipelines.'; return; }
         const fd = new FormData(form);
         fd.delete('lead_ids_csv');
         for (const [k, v] of aud.entries()) fd.append(k, v);

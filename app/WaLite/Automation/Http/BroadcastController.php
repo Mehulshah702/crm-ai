@@ -2,6 +2,11 @@
 
 namespace App\WaLite\Automation\Http;
 
+use App\Http\Controllers\Admin\PipelineController;
+use App\Models\Lead;
+use App\Models\Pipeline;
+use App\Models\PiplelineStages;
+use App\Models\Tag;
 use App\WaLite\Automation\Broadcaster;
 use App\WaLite\Automation\Models\Broadcast;
 use App\WaLite\Automation\Models\BroadcastRecipient;
@@ -35,8 +40,10 @@ class BroadcastController extends Controller
             'accounts' => Access::accounts()->orderBy('name')->get(),
             'templates' => Template::where('admin_id', $adminId)->orderBy('name')->get(['id', 'name', 'body', 'media_name']),
             'pipelines' => CrmBridge::pipelines($adminId),
+            'stagesByPipeline' => CrmBridge::stagesByPipeline($adminId),
+            'tags' => Tag::where('admin_id', $adminId)->orderBy('name')->get(['id', 'name']),
             'saved' => DB::table('setu_saved_searches')->where('user_id', auth()->id())->orderBy('name')->get(['id', 'name', 'params', 'pipeline_id']),
-            'pipelineId' => $request->integer('pipeline_id') ?: null,
+            'pipelineId' => $request->query('pipeline_id') === 'all' ? 'all' : ($request->integer('pipeline_id') ?: null),
             'filters' => $filters,
             'leadIds' => array_values(array_filter(array_map('intval', explode(',', (string) $request->query('lead_ids', ''))))),
             'placeholders' => Outbox::PLACEHOLDERS,
@@ -147,26 +154,97 @@ class BroadcastController extends Controller
 
     /* ------------------------------------------------------------------ */
 
-    /** Audience = explicit lead ids, or a pipeline + search parameters (same as the pipeline page). */
+    /**
+     * Audience = explicit lead ids, or one pipeline / every pipeline + search parameters (the pipeline page's
+     * search, so the same leads come out). The broadcast form adds its own filters on top:
+     *   x_stages        stage ids of the chosen pipeline (their employee sub-pipeline stages are included)
+     *   x_stage_names   stage names, for "All pipelines" (each pipeline's stages with those names)
+     *   x_tags + x_tag_mode (any / all), x_exclude_tags, x_no_tags, x_status   (App\SetuUi\Search\LeadSearch)
+     *   limit + order   at most this many leads: newest (default), oldest or random first
+     */
     private function leadIds(Request $request): array
     {
         $explicit = array_values(array_filter(array_map('intval', (array) $request->input('lead_ids', []))));
         if ($explicit) {
-            $q = \App\Models\Lead::visibleTo(auth()->user())->whereIn('id', $explicit);
+            $q = Lead::visibleTo(auth()->user())->whereIn('id', $explicit);
 
             return $q->pluck('id')->map(fn ($i) => (int) $i)->all();
         }
-        $pipelineId = $request->integer('pipeline_id');
-        $pipeline = $pipelineId ? \App\Models\Pipeline::where('admin_id', Access::adminId())->find($pipelineId) : null;
-        if (! $pipeline) {
+        $params = $this->audienceParams($request);
+        $pipelines = $this->audiencePipelines($request, $params);
+        if (! $pipelines) {
             return [];
         }
-        $sub = Request::create('/', 'GET', $this->audienceParams($request));
-        $sub->setUserResolver(fn () => auth()->user());
-        $res = app(\App\Http\Controllers\Admin\PipelineController::class)->leadIds($sub, $pipeline);
-        $data = method_exists($res, 'getData') ? $res->getData(true) : [];
 
-        return array_values(array_map('intval', (array) ($data['ids'] ?? [])));
+        $stageIds = self::ints($params['x_stages'] ?? []);
+        $stageNames = array_map(fn ($n) => mb_strtolower(trim($n)), self::strings($params['x_stage_names'] ?? []));
+        unset($params['x_stages'], $params['x_stage_names'], $params['limit'], $params['order'], $params['all_pipelines']);
+        $byStage = $stageIds || $stageNames;
+
+        $ids = [];
+        foreach ($pipelines as $pipeline) {
+            $p = $params;
+            if ($byStage) {
+                $want = PiplelineStages::where('pipeline_id', $pipeline->id)
+                    ->where(function ($q) use ($stageIds, $stageNames) {
+                        $q->whereIn('id', $stageIds ?: [0]);
+                        if ($stageNames) {
+                            $q->orWhereIn(DB::raw('LOWER(TRIM(name))'), $stageNames);
+                        }
+                    })->pluck('id')->all();
+                if (! $want) {
+                    continue;                                 // this pipeline has none of the chosen stages
+                }
+                $children = PiplelineStages::whereIn('master_stage_id', $want)->pluck('id')->all();
+                $p['x_stages'] = implode(',', array_unique(array_merge($want, $children)));
+            }
+            $sub = Request::create('/', 'GET', $p);
+            $sub->setUserResolver(fn () => auth()->user());
+            $res = app(PipelineController::class)->leadIds($sub, $pipeline);
+            $data = method_exists($res, 'getData') ? $res->getData(true) : [];
+            foreach ((array) ($data['ids'] ?? []) as $id) {
+                $ids[(int) $id] = true;                       // a master board also shows its sub-pipelines' leads
+            }
+        }
+        $ids = array_keys($ids);
+
+        return $this->limitAndOrder($ids, $this->audienceParams($request));
+    }
+
+    /** "All pipelines", or the one chosen pipeline of this account. */
+    private function audiencePipelines(Request $request, array $params): array
+    {
+        $base = Pipeline::where('admin_id', Access::adminId())->whereNull('datasource_pipeline_id');
+        if (! empty($params['all_pipelines'])) {
+            return $base->orderBy('id')->get()->all();
+        }
+        $pipelineId = $request->integer('pipeline_id');
+        $pipeline = $pipelineId ? $base->find($pipelineId) : null;
+
+        return $pipeline ? [$pipeline] : [];
+    }
+
+    private function limitAndOrder(array $ids, array $params): array
+    {
+        if (! $ids) {
+            return [];
+        }
+        $order = (string) ($params['order'] ?? 'newest');
+        $limit = max(0, (int) ($params['limit'] ?? 0));
+        if ($order === 'random') {
+            shuffle($ids);
+        } else {
+            $sorted = [];
+            foreach (array_chunk($ids, 1000) as $chunk) {
+                foreach (DB::table('leads')->whereIn('id', $chunk)->get(['id', 'created_at']) as $r) {
+                    $sorted[(int) $r->id] = (string) $r->created_at;
+                }
+            }
+            $order === 'oldest' ? asort($sorted) : arsort($sorted);
+            $ids = array_keys($sorted);
+        }
+
+        return $limit ? array_slice($ids, 0, $limit) : $ids;
     }
 
     private function audienceParams(Request $request): array
@@ -175,8 +253,25 @@ class BroadcastController extends Controller
         if (is_string($request->input('filters'))) {
             $p = json_decode($request->input('filters'), true) ?: [];
         }
+        if ($request->input('pipeline_id') === 'all') {
+            $p['all_pipelines'] = 1;
+        }
 
-        return array_filter($p, fn ($v, $k) => $k === 'q' || str_starts_with((string) $k, 'x_') || in_array($k, ['source', 'contacttype', 'transport', 'country', 'state', 'city', 'taluka', 'district', 'zip', 'destination', 'branding', 'stage'], true), ARRAY_FILTER_USE_BOTH);
+        return array_filter($p, fn ($v, $k) => $k === 'q' || str_starts_with((string) $k, 'x_') || in_array($k, ['source', 'contacttype', 'transport', 'country', 'state', 'city', 'taluka', 'district', 'zip', 'destination', 'branding', 'stage', 'limit', 'order', 'all_pipelines'], true), ARRAY_FILTER_USE_BOTH);
+    }
+
+    private static function strings($v): array
+    {
+        $v = is_array($v) ? $v : (($v === null || $v === '') ? [] : [$v]);
+
+        return array_values(array_filter(array_map(fn ($x) => trim((string) $x), $v), fn ($x) => $x !== ''));
+    }
+
+    private static function ints($v): array
+    {
+        $v = is_array($v) ? $v : explode(',', (string) $v);
+
+        return array_values(array_unique(array_filter(array_map('intval', $v))));
     }
 
     private function own(Broadcast $b): void
