@@ -70,6 +70,9 @@ class LeadSearch
                 $query->whereHas('tags', fn ($t) => $t->whereIn('tags.id', $tagIds));
             }
         }
+        if ($ids = self::ints($in('x_exclude_tags'))) {        // leave out leads with any of these tags
+            $query->whereDoesntHave('tags', fn ($t) => $t->whereIn('tags.id', $ids));
+        }
         if ($str('x_no_tags') === '1') {
             $query->whereDoesntHave('tags');
         }

@@ -102,7 +102,15 @@ class Broadcaster
         try {
             $msg = Outbox::send($account, $r->phone, Outbox::fill($text, $r->lead_id ? (int) $r->lead_id : null, $account, $r->name), $media,
                 'broadcast:'.$b->id, $r->lead_id ? (int) $r->lead_id : null, (int) $b->created_by);
-            $r->update(['status' => 'sent', 'message_id' => $msg->id, 'sent_at' => now(), 'error' => null]);
+            $extraErr = null;
+            foreach ($b->extraMedia() as $m) {                 // more files (photo + PDF...): one message each, right after
+                try {
+                    Outbox::send($account, $r->phone, null, $m, 'broadcast:'.$b->id, $r->lead_id ? (int) $r->lead_id : null, (int) $b->created_by);
+                } catch (\Throwable $e) {
+                    $extraErr = mb_substr('Message sent, but "'.($m['name'] ?? 'file').'" failed: '.$e->getMessage(), 0, 250);
+                }
+            }
+            $r->update(['status' => 'sent', 'message_id' => $msg->id, 'sent_at' => now(), 'error' => $extraErr]);
             $b->increment('sent');
 
             return 'sent';
