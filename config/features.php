@@ -36,6 +36,10 @@ return [
 
     'auto_followups' => (bool) env('AUTO_FOLLOWUPS', false),
 
+    // Owner rule 19 Dec 2026: a lead coming into a pipeline (new, or from the Data Source) gets a "First call" manual call card.
+    'first_call_card' => (bool) env('FIRST_CALL_CARD', true),
+    'first_call_card_delay' => (int) env('FIRST_CALL_CARD_DELAY', 120),
+
     /*
     |--------------------------------------------------------------------------
     | Follow-ups: AI only

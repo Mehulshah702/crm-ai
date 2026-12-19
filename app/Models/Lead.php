@@ -50,6 +50,24 @@ class Lead extends Model
         static::deleted(function (Lead $lead) {
             \App\Services\DataSourceLeads::leadDeleted($lead);
         });
+
+        // Owner rule 19 Dec 2026: a lead coming into a pipeline (new, or from the Data Source) gets a "First call" card.
+        static::created(function (Lead $lead) {
+            try {
+                \App\Services\FirstCallCard::onCreated($lead);
+            } catch (\Throwable $e) {
+                report($e);                                   // never block creating a lead
+            }
+        });
+        static::updated(function (Lead $lead) {
+            if ($lead->wasChanged('stage_id')) {
+                try {
+                    \App\Services\FirstCallCard::onStageChanged($lead, $lead->getOriginal('stage_id') ? (int) $lead->getOriginal('stage_id') : null);
+                } catch (\Throwable $e) {
+                    report($e);                               // never block a stage change
+                }
+            }
+        });
     }
 
     /** Route-model binding finds Data Source leads too, so every /leads/{lead}/… endpoint works for them. */
