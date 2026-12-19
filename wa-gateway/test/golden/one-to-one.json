@@ -1,0 +1,229 @@
+{
+  "messages": {
+    "text": {
+      "id": "A1",
+      "jid": "919800000001@s.whatsapp.net",
+      "lid": null,
+      "phone": "919800000001",
+      "from_me": false,
+      "push_name": "Asha",
+      "type": "text",
+      "body": "Hello, do you have a tiffin plan?",
+      "quoted_id": null,
+      "timestamp": 1766000000,
+      "media": null
+    },
+    "extendedText": {
+      "id": "A2",
+      "jid": "919800000001@s.whatsapp.net",
+      "lid": null,
+      "phone": "919800000001",
+      "from_me": false,
+      "push_name": "Asha",
+      "type": "text",
+      "body": "Monday to Friday please",
+      "quoted_id": null,
+      "timestamp": 1766000000,
+      "media": null
+    },
+    "quotedReply": {
+      "id": "A3",
+      "jid": "919800000001@s.whatsapp.net",
+      "lid": null,
+      "phone": "919800000001",
+      "from_me": false,
+      "push_name": "Asha",
+      "type": "text",
+      "body": "Yes this one",
+      "quoted_id": "ORIGINAL1",
+      "timestamp": 1766000000,
+      "media": null
+    },
+    "image": {
+      "id": "A4",
+      "jid": "919800000001@s.whatsapp.net",
+      "lid": null,
+      "phone": "919800000001",
+      "from_me": false,
+      "push_name": "Asha",
+      "type": "image",
+      "body": "My address",
+      "quoted_id": null,
+      "timestamp": 1766000000,
+      "media": {
+        "mime": "image/jpeg",
+        "name": null,
+        "size": 1234,
+        "file": null,
+        "skipped": "history"
+      }
+    },
+    "document": {
+      "id": "A5",
+      "jid": "919800000001@s.whatsapp.net",
+      "lid": null,
+      "phone": "919800000001",
+      "from_me": false,
+      "push_name": "Asha",
+      "type": "document",
+      "body": "Menu",
+      "quoted_id": null,
+      "timestamp": 1766000000,
+      "media": {
+        "mime": "application/pdf",
+        "name": "menu.pdf",
+        "size": 5000,
+        "file": null,
+        "skipped": "history"
+      }
+    },
+    "voice": {
+      "id": "A6",
+      "jid": "919800000001@s.whatsapp.net",
+      "lid": null,
+      "phone": "919800000001",
+      "from_me": false,
+      "push_name": "Asha",
+      "type": "voice",
+      "body": null,
+      "quoted_id": null,
+      "timestamp": 1766000000,
+      "media": {
+        "mime": "audio/ogg; codecs=opus",
+        "name": null,
+        "size": 800,
+        "file": null,
+        "skipped": "history"
+      }
+    },
+    "audio": {
+      "id": "A7",
+      "jid": "919800000001@s.whatsapp.net",
+      "lid": null,
+      "phone": "919800000001",
+      "from_me": false,
+      "push_name": "Asha",
+      "type": "audio",
+      "body": null,
+      "quoted_id": null,
+      "timestamp": 1766000000,
+      "media": {
+        "mime": "audio/mpeg",
+        "name": null,
+        "size": 900,
+        "file": null,
+        "skipped": "history"
+      }
+    },
+    "sticker": {
+      "id": "A8",
+      "jid": "919800000001@s.whatsapp.net",
+      "lid": null,
+      "phone": "919800000001",
+      "from_me": false,
+      "push_name": "Asha",
+      "type": "sticker",
+      "body": null,
+      "quoted_id": null,
+      "timestamp": 1766000000,
+      "media": {
+        "mime": "image/webp",
+        "name": null,
+        "size": 300,
+        "file": null,
+        "skipped": "history"
+      }
+    },
+    "location": {
+      "id": "A9",
+      "jid": "919800000001@s.whatsapp.net",
+      "lid": null,
+      "phone": "919800000001",
+      "from_me": false,
+      "push_name": "Asha",
+      "type": "location",
+      "body": "Home\n1 King St\nhttps://maps.google.com/?q=43.65,-79.38",
+      "quoted_id": null,
+      "timestamp": 1766000000,
+      "media": null
+    },
+    "contact": {
+      "id": "A10",
+      "jid": "919800000001@s.whatsapp.net",
+      "lid": null,
+      "phone": "919800000001",
+      "from_me": false,
+      "push_name": "Asha",
+      "type": "contact",
+      "body": "Ravi\nBEGIN:VCARD\nEND:VCARD",
+      "quoted_id": null,
+      "timestamp": 1766000000,
+      "media": null
+    },
+    "poll": {
+      "id": "A11",
+      "jid": "919800000001@s.whatsapp.net",
+      "lid": null,
+      "phone": "919800000001",
+      "from_me": false,
+      "push_name": "Asha",
+      "type": "text",
+      "body": "Poll: Lunch?\n- Yes\n- No",
+      "quoted_id": null,
+      "timestamp": 1766000000,
+      "media": null
+    },
+    "outgoing": {
+      "id": "A12",
+      "jid": "919800000001@s.whatsapp.net",
+      "lid": null,
+      "phone": "919800000001",
+      "from_me": true,
+      "push_name": null,
+      "type": "text",
+      "body": "Thanks, order placed",
+      "quoted_id": null,
+      "timestamp": 1766000100,
+      "media": null
+    },
+    "lid": {
+      "id": "A13",
+      "jid": "919800000001@s.whatsapp.net",
+      "lid": "123456789012345@lid",
+      "phone": "919800000001",
+      "from_me": false,
+      "push_name": "Asha",
+      "type": "text",
+      "body": "From a hidden-number chat",
+      "quoted_id": null,
+      "timestamp": 1766000200,
+      "media": null
+    },
+    "unsupported": {
+      "id": "A14",
+      "jid": "919800000001@s.whatsapp.net",
+      "lid": null,
+      "phone": "919800000001",
+      "from_me": false,
+      "push_name": "Asha",
+      "type": "unsupported",
+      "body": "[order]",
+      "quoted_id": null,
+      "timestamp": 1766000000,
+      "media": null
+    },
+    "group": null,
+    "status": null,
+    "reaction": null,
+    "protocol": null
+  },
+  "supported": {
+    "919800000001@s.whatsapp.net": true,
+    "123456789012345@lid": true,
+    "120363000000000001@g.us": false,
+    "120363000000000001-1500000000@g.us": false,
+    "status@broadcast": false,
+    "1234567890@broadcast": false,
+    "120363111111111111@newsletter": false
+  }
+}
