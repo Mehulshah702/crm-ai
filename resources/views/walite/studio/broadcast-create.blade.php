@@ -82,8 +82,9 @@
                 </div>
                 <textarea class="form-control" rows="7" name="body" id="bcBody" maxlength="4096" placeholder="Hi {first_name} 🙏&#10;Our new season price list is ready…"></textarea>
                 <div class="small text-muted mt-1">Placeholders: @foreach ($placeholders as $k => $v)<code>{{ '{'.$k.'}' }}</code> @endforeach</div>
-                <label class="small mt-3" for="bcFile">Attachment <span class="fw-normal">(optional)</span></label>
-                <input class="form-control form-control-sm" type="file" id="bcFile" name="file" accept="image/*,video/*,application/pdf,.doc,.docx,.xls,.xlsx">
+                <label class="small mt-3" for="bcFile">Attachments <span class="fw-normal">(optional, up to {{ \App\WaLite\Automation\Models\Broadcast::MAX_FILES }}: photos, videos, PDF, Word, Excel)</span></label>
+                <input class="form-control form-control-sm" type="file" id="bcFile" name="files[]" multiple accept="image/*,video/*,application/pdf,.doc,.docx,.xls,.xlsx">
+                <div class="small text-muted mt-1">The first file goes with the message; the others follow it, one message each.</div>
             </div>
 
             {{-- 3. sending --}}
@@ -172,10 +173,12 @@ document.addEventListener('DOMContentLoaded', function () {
     function preview() {
         const opt = tplSel.selectedOptions[0];
         const text = body.value || (opt && opt.dataset.body) || '';
-        const file = (document.getElementById('bcFile').files[0] || {}).name || (opt && opt.dataset.media) || '';
+        const names = [...document.getElementById('bcFile').files].map((f) => f.name);
+        const file = names[0] || (opt && opt.dataset.media) || '';
         let t = esc(text).replace(/\{([a-z_]+)\}/g, (m, k) => sample[k] !== undefined ? '<u>' + esc(sample[k]) + '</u>' : m)
             .replace(/\*([^*\n]+)\*/g, '<b>$1</b>').replace(/_([^_\n]+)_/g, '<i>$1</i>');
-        document.getElementById('bcPreview').innerHTML = (file ? '<div class="wls-attach"><i class="fi fi-rr-document"></i>' + esc(file) + '</div>' : '') + (t || '<span class="text-muted">Your message…</span>');
+        document.getElementById('bcPreview').innerHTML = (file ? '<div class="wls-attach"><i class="fi fi-rr-document"></i>' + esc(file) + '</div>' : '') + (t || '<span class="text-muted">Your message…</span>')
+            + names.slice(1).map((n) => '<div class="wls-attach mt-2"><i class="fi fi-rr-document"></i>' + esc(n) + '</div>').join('');
     }
     tplSel.addEventListener('change', () => { const o = tplSel.selectedOptions[0]; if (o && o.dataset.body && !body.value) body.placeholder = o.dataset.body; preview(); });
     body.addEventListener('input', preview);
@@ -217,6 +220,7 @@ document.addEventListener('DOMContentLoaded', function () {
         fd.delete('lead_ids_csv');
         for (const [k, v] of aud.entries()) fd.append(k, v);
         if (!fd.get('confirm')) fd.set('confirm', '0');
+        if (document.getElementById('bcFile').files.length > {{ \App\WaLite\Automation\Models\Broadcast::MAX_FILES }}) { err.textContent = 'Attach at most {{ \App\WaLite\Automation\Models\Broadcast::MAX_FILES }} files.'; return; }
         const btn = document.getElementById('bcGo'); btn.disabled = true; btn.textContent = 'Preparing…';
         const res = await fetch(@json(route('walite.broadcasts.store')), { method: 'POST', credentials: 'same-origin', headers: { 'X-CSRF-TOKEN': csrf, Accept: 'application/json' }, body: fd });
         const d = await res.json().catch(() => ({}));

@@ -9,9 +9,16 @@ use App\Models\PiplelineStages;
 use App\Models\Tag;
 use App\Models\User;
 use App\SetuPro\Services\Perm;
+use App\WaLite\Automation\Broadcaster;
 use App\WaLite\Automation\Http\BroadcastController;
+use App\WaLite\Automation\Models\Broadcast;
+use App\WaLite\Automation\Models\BroadcastRecipient;
+use App\WaLite\Models\WaLiteAccount;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Http\Request;
+use Illuminate\Http\UploadedFile;
+use Illuminate\Support\Facades\Http;
+use Illuminate\Support\Facades\Storage;
 use Spatie\Permission\Models\Permission;
 use Spatie\Permission\PermissionRegistrar;
 use Tests\TestCase;
@@ -186,5 +193,53 @@ class WaLiteBroadcastAudienceFiltersTest extends TestCase
             ->assertSee('Has any of the ticked tags')
             ->assertSee('How many leads')
             ->assertSee('Hot');
+    }
+
+    public function test_a_broadcast_can_carry_several_files_and_each_recipient_gets_them_all(): void
+    {
+        Storage::fake('local');
+        config(['walite.media_disk' => 'local', 'walite.auto_create_leads' => false, 'walite.gateway.url' => 'http://gw.test', 'walite.gateway.key' => 'k']);
+        $account = WaLiteAccount::create(['admin_id' => $this->owner->id, 'name' => 'Sales 1', 'phone' => '919000000001',
+            'session_key' => 's1', 'status' => 'connected', 'is_active' => true]);
+        $leadId = $this->lead($this->mIncoming, 'Ramesh');
+        Lead::find($leadId)->contact->phones()->create(['phone' => '9800000000', 'type' => 'Other']);
+
+        $res = $this->actingAs($this->owner)->post(route('walite.broadcasts.store'), [
+            'pipeline_id' => $this->master->id, 'filters' => json_encode([]),
+            'name' => 'Price list', 'account_id' => $account->id, 'body' => 'Hi {first_name}, new price list',
+            'files' => [UploadedFile::fake()->image('offer.jpg'), UploadedFile::fake()->create('price-list.pdf', 20, 'application/pdf')],
+            'per_minute' => 4, 'daily_cap' => 100, 'when' => 'now', 'confirm' => '1',
+        ], ['Accept' => 'application/json']);
+        $res->assertOk();
+
+        $b = Broadcast::latest('id')->first();
+        $this->assertSame('offer.jpg', $b->media_name);
+        $this->assertCount(1, $b->extraMedia());
+        $this->assertSame('price-list.pdf', $b->extraMedia()[0]['name']);
+
+        Http::fake(['gw.test/*' => Http::sequence()
+            ->push(['id' => 'M1', 'jid' => '919800000000@s.whatsapp.net', 'phone' => '919800000000', 'timestamp' => 1])
+            ->push(['id' => 'M2', 'jid' => '919800000000@s.whatsapp.net', 'phone' => '919800000000', 'timestamp' => 2])]);
+        $r = BroadcastRecipient::where('broadcast_id', $b->id)->firstOrFail();
+        $m = new \ReflectionMethod(Broadcaster::class, 'sendOne');
+        $m->setAccessible(true);
+
+        $this->assertSame('sent', $m->invoke(null, $b, $account, $r));
+        Http::assertSentCount(2);                 // the message with the photo, then the PDF
+        $this->assertNull($r->fresh()->error);
+    }
+
+    public function test_more_than_five_files_is_refused(): void
+    {
+        Storage::fake('local');
+        $account = WaLiteAccount::create(['admin_id' => $this->owner->id, 'name' => 'Sales 1', 'phone' => '919000000001',
+            'session_key' => 's1', 'status' => 'connected', 'is_active' => true]);
+        $this->lead($this->mIncoming, 'Ramesh');
+        $files = array_map(fn ($i) => UploadedFile::fake()->create("f$i.pdf", 5, 'application/pdf'), range(1, 6));
+
+        $this->actingAs($this->owner)->post(route('walite.broadcasts.store'), [
+            'pipeline_id' => $this->master->id, 'name' => 'Too many', 'account_id' => $account->id, 'body' => 'Hi',
+            'files' => $files, 'per_minute' => 4, 'daily_cap' => 100, 'when' => 'now', 'confirm' => '1',
+        ], ['Accept' => 'application/json'])->assertStatus(422);
     }
 }

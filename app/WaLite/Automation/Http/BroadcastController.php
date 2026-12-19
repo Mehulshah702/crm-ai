@@ -78,6 +78,8 @@ class BroadcastController extends Controller
             'template_id' => 'nullable|integer',
             'body' => 'nullable|string|max:4096',
             'file' => 'nullable|file|max:'.(int) config('walite.max_upload_mb', 16) * 1024,
+            'files' => 'nullable|array|max:'.Broadcast::MAX_FILES,
+            'files.*' => 'file|max:'.(int) config('walite.max_upload_mb', 16) * 1024,
             'per_minute' => 'required|integer|min:1|max:'.Broadcast::MAX_PER_MINUTE,
             'daily_cap' => 'required|integer|min:1|max:'.Broadcast::MAX_PER_DAY,
             'when' => 'required|in:now,later',
@@ -86,7 +88,11 @@ class BroadcastController extends Controller
         ], ['confirm.accepted' => 'Tick the box to confirm these people agreed to hear from you on WhatsApp.']);
         $account = Access::accounts()->findOrFail($d['account_id']);
         $tpl = ! empty($d['template_id']) ? Template::where('admin_id', Access::adminId())->find($d['template_id']) : null;
-        if (trim((string) ($d['body'] ?? '')) === '' && ! $tpl && ! $request->hasFile('file')) {
+        $uploads = array_values(array_filter(array_merge([$request->file('file')], (array) $request->file('files', []))));
+        if (count($uploads) > Broadcast::MAX_FILES) {
+            return response()->json(['message' => 'Attach at most '.Broadcast::MAX_FILES.' files.'], 422);
+        }
+        if (trim((string) ($d['body'] ?? '')) === '' && ! $tpl && ! $uploads) {
             return response()->json(['message' => 'Write a message, pick a template or attach a file.'], 422);
         }
         $ids = $this->leadIds($request);
@@ -103,14 +109,21 @@ class BroadcastController extends Controller
             'scheduled_at' => $d['when'] === 'later' ? $d['scheduled_at'] : now(),
             'started_at' => $d['when'] === 'later' ? null : now(),
         ]);
-        if ($file = $request->file('file')) {
+        $extra = [];
+        foreach ($uploads as $i => $file) {                    // the first file goes with the message, the rest follow it
             $name = $file->getClientOriginalName() ?: 'file';
             $path = 'walite/broadcasts/'.Access::adminId().'/'.Str::random(8).'-'.preg_replace('/[^A-Za-z0-9._-]/', '_', $name);
             Storage::disk(config('walite.media_disk', 'local'))->put($path, file_get_contents($file->getRealPath()));
-            $b->media_path = $path;
-            $b->media_mime = $file->getMimeType() ?: 'application/octet-stream';
-            $b->media_name = mb_substr($name, 0, 250);
+            $m = ['path' => $path, 'mime' => $file->getMimeType() ?: 'application/octet-stream', 'name' => mb_substr($name, 0, 250)];
+            if ($i === 0) {
+                $b->media_path = $m['path'];
+                $b->media_mime = $m['mime'];
+                $b->media_name = $m['name'];
+            } else {
+                $extra[] = $m;
+            }
         }
+        $b->extra_media = $extra ?: null;
         $b->save();
         $stats = Broadcaster::fill($b, $ids);
         if (! $stats['added']) {
